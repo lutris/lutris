@@ -16,6 +16,7 @@ from lutris import settings, sysoptions
 from lutris.config import LutrisConfig
 from lutris.game import Game
 from lutris.gui.config.widget_generator import WidgetGenerator
+from lutris.gui.widgets.common import EditableGrid
 from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
@@ -297,6 +298,9 @@ class SystemConfigBox(ConfigBox):
             )
 
 
+ENV_NOTES_OPTION_KEY = "env_notes"
+
+
 class ConfigWidgetGenerator(WidgetGenerator):
     def __init__(self, parent: ConfigBox, widget_container: Gtk.Box | None = None) -> None:
         super().__init__(parent, widget_container, parent.lutris_config)
@@ -410,6 +414,9 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
         btn.set_visible(False)
 
+        # reset the "env_notes" field when the "env" field is reset as well
+        if option_key == "env":
+            self.raw_config_view.pop(ENV_NOTES_OPTION_KEY, None)
         self.raw_config_view.pop(option_key, None)
         self.lutris_config.update_cascaded_config()
 
@@ -426,3 +433,42 @@ class ConfigWidgetGenerator(WidgetGenerator):
             reset_btn.set_visible(True)
 
         super().on_changed(option_key, new_value)
+
+    def _generate_mapping(self, option: dict[str, Any], value, default) -> Gtk.Widget:
+        """Editable grid override for the "env" key case
+        It is used to create a grid that combines the "env" and "env_notes" fields.
+        """
+
+        option_key = option["option"]
+        if option_key != "env":
+            return super()._generate_mapping(option, value, default)
+
+        mapping_columns = [_("Key"), _("Value"), _("Notes")]
+
+        def on_changed(widget) -> None:
+            values: dict[Any, Any] = {}
+            notes: dict[Any, Any] = {}
+            for data_val in widget.get_data():
+                values[data_val[0]] = data_val[1]
+                # 3rd column is the notes field
+                notes[data_val[0]] = data_val[2]
+
+            self.changed.fire(option_key, values)
+            # Update the "env_notes" as well
+            self.changed.fire(ENV_NOTES_OPTION_KEY, notes)
+
+        value = value or default or {}
+        try:
+            env_values: list[tuple[Any, Any, Any]] = []
+            env_notes = self.get_setting(ENV_NOTES_OPTION_KEY, {})
+            for env_key, env_value in value.items():
+                # lookup the note corresponding to the env key and add it to the 3rd column
+                env_note = env_notes.get(env_key, "")
+                env_values.append((env_key, env_value, env_note))
+        except AttributeError:
+            logger.error("Invalid value of type %s passed to grid widget: %s", type(value), value)
+            env_values = []
+
+        grid = EditableGrid(env_values, columns=mapping_columns)
+        grid.connect("changed", on_changed)
+        return self.build_option_widget(option, grid)
