@@ -423,7 +423,7 @@ class WidgetGenerator(ABC):
         min_val = option["min"]
         max_val = option["max"]
 
-        adjustment = Gtk.Adjustment(float(min_val), float(min_val), float(max_val), 1, 0, 0)
+        adjustment = Gtk.Adjustment(float(min_val), float(min_val), float(max_val), 1, 0, 0)  # type:ignore[misc]
         spin_button = Gtk.SpinButton()
         spin_button.set_adjustment(adjustment)
         spin_button.set_value(value if value is not None else (default if default is not None else 0))
@@ -711,7 +711,7 @@ class WidgetGenerator(ABC):
             files_list_store.append([filename])
         cell_renderer = Gtk.CellRendererText()
         files_treeview = Gtk.TreeView(model=files_list_store)
-        files_column = Gtk.TreeViewColumn(_("Files"), cell_renderer, text=0)
+        files_column = Gtk.TreeViewColumn(_("Files"), cell_renderer, text=0)  # type:ignore[call-arg]
         files_treeview.append_column(files_column)
         files_treeview.connect("key-press-event", on_files_treeview_keypress)
         treeview_scroll = Gtk.ScrolledWindow()
