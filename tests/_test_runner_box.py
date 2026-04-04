@@ -11,6 +11,7 @@ from gi.repository import GLib, Gtk
 
 from lutris.config import LutrisConfig
 from lutris.gui.config.boxes import RunnerBox
+from lutris.gui.widgets.utils import get_widget_children
 from lutris.runners import wine as wine_runner
 from lutris.util.test_config import setup_test_environment
 from lutris.util.wine import proton
@@ -25,9 +26,8 @@ NEW_VERSION = "lutris-8.0-x86_64"
 
 def find_widgets(widget: Gtk.Widget, widget_type: type) -> list:
     found = [widget] if isinstance(widget, widget_type) else []
-    if isinstance(widget, Gtk.Container):
-        for child in widget.get_children():
-            found += find_widgets(child, widget_type)
+    for child in get_widget_children(widget):
+        found += find_widgets(child, widget_type)
     return found
 
 
@@ -59,7 +59,6 @@ class TestRunnerBox(TestCase):
             self.addCleanup(patcher.stop)
 
         self.box = RunnerBox("runner", LutrisConfig(runner_slug="wine"))
-        self.addCleanup(self.box.destroy)
 
     def reload_options(self) -> bool:
         """Stands in for the search for Wine versions, which is slow and finds a new one."""
