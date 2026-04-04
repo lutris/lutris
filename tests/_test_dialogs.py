@@ -36,9 +36,7 @@ class TestGameDialog(TestCase):
     def setUp(self):
         lutris_application = LutrisApplication()
         lutris_window = lutris_application.window
-        # The dialog shows itself when constructed; keep it off the screen during tests.
-        with patch.object(AddGameDialog, "show_all"):
-            self.dlg = AddGameDialog(lutris_window)
+        self.dlg = AddGameDialog(lutris_window)
         self.addCleanup(self.dlg.destroy)
 
     def get_notebook(self):
@@ -75,12 +73,14 @@ class TestGameDialog(TestCase):
 
 
 class TestBaseApplicationWindow(TestCase):
+    # GTK 4 has no public get_current_grab(), but a modal window's grab applies
+    # to its window group, so group membership decides what it locks out.
     def test_modal_dialog_elsewhere_does_not_grab_it(self):
         dialog = Gtk.Dialog(modal=True)
-        dialog.show()
+        dialog.present()
         window = BaseApplicationWindow(LutrisApplication())
         try:
-            self.assertIsNone(window.get_group().get_current_grab())
+            self.assertNotIn(dialog, window.get_group().list_windows())
         finally:
             window.destroy()
             dialog.destroy()
@@ -88,9 +88,9 @@ class TestBaseApplicationWindow(TestCase):
     def test_own_modal_dialog_grabs_it(self):
         window = BaseApplicationWindow(LutrisApplication())
         dialog = Gtk.Dialog(modal=True, transient_for=window)
-        dialog.show()
+        dialog.present()
         try:
-            self.assertIs(window.get_group().get_current_grab(), dialog)
+            self.assertIn(dialog, window.get_group().list_windows())
         finally:
             dialog.destroy()
             window.destroy()

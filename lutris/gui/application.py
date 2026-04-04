@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any, Type, TypeVar, cast
 
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from lutris import settings
 from lutris.api import get_runners, parse_installer_url
@@ -345,13 +345,15 @@ class LutrisApplication(Gtk.Application):
         action = Gio.SimpleAction.new("quit")
         action.connect("activate", lambda *x: self.quit())
         self.add_action(action)
-        self.add_accelerator("<Primary>q", "app.quit")
+        self.set_accels_for_action("app.quit", ["<Primary>q"])
 
     def do_activate(self) -> None:  # pylint: disable=arguments-differ
         if not self.window:
             self.window = LutrisWindow(application=self)
-            screen = self.window.props.screen  # pylint: disable=no-member
-            Gtk.StyleContext.add_provider_for_screen(screen, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            display = Gdk.Display.get_default()
+            Gtk.StyleContext.add_provider_for_display(
+                display, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
 
     def start_runtime_updates(self) -> None:
         if os.environ.get("LUTRIS_SKIP_INIT"):
@@ -408,7 +410,6 @@ class LutrisApplication(Gtk.Application):
         if update_function:
             update_function(window_inst)
         self.app_windows[window_key] = window_inst
-        window_inst.show()
         window_inst.present()
         return window_inst
 
@@ -809,7 +810,7 @@ class LutrisApplication(Gtk.Application):
     def on_game_start(self, game: Game) -> None:
         self._running_games.append(game)
         if self.window and settings.read_bool_setting("hide_client_on_game_start"):
-            self.window.hide()  # Hide launcher window
+            self.window.set_visible(False)  # Hide launcher window
 
     def on_game_stopped(self, game: Game) -> None:
         """Callback to quit Lutris is last game stops while the window is hidden."""
@@ -826,7 +827,7 @@ class LutrisApplication(Gtk.Application):
             logger.debug("Game has already been removed from running IDs?")
 
         if self.window and settings.read_bool_setting("hide_client_on_game_start") and not self.quit_on_game_exit:
-            self.window.show()  # Show launcher window
+            self.window.present()  # Show launcher window
         else:
             self._quit_if_hidden_and_idle()
 

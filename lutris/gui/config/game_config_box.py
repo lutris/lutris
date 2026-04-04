@@ -6,10 +6,10 @@ launch configs that can be edited
 import shlex
 from gettext import gettext as _
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 # Third Party Libraries
-from gi.repository import Gdk, Gio, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 # Lutris Modules
 from lutris.config import LutrisConfig
@@ -111,12 +111,14 @@ class GameBox(ConfigBox):
             config_level,
             lutris_config,
             game,
-            widget_container=Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True),
+            widget_container=Gtk.Box(orientation=Gtk.Orientation.VERTICAL),
             **kwargs,
         )
         # Store off a separate widget generator for launch configs
         self._launch_config_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=False)
         self._launch_config_widget_generator: ConfigWidgetGenerator | None = None
+        # Set while we rename an entry in the dropdown, so the selection changes that causes are ignored
+        self._renaming_launch_config = False
 
         self.runner = game.runner
         if not self.runner:
@@ -135,12 +137,13 @@ class GameBox(ConfigBox):
         option_action_group.insert(remove_action)
         self.insert_action_group("option", option_action_group)
 
-        menu = Gio.Menu()
-        menu.append(_("Remove Launch Config"), f"option.{action_id}")
-        self._popup_menu = Gtk.Popover.new_from_model(relative_to=self._launch_config_box, model=menu)
+        self._popup_menu_model = Gio.Menu()
+        self._popup_menu_model.append(_("Remove Launch Config"), f"option.{action_id}")
 
-        self.pack_start(self._launch_config_box, False, True, 0)
-        self.pack_start(self._launch_config_container, True, True, 0)
+        # ConfigBox has already added the primary config's widgets and the 'no options' label;
+        # the launch config widgets go above them.
+        self.prepend(self._launch_config_container)
+        self.prepend(self._launch_config_box)
 
     @property
     def launch_config_dropdown_index(self) -> int:
@@ -154,62 +157,88 @@ class GameBox(ConfigBox):
 
     # "launch_config" methods
     def _get_launch_config_box(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, margin_start=18, spacing=12, margin_bottom=6, margin=18)
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=12,
+            margin_start=18,
+            margin_end=18,
+            margin_top=18,
+            margin_bottom=18,
+        )
         label = Label(_("Launch Config"))
 
-        self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic", Gtk.IconSize.BUTTON)
+        self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
         self._add_button.set_tooltip_text(_("Add new launch config"))
-        self._add_button.set_visible(True)
         self._add_button.connect("clicked", self._on_add)
 
-        self._delete_button = Gtk.Button.new_from_icon_name("edit-delete-symbolic", Gtk.IconSize.BUTTON)
+        self._delete_button = Gtk.Button.new_from_icon_name("edit-delete-symbolic")
         self._delete_button.set_tooltip_text(_("Remove selected launch config"))
         # Only visible when the launch config is not set to the primary value
         self._delete_button.set_visible(False)
-        self._delete_button.set_no_show_all(True)
         self._delete_button.connect("clicked", self._on_delete_button)
 
-        config_liststore = self._get_launch_config_liststore()
-        self._launch_config_dropdown: Gtk.ComboBox = Gtk.ComboBox.new_with_model(config_liststore)
+        self._launch_config_names = self._get_launch_config_names()
+        self._launch_config_dropdown = Gtk.DropDown(model=self._launch_config_names, hexpand=True)
+        self._launch_config_dropdown.set_factory(self._get_launch_config_name_factory())
         self._launch_config_dropdown.set_tooltip_text(
             _("Launch config name editable via the 'Name' entry below.\n%s launch config name cannot be changed")
             % Game.PRIMARY_LAUNCH_CONFIG_NAME
         )
-        self._launch_config_dropdown.set_id_column(0)
-        self._launch_config_dropdown.set_active_id(Game.PRIMARY_LAUNCH_CONFIG_NAME)
-        self._launch_config_dropdown_index = self._launch_config_dropdown.get_active()
-        self._launch_config_dropdown.connect("changed", self._on_launch_config_combo_changed)
-        cell_renderer = Gtk.CellRendererText()
-        cell_renderer.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-        self._launch_config_dropdown.pack_start(cell_renderer, True)
-        self._launch_config_dropdown.add_attribute(cell_renderer, "text", 0)
-        config_liststore.connect("row_changed", self._on_launch_config_liststore_changed)
+        self._launch_config_dropdown.set_selected(0)
+        self._launch_config_dropdown.connect("notify::selected", self._on_launch_config_dropdown_changed)
 
-        event_box = Gtk.EventBox(visible=True)
-        event_box.connect("button-press-event", self._launch_config_dropdown_popup_menu)
-        event_box.add(self._launch_config_dropdown)
+        click_gesture = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        click_gesture.connect("pressed", self._launch_config_dropdown_popup_menu)
+        self._launch_config_dropdown.add_controller(click_gesture)
 
-        box.pack_start(label, False, False, 0)
-        box.pack_start(event_box, True, True, 0)
-        box.pack_start(self._add_button, False, False, 0)
-        box.pack_start(self._delete_button, False, False, 0)
+        box.append(label)
+        box.append(self._launch_config_dropdown)
+        box.append(self._add_button)
+        box.append(self._delete_button)
 
         return box
 
-    def _on_launch_config_combo_changed(self, widget: Gtk.ComboBox) -> None:
-        """Action called when either the active dropdown selection is changed
-        or the text entry is modified."""
+    @staticmethod
+    def _get_launch_config_name_factory() -> Gtk.ListItemFactory:
+        """Shows the launch config names ellipsized in the middle, as they can be long."""
 
+        def on_setup(_factory, list_item):
+            list_item.set_child(Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE))
+
+        def on_bind(_factory, list_item):
+            list_item.get_child().set_text(list_item.get_item().get_string())
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", on_setup)
+        factory.connect("bind", on_bind)
+        return factory
+
+    def _on_launch_config_dropdown_changed(self, _widget: Gtk.DropDown, _pspec) -> None:
+        """Action called when the active dropdown selection is changed."""
+        if self._renaming_launch_config:
+            return
+
+        self._refresh_active_launch_config()
+
+    def _refresh_active_launch_config(self) -> None:
         active_entry_changed = self._update_active_launch_config()
         if active_entry_changed:
             # Update the widget values with the launch config if the dropdown selection changes
             self.update_launch_config_widget_values()
         self.update_widgets()
 
-    def _get_launch_config_liststore(self) -> Gtk.ListStore:
+    def _select_launch_config(self, index: int) -> None:
+        """Selects the dropdown entry at 'index', and shows it even if it was already selected;
+        after a removal, the same index can hold a different launch config."""
+        if self._launch_config_dropdown.get_selected() == index:
+            self._refresh_active_launch_config()
+        else:
+            self._launch_config_dropdown.set_selected(index)
+
+    def _get_launch_config_names(self) -> Gtk.StringList:
         """Populated with the default game config"""
-        config_liststore = Gtk.ListStore(str)
-        config_liststore.append((str(Game.PRIMARY_LAUNCH_CONFIG_NAME),))
+        names = Gtk.StringList()
+        names.append(str(Game.PRIMARY_LAUNCH_CONFIG_NAME))
 
         if self.lutris_config.raw_game_config:
             game_config = self.lutris_config.raw_game_config
@@ -218,79 +247,86 @@ class GameBox(ConfigBox):
                 config_name = launch_config.get("name")
                 if not config_name:
                     config_name = NEW_LAUNCH_CONFIG_NAME
-                config_liststore.append((config_name,))
-        return config_liststore
+                names.append(config_name)
+        return names
 
     def _add_launch_config(self) -> None:
-        """Adds a new text entry for the launch config name"""
+        """Adds a new entry for the launch config to the dropdown"""
         if not self.lutris_config:
             return
-        config_liststore = cast(Gtk.ListStore, self._launch_config_dropdown.get_model())
 
         # Append a new launch config to the primary config
         launch_config = append_launch_config_to_primary_config(self.lutris_config.raw_game_config)
-        config_iter = config_liststore.append((launch_config["name"],))
+        self._launch_config_names.append(launch_config["name"])
 
         # Change the dropdown to show the newly added launch config
-        self._launch_config_dropdown.set_active_iter(config_iter)
+        self._select_launch_config(self._launch_config_names.get_n_items() - 1)
 
     def _on_add(self, _widget) -> None:
         self._add_launch_config()
 
-    def _on_delete(self, _widget, launch_config_iter: Gtk.TreeIter) -> None:
-        config_model = cast(Gtk.ListStore, self._launch_config_dropdown.get_model())
-        config_liststore: Gtk.ListStore = config_model
-
+    def _delete_selected_launch_config(self) -> None:
         old_dropdown_index = self.launch_config_dropdown_index
 
-        # Delete the launch config from the game config object
-        if old_dropdown_index > 0:  # Index 0 refers to the primary config
-            launch_config_index = old_dropdown_index - 1
-            if self.lutris_config:
-                raw_game_config = self.lutris_config.raw_game_config
-                raw_launch_configs = raw_game_config.get("launch_configs", [])
-                if launch_config_index < len(raw_launch_configs):
-                    del raw_launch_configs[launch_config_index]
-
-        iter_valid = config_liststore.remove(launch_config_iter)
-        # The remove method updates the passed in iterator in place
-        if iter_valid:
-            self._launch_config_dropdown.set_active_iter(launch_config_iter)
-        else:
-            self._launch_config_dropdown.set_active_id(Game.PRIMARY_LAUNCH_CONFIG_NAME)
-
-    def _launch_config_dropdown_popup_menu(self, widget, event: Gdk.EventButton) -> None:
-        """Create popup menu that can remove the launch config"""
-        if event.button != Gdk.BUTTON_SECONDARY:
+        # Index 0 refers to the primary config, which can't be deleted
+        if old_dropdown_index <= 0:
             return
 
+        # Delete the launch config from the game config object
+        launch_config_index = old_dropdown_index - 1
+        if self.lutris_config:
+            raw_game_config = self.lutris_config.raw_game_config
+            raw_launch_configs = raw_game_config.get("launch_configs", [])
+            if launch_config_index < len(raw_launch_configs):
+                del raw_launch_configs[launch_config_index]
+
+        # Removing the selected entry makes the dropdown pick another one itself;
+        # we ignore that and choose: the next entry, or the primary one if there isn't one.
+        self._renaming_launch_config = True
+        try:
+            self._launch_config_names.remove(old_dropdown_index)
+        finally:
+            self._renaming_launch_config = False
+
+        if old_dropdown_index < self._launch_config_names.get_n_items():
+            self._select_launch_config(old_dropdown_index)
+        else:
+            self._select_launch_config(0)
+
+    def _launch_config_dropdown_popup_menu(self, _gesture: Gtk.GestureClick, _n_press: int, x: float, y: float) -> None:
+        """Create popup menu that can remove the launch config"""
         # The primary entry isn't a launch config so it cannot be deleted
         if self.launch_config_dropdown_index == 0:
             return
 
+        popover = Gtk.PopoverMenu.new_from_model(self._popup_menu_model)
+        popover.set_has_arrow(False)
+        popover.set_parent(self._launch_config_dropdown)
+        popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
         click_rect = Gdk.Rectangle()
-        click_rect.x = int(event.x)
-        click_rect.y = int(event.y)
-        self._popup_menu.set_relative_to(widget)
-        self._popup_menu.set_pointing_to(click_rect)
-        self._popup_menu.popup()
+        click_rect.x = int(x)
+        click_rect.y = int(y)
+        click_rect.width = 1
+        click_rect.height = 1
+        popover.set_pointing_to(click_rect)
+        popover.popup()
 
     def _on_delete_button(self, _widget) -> None:
-        if config_tree_iter := self._launch_config_dropdown.get_active_iter():
-            self._on_delete(self._launch_config_dropdown, config_tree_iter)
+        self._delete_selected_launch_config()
 
     def _on_delete_action(self, action, parameter) -> None:
-        self._on_delete_button(self._launch_config_dropdown)
+        self._delete_selected_launch_config()
 
     def _update_active_launch_config(self) -> bool:
         """Update the launch config entries being shown in the Config Generator
         Return true when the selected item changes
         """
         # Update the launch config index member
-        if self._launch_config_dropdown.get_active() == -1:
+        selected = self._launch_config_dropdown.get_selected()
+        if selected == Gtk.INVALID_LIST_POSITION:
             return False
 
-        self.launch_config_dropdown_index = self._launch_config_dropdown.get_active()
+        self.launch_config_dropdown_index = selected
         if self.launch_config_dropdown_index == 0:
             self.set_primary_config_container_visibility(True)
             self.set_launch_config_container_visibility(False)
@@ -319,10 +355,9 @@ class GameBox(ConfigBox):
         if value:
             self._launch_config_box.set_visible(True)
         else:
-            # Set the combobox active ID to the Primary Launch Config name
-            # to trigger the event to show the primary launch config again
-            # Aftewards hide the launch config dropdown
-            self._launch_config_dropdown.set_active_id(Game.PRIMARY_LAUNCH_CONFIG_NAME)
+            # Select the Primary Launch Config to show it again,
+            # then hide the launch config dropdown
+            self._select_launch_config(0)
             self._launch_config_box.set_visible(False)
 
         # Call the normal base class advanced functionality
@@ -354,9 +389,6 @@ class GameBox(ConfigBox):
         self._launch_config_widget_generator = ConfigWidgetGenerator(self, self._launch_config_container)
         self._launch_config_widget_generator.changed.register(self._on_launch_config_option_changed)
         # Initially the primary config widgets are showing, so hide the launch config widget container
-        # But make sure the children are visible by calling show_all() first
-        if self._launch_config_container:
-            self._launch_config_container.show_all()
         self.set_launch_config_container_visibility(False)
 
         return self._launch_config_widget_generator
@@ -417,11 +449,13 @@ class GameBox(ConfigBox):
         if option_key != "name":
             return
 
-        if self._launch_config_dropdown_index > 0:
-            config_liststore = cast(Gtk.ListStore, self._launch_config_dropdown.get_model())
-            config_iter = config_liststore.iter_nth_child(None, self.launch_config_dropdown_index)
-            if config_iter:
-                config_liststore.set(config_iter, 0, new_value)
-
-    def _on_launch_config_liststore_changed(self, _tree_model, _path, iter):
-        self._launch_config_dropdown.set_active_iter(iter)
+        index = self._launch_config_dropdown_index
+        if index > 0:
+            # Replacing the selected entry makes the dropdown pick another one itself, and switching
+            # to it would rebuild the very widgets being edited; so we ignore that and select it again.
+            self._renaming_launch_config = True
+            try:
+                self._launch_config_names.splice(index, 1, [new_value])
+                self._launch_config_dropdown.set_selected(index)
+            finally:
+                self._renaming_launch_config = False

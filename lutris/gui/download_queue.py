@@ -73,12 +73,14 @@ class DownloadQueue(Gtk.ScrolledWindow):
             progress_box.update_progress()
             return progress_box
 
-        progress_box = ProgressBox(check_progress, visible=False, margin=6)
+        progress_box = ProgressBox(
+            check_progress, visible=False, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6
+        )
         progress_box.update_progress()
 
         self.progress_boxes[progress_function] = progress_box
-        self.download_box.pack_start(progress_box, False, False, 0)
-        progress_box.show()
+        self.download_box.append(progress_box)
+        progress_box.set_visible(True)
         self.revealer.set_reveal_child(True)
         return progress_box
 
@@ -88,7 +90,7 @@ class DownloadQueue(Gtk.ScrolledWindow):
         progress_box = self.progress_boxes.get(progress_function)
         if progress_box:
             del self.progress_boxes[progress_function]
-            progress_box.destroy()
+            progress_box.unparent()
             if not self.progress_boxes:
                 self.revealer.set_reveal_child(False)
 
