@@ -11,6 +11,7 @@ from gi.repository import GLib, Gtk
 
 from lutris.config import LutrisConfig
 from lutris.gui.config.boxes import RunnerBox
+from lutris.gui.widgets.common import KeyValueDropDown
 from lutris.gui.widgets.utils import get_widget_children
 from lutris.runners import wine as wine_runner
 from lutris.util.test_config import setup_test_environment
@@ -80,8 +81,8 @@ class TestRunnerBox(TestCase):
 
     def get_version_choices(self) -> list[str]:
         gen = self.box.get_widget_generator()
-        combobox = find_widgets(gen.wrappers[VERSION_OPTION], Gtk.ComboBox)[0]
-        return [row[1] for row in combobox.get_model()]
+        dropdown = find_widgets(gen.wrappers[VERSION_OPTION], KeyValueDropDown)[0]
+        return list(dropdown._ids)
 
     def test_loaded_options_are_shown_before_they_are_reloaded(self):
         self.box.generate_widgets()
@@ -102,7 +103,7 @@ class TestRunnerBox(TestCase):
         self.box.generate_widgets()
 
         self.assertEqual(len(find_widgets(self.box, Gtk.Spinner)), 1)
-        self.assertEqual(find_widgets(self.box, Gtk.ComboBox), [])
+        self.assertEqual(find_widgets(self.box, KeyValueDropDown), [])
 
         self.wait_for_reload()
 
