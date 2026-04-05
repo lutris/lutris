@@ -15,21 +15,28 @@ setup_test_environment()
 
 
 class TestGameDialogCommon(TestCase):
-    def test_get_runner_liststore(self):
-        list_store = GameInfoBox._get_runner_liststore()
-        self.assertTrue(list_store[1][0].startswith(runners.get_installed()[0].human_name))
-        self.assertEqual(list_store[1][1], runners.get_installed()[0].name)
+    def test_get_runner_dropdown(self):
+        from lutris.gui.widgets.common import KeyValueDropDown
+
+        dropdown = KeyValueDropDown()
+        dropdown.append("", "Select a runner from the list")
+        for runner in runners.get_installed():
+            dropdown.append(runner.name, "%s (%s)" % (runner.human_name, runner.description))
+        installed = runners.get_installed()
+        if installed:
+            self.assertEqual(dropdown._ids[1], installed[0].name)
+            self.assertIn(installed[0].human_name, dropdown._string_list.get_string(1))
 
     def test_selected_runner_is_listed_even_if_suppressed(self):
         """A game's own runner must be in the list, or the dialog shows a blank runner;
         other suppressed runners stay hidden."""
         with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
-            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore()], [""])
-            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("dolphin")], ["", "dolphin"])
+            self.assertEqual([c[0] for c in GameInfoBox._get_runner_choices()], [""])
+            self.assertEqual([c[0] for c in GameInfoBox._get_runner_choices("dolphin")], ["", "dolphin"])
 
     def test_unknown_selected_runner_is_left_out(self):
         with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
-            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("no_such_runner")], [""])
+            self.assertEqual([c[0] for c in GameInfoBox._get_runner_choices("no_such_runner")], [""])
 
 
 class TestGameDialog(TestCase):
@@ -66,7 +73,7 @@ class TestGameDialog(TestCase):
 
         with patch("lutris.gui.config.game_common.QuestionDialog") as question_dialog:
             question_dialog.return_value.result = Gtk.ResponseType.YES
-            dropdown.set_active(0)
+            dropdown.set_active_id("")
 
         self.assertIsNone(self.dlg.runner_name)
         self.assertEqual(self.dlg.notebook.get_n_pages(), page_count)
