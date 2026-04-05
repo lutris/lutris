@@ -13,13 +13,13 @@ from typing import Any
 import requests
 
 # Third Party Libraries
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 # Lutris Modules
 from lutris import settings
 from lutris.game import Game
 from lutris.gui.config.boxes import AdvancedSettingsBox
-from lutris.gui.widgets.common import Label, NumberEntry, SlugEntry
+from lutris.gui.widgets.common import KeyValueDropDown, Label, NumberEntry, SlugEntry
 from lutris.gui.widgets.utils import (
     MEDIA_CACHE_INVALIDATED,
     get_default_icon_path,
@@ -54,7 +54,7 @@ class GameInfoBox(AdvancedSettingsBox):
         self.name_entry: Gtk.Entry = None
         self.sortname_entry: Gtk.Entry = None
         self.runner_dropdown = None
-        self.runner_index = None
+        self.runner_id: str | None = None
         self.slug_entry = None
         self.slug_change_button = None
         self.directory_entry = None
@@ -435,28 +435,19 @@ class GameInfoBox(AdvancedSettingsBox):
             logger.exception("Unable to load media '%s': %s", image_format, ex)
 
     def _get_runner_dropdown(self):
-        runner_liststore = self._get_runner_liststore(self.parent_widget.runner_name)
-        runner_dropdown = Gtk.ComboBox.new_with_model(runner_liststore)
-        runner_dropdown.set_id_column(1)
-        runner_index = 0
-        if self.parent_widget.runner_name:
-            for runner in runner_liststore:
-                if self.parent_widget.runner_name == str(runner[1]):
-                    break
-                runner_index += 1
-        self.runner_index = runner_index
-        runner_dropdown.set_active(self.runner_index)
+        runner_dropdown = KeyValueDropDown()
+        for runner_name, label in self._get_runner_choices(self.parent_widget.runner_name):
+            runner_dropdown.append(runner_name, label)
+
+        self.runner_id = self.parent_widget.runner_name or ""
+        runner_dropdown.set_active_id(self.runner_id)
         runner_dropdown.connect("changed", self.parent_widget.on_runner_changed)
-        cell = Gtk.CellRendererText()
-        cell.props.ellipsize = Pango.EllipsizeMode.END
-        runner_dropdown.pack_start(cell, True)
-        runner_dropdown.add_attribute(cell, "text", 0)
         return runner_dropdown
 
     @staticmethod
-    def _get_runner_liststore(selected_runner_name: str | None = None):
-        """Build a ListStore with available runners. The selected runner is listed even if
-        it is suppressed or missing, so a game using one does not show a blank runner."""
+    def _get_runner_choices(selected_runner_name: str | None = None) -> list[tuple[str, str]]:
+        """Return (runner name, label) pairs for the available runners. The selected runner is
+        listed even if it is suppressed or missing, so a game using one does not show a blank runner."""
         runners = get_installed(sort=False)
         if selected_runner_name and selected_runner_name not in (r.name for r in runners):
             try:
@@ -464,12 +455,10 @@ class GameInfoBox(AdvancedSettingsBox):
             except InvalidRunnerError:
                 logger.warning("The selected runner '%s' does not exist", selected_runner_name)
 
-        runner_liststore = Gtk.ListStore(str, str)
-        runner_liststore.append((_("Select a runner from the list"), ""))
+        choices = [("", _("Select a runner from the list"))]
         for runner in sorted(runners):
-            description = runner.description
-            runner_liststore.append(("%s (%s)" % (runner.human_name, description), runner.name))
-        return runner_liststore
+            choices.append((runner.name, "%s (%s)" % (runner.human_name, runner.description)))
+        return choices
 
     def on_slug_change_clicked(self, widget):
         if not self.slug_entry:
