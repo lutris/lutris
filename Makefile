@@ -69,7 +69,7 @@ dev-ruff:
 
 dev: install-hooks dev-ruff
 	pip3 install mypy==1.16.1 mypy-baseline nose2 types-requests types-PyYAML
-	pip3 install 'pygobject-stubs>=2.18.0' --no-cache-dir --config-settings=config=Gtk3,Gdk3,Soup2
+	pip3 install 'pygobject-stubs>=2.18.0' --no-cache-dir --config-settings=config=Gtk4,Gdk4,Soup2
 
 # ============
 # Style checks
