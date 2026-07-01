@@ -250,7 +250,7 @@ if [ -n "${APPIMAGE_GTK_THEME:-}" ]; then
 fi
 # LUTRIS-MOD: upstream exports GDK_BACKEND=x11 here ("Crash with Wayland
 # backend on Wayland"), which forces Lutris onto XWayland and leaks into
-# every GTK program Lutris launches. Our bundled GTK 3 runs fine on
+# every GTK program Lutris launches. Our bundled GTK 4 runs fine on
 # Wayland, and GDK falls back to X11 on its own when no Wayland display
 # is available, so leave GDK_BACKEND to the caller.
 export XDG_DATA_DIRS="$APPDIR/usr/share:/usr/share:$XDG_DATA_DIRS" # g_get_system_data_dirs() from GLib
