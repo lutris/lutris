@@ -6,6 +6,7 @@ from pathlib import Path
 
 from lutris.installer.errors import ScriptingError
 from lutris.monitored_command import MonitoredCommand
+from lutris.runners.commands import register_runner_task
 from lutris.util import flatpak
 from lutris.util.flatpak_install import stage_bundle
 
@@ -49,6 +50,7 @@ class FlatpakInstallCommand(MonitoredCommand):
         return True
 
 
+@register_runner_task
 def install_flatpak(
     appid: str,
     file: str | None = None,
