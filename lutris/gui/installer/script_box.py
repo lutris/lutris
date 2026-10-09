@@ -24,6 +24,20 @@ class InstallerScriptBox(Gtk.Box):
         self.append(box)
         self.append(self.get_revealer(revealed))
 
+    @property
+    def is_not_playable(self):
+        """True if lutris.net knows this installer doesn't result in a working game,
+        as with games using kernel level anticheat. None means it isn't known."""
+        return self.script.get("is_playable") is False
+
+    @staticmethod
+    def get_not_playable_label():
+        label = InstallerLabel(_("Not playable"))
+        label.set_tooltip_text(_("This installer is known not to work, for example because the game uses anticheat."))
+        label.add_css_class("info-pill")
+        label.add_css_class("info-pill-warning")
+        return label
+
     def get_rating(self):
         """Return a string representation of the API rating"""
         return ""
@@ -35,6 +49,8 @@ class InstallerScriptBox(Gtk.Box):
         runner_label = InstallerLabel("%s" % self.script["runner"])
         runner_label.add_css_class("info-pill")
         title_box.append(runner_label)
+        if self.is_not_playable:
+            title_box.append(self.get_not_playable_label())
         title_box.append(InstallerLabel("<b>%s</b>" % gtk_safe(self.script["version"]), selectable=True))
         spacer = InstallerLabel("")
         spacer.set_hexpand(True)
@@ -63,7 +79,8 @@ class InstallerScriptBox(Gtk.Box):
         install_button = Gtk.Button(label=_("Install"))
         install_button.set_valign(Gtk.Align.START)
         install_button.connect("clicked", self.on_install_clicked)
-        install_button.add_css_class("suggested-action")
+        if not self.is_not_playable:
+            install_button.add_css_class("suggested-action")
         return install_button
 
     def get_notes(self):
