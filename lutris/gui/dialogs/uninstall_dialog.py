@@ -461,22 +461,6 @@ class GameRemovalRow(Gtk.ListBoxRow):
         label = Gtk.Label(label=game.name, selectable=True, hexpand=True, halign=Gtk.Align.START)
         hbox.append(label)
 
-        self.remove_from_library_checkbox = Gtk.CheckButton(label=_("Remove from Library"), halign=Gtk.Align.END)
-        self.remove_from_library_checkbox.set_active(False)
-        self.remove_from_library_checkbox.connect("toggled", self.on_checkbox_toggled)
-        hbox.append(self.remove_from_library_checkbox)
-
-        if game.is_installed and game.runner_name == "flatpak":
-            game_config = game.config
-            config = game_config.game_config if game_config else {}
-            if config.get("install_type") == "user":
-                # Hidden until UninstallDialog.update_flatpak_checkboxes() decides it applies
-                self.uninstall_flatpak_checkbox = Gtk.CheckButton(
-                    label=_("Uninstall Flatpak application"), halign=Gtk.Align.END, visible=False
-                )
-                self.uninstall_flatpak_checkbox.set_active(False)
-                self.uninstall_flatpak_checkbox.connect("toggled", self.on_checkbox_toggled)
-                hbox.append(self.uninstall_flatpak_checkbox)
         if game.is_installed and self.game.directory:
             self.delete_files_checkbox = Gtk.CheckButton(label=_("Delete Files"), halign=Gtk.Align.END)
             self.delete_files_checkbox.set_sensitive(False)
@@ -501,6 +485,24 @@ class GameRemovalRow(Gtk.ListBoxRow):
             dir_box.append(self.folder_size_spinner)
 
             vbox.append(dir_box)
+
+        if game.is_installed and game.runner_name == "flatpak":
+            game_config = game.config
+            config = game_config.game_config if game_config else {}
+            if config.get("install_type") == "user":
+                # Hidden until UninstallDialog.update_flatpak_checkboxes() decides it applies
+                self.uninstall_flatpak_checkbox = Gtk.CheckButton(
+                    label=_("Uninstall Flatpak application"), halign=Gtk.Align.END, visible=False
+                )
+                self.uninstall_flatpak_checkbox.set_active(False)
+                self.uninstall_flatpak_checkbox.connect("toggled", self.on_checkbox_toggled)
+                hbox.append(self.uninstall_flatpak_checkbox)
+
+        self.remove_from_library_checkbox = Gtk.CheckButton(label=_("Remove from Library"), halign=Gtk.Align.END)
+        self.remove_from_library_checkbox.set_active(False)
+        self.remove_from_library_checkbox.connect("toggled", self.on_checkbox_toggled)
+        hbox.append(self.remove_from_library_checkbox)
+
         self.set_child(vbox)
 
     def _get_directory_markup(self, folder_size: int | None = None):
