@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from gi.repository import Gio, GLib
 
+import lutris
 from lutris import settings
 from lutris.database import categories as categories_db
 from lutris.database import games as games_db
@@ -108,9 +109,8 @@ def find_big_picture_executable() -> str | None:
     if override:
         return override if os.access(override, os.X_OK) else None
 
-    source_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     candidates = [
-        os.path.join(source_root, "bigpicture", "target", "release", EXECUTABLE_NAME),
+        os.path.join(get_source_root(), "bigpicture", "target", "release", EXECUTABLE_NAME),
         os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), EXECUTABLE_NAME),
     ]
     for candidate in candidates:
@@ -119,9 +119,20 @@ def find_big_picture_executable() -> str | None:
     return system.find_executable(EXECUTABLE_NAME)
 
 
-def get_runtime_dir() -> str | None:
-    """The user's runtime directory, where the desktop's sockets are: the one
-    the environment names, or else the usual one if it is there."""
+def get_source_root() -> str:
+    """The directory the lutris package is in, which in a checkout is the
+    root of the source tree. It is found from the package itself, as
+    lutris.util.datapath does, so that it does not depend on where in the
+    package this module is."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(lutris.__file__)))
+
+
+def get_xdg_runtime_dir() -> str | None:
+    """The user's XDG runtime directory, where the desktop's sockets are: the
+    one that $XDG_RUNTIME_DIR names, or else the usual one if it is there.
+
+    This is not settings.RUNTIME_DIR, which is where Lutris keeps the
+    runtime libraries for games."""
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
     if runtime_dir:
         return runtime_dir
@@ -534,7 +545,7 @@ class BigPictureMode:
         # The interface finds neither Wayland nor the sound server without
         # these, and Lutris may have been started from somewhere that does
         # not set them.
-        runtime_dir = get_runtime_dir()
+        runtime_dir = get_xdg_runtime_dir()
         if runtime_dir:
             launcher.setenv("XDG_RUNTIME_DIR", runtime_dir, False)
 
