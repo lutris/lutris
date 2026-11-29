@@ -1,8 +1,10 @@
 """itch.io service"""
 
 import datetime
+import functools
 import json
 import os
+from collections.abc import Callable
 from gettext import gettext as _
 from typing import Any
 from urllib.parse import quote_plus, urlencode
@@ -288,6 +290,32 @@ class ItchIoService(OnlineService):
             with open(key_path, "w", encoding="utf-8") as cache_file:
                 json.dump(game, cache_file)
 
+    def _fetch_all_pages(self, fetch_page: Callable[[dict], dict], response_key: str) -> list[dict]:
+        """Fetch every page of an itch.io listing until an empty one. itch.io paginates
+        by position, not row count, so a short page can still be followed by more"""
+        items = []
+        query = {"page": 1}
+        # Basic security; itch.io will block us long before we get here
+        safety = 1000
+        while safety:
+            for attempt in range(3):  # initial request plus two retries
+                response = fetch_page(query)
+                if isinstance(response, dict) and response_key in response:
+                    page = response[response_key]
+                    # The last page comes back as an empty object, not an empty list
+                    if isinstance(page, list) or page == {}:
+                        break
+                if attempt < 2:
+                    logger.warning("Malformed itch.io %s page %s, retrying", response_key, query["page"])
+            else:
+                raise ValueError(f"Invalid itch.io response for {response_key}")
+            if not page:
+                break
+            items += page
+            query["page"] += 1
+            safety -= 1
+        return items
+
     def get_owned_games(self, force_load=False):
         """Get all owned library keys from itch.io"""
         owned_keys = []
@@ -298,20 +326,7 @@ class ItchIoService(OnlineService):
                 owned_keys = json.load(key_file)
             fresh_data = False
         else:
-            query = {"page": 1}
-            # Basic security; I'm pretty sure itch.io will block us before that tho
-            safety = 65507
-            while safety:
-                response = self.fetch_owned_keys(query)
-                if isinstance(response["owned_keys"], list):
-                    owned_keys += response["owned_keys"]
-                    if len(response["owned_keys"]) == int(response["per_page"]):
-                        query["page"] += 1
-                    else:
-                        break
-                else:
-                    break
-                safety -= 1
+            owned_keys += self._fetch_all_pages(self.fetch_owned_keys, "owned_keys")
 
             os.makedirs(os.path.join(self.cache_path, "profile/"), exist_ok=True)
             with open(self.key_cache_file, "w", encoding="utf-8") as key_file:
@@ -358,21 +373,9 @@ class ItchIoService(OnlineService):
                 fresh_data = False
             else:
                 # get the list of games in that collection
-                collection["games"] = []
-                query = {"page": 1}
-                # Basic security; I'm pretty sure itch.io will block us before that tho
-                safety = 65507
-                while safety:
-                    response = self.fetch_collection_games(collection["id"], query)
-                    if isinstance(response["collection_games"], list):
-                        collection["games"] += response["collection_games"]
-                        if len(response["collection_games"]) == int(response["per_page"]):
-                            query["page"] += 1
-                        else:
-                            break
-                    else:
-                        break
-                    safety -= 1
+                collection["games"] = self._fetch_all_pages(
+                    functools.partial(self.fetch_collection_games, collection["id"]), "collection_games"
+                )
 
                 # filter out bad data for safety
                 collection["games"] = [
