@@ -115,6 +115,15 @@ class LutrisStatusIcon:
     def on_activate(self, _status_icon, _event=None):
         """Callback to show or hide the window"""
         app_window = self.application.window
+        if not app_window:
+            # The main window failed to build at startup (#7029), so try again
+            self.application.activate()
+            app_window = self.application.window
+            if app_window:
+                app_window.present()
+                self.application.start_runtime_updates()
+            return
+
         if app_window.get_visible():
             # If the window has any transients, hiding it will hide them too
             # never to be shown again, which is broken. So we don't allow that.
