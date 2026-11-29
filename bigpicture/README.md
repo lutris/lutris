@@ -143,9 +143,9 @@ after the sound:
 | `launch` | A game is being launched |
 | `error` | Something went wrong |
 
-Ogg Vorbis is the format to use, as it keeps the files small; WAV and MP3 are
-read as well. Keep the files short: they are played in full, over each other
-if need be.
+Ogg Vorbis is the format to use, as it keeps the files small; WAV, MP3 and
+FLAC are read as well. Keep the files short: they are played in full, over
+each other if need be.
 
 The sounds Lutris comes with are such a pack, called `default`, in
 `share/lutris/bigpicture/sounds`. To make your own, copy that directory to
