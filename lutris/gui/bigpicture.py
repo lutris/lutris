@@ -90,6 +90,12 @@ STEAM_REQUEST_TIMEOUT = 10
 # something, which is a little longer than one request.
 STEAM_RELEASE_TIMEOUT = 15
 
+# How often in a row Steam is asked to take the controller back if the
+# request fails, and how long to wait in between, in seconds. If it still
+# has not gone through, the next occasion to let Steam back tries again.
+STEAM_RELEASE_ATTEMPTS = 3
+STEAM_RELEASE_RETRY_DELAY = 2
+
 # How long to wait for further changes before sending the library again; a
 # single action can update a game several times over. In milliseconds.
 LIBRARY_UPDATE_DELAY = 300
@@ -396,6 +402,12 @@ class SteamInputHold:
     would otherwise start it; only a Steam that exits in the instant between
     that check and the request would come back up.
 
+    A Steam that has been asked to keep off is not asked again, whether or
+    not the request went through, so one that cannot be reached is not tried
+    every few seconds. Letting it back matters more, as games get nothing
+    from a Steam that still keeps off: that is asked for until it goes
+    through, unless the request to keep off never did either.
+
     The requests are slow, so they are made on a thread. It is not a daemon
     thread: if Lutris quits while Steam is being told to take the controller
     back, Python waits for that to finish, and nothing else has to."""
@@ -404,11 +416,11 @@ class SteamInputHold:
         self._lock = threading.Lock()
         self._wanted = False
         self._worker: threading.Thread | None = None
-        # The Steam that has been told to keep off, by its process ID.
+
+        # The Steam that has been asked to keep off, by its process ID, and
+        # whether that request is known to have gone through.
         self._held_pid: str | None = None
-        # The Steam that could not be told anything, so as not to keep
-        # trying, and warning, every few seconds for as long as it runs.
-        self._unreachable_pid: str | None = None
+        self._hold_confirmed = False
 
     def hold(self, wait: bool = False) -> None:
         """Has Steam leave the controller alone, if Steam is running."""
@@ -432,32 +444,59 @@ class SteamInputHold:
     def _apply(self) -> None:
         """Brings Steam into line with what is wanted, and again if that has
         changed in the meantime."""
+        failed_releases = 0
+
         while True:
+            # Not under the lock, which the main thread takes too: from a
+            # Flatpak, looking for Steam means asking the host, and is slow.
+            steam_pid = get_running_steam_pid()
+
             with self._lock:
                 wanted = self._wanted
-                steam_pid = get_running_steam_pid()
-                if not steam_pid:
-                    self._held_pid = None  # nothing to hold, and nothing held
-
-                if steam_pid != self._unreachable_pid:
-                    self._unreachable_pid = None  # another Steam: try again
+                if steam_pid != self._held_pid:
+                    # That Steam has gone: nothing is held, by it or its successor.
+                    self._held_pid = None
+                    self._hold_confirmed = False
 
                 held = bool(steam_pid) and steam_pid == self._held_pid
-                if wanted == held or not steam_pid or self._unreachable_pid:
+                if wanted == held or not steam_pid:
                     self._worker = None
 
                     return
+
+                if wanted:
+                    # Asked from here on, whatever comes of it.
+                    self._held_pid = steam_pid
+                    self._hold_confirmed = False
 
             done = force_steam_input_appid(STEAM_CLIENT_APPID if wanted else STEAM_NO_FORCED_APPID)
 
             with self._lock:
-                if not done:
-                    self._unreachable_pid = steam_pid
+                if wanted:
+                    self._hold_confirmed = done
+                    if not done:
+                        self._worker = None
+
+                        return
+
+                    continue
+
+                if done or not self._hold_confirmed:
+                    # Let back; or it never kept off, as far as is known, and
+                    # having tried once is all that can be done about it.
+                    self._held_pid = None
+                    self._hold_confirmed = False
+
+                    continue
+
+                failed_releases += 1
+                if failed_releases >= STEAM_RELEASE_ATTEMPTS:
+                    # Still keeping off; the next call tries again.
                     self._worker = None
 
                     return
 
-                self._held_pid = steam_pid if wanted else None
+            time.sleep(STEAM_RELEASE_RETRY_DELAY)
 
 
 class BigPictureLaunchUIDelegate(LaunchUIDelegate):
