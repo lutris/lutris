@@ -2,7 +2,7 @@
 //!
 //! The sounds come in packs. A pack is a directory holding one audio file per
 //! sound, named after it (`move.ogg`, `select.ogg`, ...; Ogg Vorbis for
-//! preference, WAV and MP3 are understood too), and optionally a `pack.json`:
+//! preference; WAV, MP3 and FLAC are understood too), and optionally a `pack.json`:
 //!
 //! ```json
 //! { "name": "My Pack", "volume": 0.8, "silent": ["move", "key"] }
@@ -527,6 +527,26 @@ mod tests {
         }
 
         assert_eq!(read_manifest(&shipped_pack())["name"], "Default");
+    }
+
+    #[test]
+    fn every_kind_of_file_looked_for_can_be_played() {
+        // A tenth of a second of a tone in each format, in testdata.
+        let testdata = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
+
+        for extension in EXTENSIONS {
+            let path = testdata.join(format!("tone.{extension}"));
+
+            assert!(path.is_file(), "no file to try .{extension} with");
+
+            let clip = decode(&path, 1.0).unwrap_or_else(|| panic!(".{extension} files cannot be played"));
+
+            assert!(
+                clip.samples.len() > 1000,
+                ".{extension} gave {} samples",
+                clip.samples.len()
+            );
+        }
     }
 
     #[test]
