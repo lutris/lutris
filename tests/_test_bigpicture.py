@@ -319,26 +319,99 @@ class TestSteamInput(BigPictureTester):
 
         self.assertEqual(forced, [bigpicture.STEAM_CLIENT_APPID] * 2)
 
-    def test_a_steam_that_cannot_be_told_is_asked_only_once(self):
-        steam_pid = ["100"]
+    def hold_with_answers(self, steam_pid, answer):
+        """A hold, with Steam running as the process given, and the list of
+        app IDs Steam was asked to use; answer(appid) says whether a request
+        goes through."""
         hold = bigpicture.SteamInputHold()
         asked = []
 
-        with mock.patch.object(bigpicture, "get_steam_pid", side_effect=lambda: steam_pid[0]):
-            with mock.patch.object(
-                bigpicture, "force_steam_input_appid", side_effect=lambda appid: asked.append(appid) and False
-            ):
-                hold.hold(wait=True)
-                hold.hold(wait=True)
-                hold.release(wait=True)
+        def force(appid):
+            asked.append(appid)
 
-                self.assertEqual(len(asked), 1, "no use trying, and warning, again")
+            return answer(appid)
 
-                # Another Steam may be one that can be told.
-                steam_pid[0] = "200"
+        patches = [
+            mock.patch.object(bigpicture, "get_steam_pid", side_effect=lambda: steam_pid[0]),
+            mock.patch.object(bigpicture, "force_steam_input_appid", side_effect=force),
+            mock.patch.object(bigpicture, "STEAM_RELEASE_RETRY_DELAY", 0),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        return hold, asked
+
+    def test_a_steam_that_cannot_be_told_is_not_asked_over_and_over(self):
+        steam_pid = ["100"]
+        hold, asked = self.hold_with_answers(steam_pid, lambda appid: False)
+
+        hold.hold(wait=True)
+        hold.hold(wait=True)
+
+        self.assertEqual(asked, [bigpicture.STEAM_CLIENT_APPID], "no use trying, and warning, again")
+
+        # It is let back once, in case the request did get through after all.
+        hold.release(wait=True)
+        hold.release(wait=True)
+
+        self.assertEqual(asked, [bigpicture.STEAM_CLIENT_APPID, bigpicture.STEAM_NO_FORCED_APPID])
+
+        # Another Steam may be one that can be told.
+        steam_pid[0] = "200"
+        hold.hold(wait=True)
+
+        self.assertEqual(len(asked), 3)
+
+    def test_a_failed_release_is_tried_again_until_steam_is_let_back(self):
+        failures = [bigpicture.STEAM_RELEASE_ATTEMPTS + 1]
+
+        def answer(appid):
+            if appid == bigpicture.STEAM_NO_FORCED_APPID and failures[0] > 0:
+                failures[0] -= 1
+
+                return False
+
+            return True
+
+        hold, asked = self.hold_with_answers(["100"], answer)
+        hold.hold(wait=True)
+
+        # Steam keeps off for certain, so letting it back has to go through.
+        hold.release(wait=True)
+
+        self.assertEqual(asked.count(bigpicture.STEAM_NO_FORCED_APPID), bigpicture.STEAM_RELEASE_ATTEMPTS)
+
+        # It did not, in that many attempts: the next occasion goes on trying.
+        hold.release(wait=True)
+
+        self.assertEqual(failures[0], 0)
+        self.assertEqual(asked[-1], bigpicture.STEAM_NO_FORCED_APPID)
+
+        # And once it has, there is nothing left to ask.
+        requests = len(asked)
+        hold.release(wait=True)
+
+        self.assertEqual(len(asked), requests)
+
+    def test_steam_is_not_looked_for_while_the_lock_is_held(self):
+        hold = bigpicture.SteamInputHold()
+        free = []
+
+        def look():
+            # The lock cannot be taken twice by one thread, so this only
+            # works out if the thread that is looking does not have it.
+            free.append(hold._lock.acquire(timeout=5))
+            hold._lock.release()
+
+            return "100"
+
+        with mock.patch.object(bigpicture, "get_running_steam_pid", side_effect=look):
+            with mock.patch.object(bigpicture, "force_steam_input_appid", return_value=True):
                 hold.hold(wait=True)
 
-                self.assertEqual(len(asked), 2)
+        self.assertTrue(free)
+        self.assertNotIn(False, free, "the main thread takes that lock too")
 
     def test_steam_is_looked_for_on_the_host_from_a_flatpak(self):
         found = mock.Mock(stdout="4242\n")
