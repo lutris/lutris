@@ -424,15 +424,15 @@ class TestExecutable(unittest.TestCase):
 
     def test_runtime_dir_is_found_when_the_environment_lacks_it(self):
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/somewhere"}):
-            self.assertEqual(bigpicture.get_runtime_dir(), "/somewhere")
+            self.assertEqual(bigpicture.get_xdg_runtime_dir(), "/somewhere")
 
         with mock.patch.dict(os.environ):
             os.environ.pop("XDG_RUNTIME_DIR", None)
             with mock.patch.object(bigpicture.os.path, "isdir", return_value=True):
-                self.assertEqual(bigpicture.get_runtime_dir(), "/run/user/%d" % os.getuid())
+                self.assertEqual(bigpicture.get_xdg_runtime_dir(), "/run/user/%d" % os.getuid())
 
             with mock.patch.object(bigpicture.os.path, "isdir", return_value=False):
-                self.assertIsNone(bigpicture.get_runtime_dir())
+                self.assertIsNone(bigpicture.get_xdg_runtime_dir())
 
     def test_wayland_display_is_found_when_the_environment_lacks_it(self):
         with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-7"}):
@@ -467,6 +467,22 @@ class TestExecutable(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(pack, sound + ".ogg")), sound)
 
         self.assertTrue(os.path.isfile(os.path.join(pack, "pack.json")))
+
+    def test_a_build_in_the_source_tree_is_found(self):
+        self.assertEqual(bigpicture.get_source_root(), SOURCE_ROOT)
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ):
+            os.environ.pop("LUTRIS_BIGPICTURE", None)
+            build = os.path.join(directory, "bigpicture", "target", "release")
+            os.makedirs(build)
+            program = os.path.join(build, bigpicture.EXECUTABLE_NAME)
+            with open(program, "w", encoding="utf-8"):
+                pass
+
+            os.chmod(program, stat.S_IRWXU)
+
+            with mock.patch.object(bigpicture, "get_source_root", return_value=directory):
+                self.assertEqual(bigpicture.find_big_picture_executable(), program)
 
     def test_start_without_the_program_explains_what_to_do(self):
         mode = bigpicture.BigPictureMode(FakeApplication())
