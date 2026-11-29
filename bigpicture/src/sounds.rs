@@ -40,7 +40,7 @@ const IDLE_CLOSE: Duration = Duration::from_secs(4);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 /// The kinds of audio file looked for, the preferred one first.
-const EXTENSIONS: [&str; 3] = ["ogg", "wav", "mp3"];
+const EXTENSIONS: [&str; 4] = ["ogg", "wav", "mp3", "flac"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
