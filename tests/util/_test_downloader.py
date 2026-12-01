@@ -1,10 +1,13 @@
 """Tests for SimpleDownloader's handling of the streaming response."""
 
+import io
 import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+
+import requests
 
 from lutris.util.downloader import SimpleDownloader
 
@@ -82,6 +85,32 @@ class TestResponseIsClosed(TestCase):
         self._run(response)
 
         assert response.closed
+
+
+class TestNonStandardStatus(TestCase):
+    """requests' raise_for_status() only raises for 400-599, but GitHub's CDN has
+    answered release downloads with '618 jwt:expired' and an HTML body."""
+
+    def setUp(self):
+        self.tmp_dir = TemporaryDirectory()
+        self.dest = Path(self.tmp_dir.name) / "umu-launcher-zipapp.tar"
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def test_status_618_fails_without_writing_the_body(self):
+        response = requests.Response()
+        response.status_code = 618
+        response.raw = io.BytesIO(b"<title>618 jwt:expired</title>")
+        downloader = SimpleDownloader("https://example.com/umu.tar", str(self.dest), overwrite=True)
+        downloader._prepare_destination()
+
+        with patch("lutris.util.downloader.requests.get", return_value=response):
+            with self.assertRaises(requests.HTTPError):
+                downloader._do_download()
+        downloader._release_resources()
+
+        self.assertEqual(self.dest.read_bytes(), b"")
 
 
 class NoFileDownloader(SimpleDownloader):
