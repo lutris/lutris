@@ -1,10 +1,13 @@
 from unittest import TestCase
 
+from gi.repository import Gtk
+
 from lutris import runners
 from lutris.gui.application import LutrisApplication
 from lutris.gui.config.add_game_dialog import AddGameDialog
 from lutris.gui.config.game_info_box import GameInfoBox
 from lutris.gui.views.store import sort_func
+from lutris.gui.widgets.window import BaseApplicationWindow
 from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
@@ -42,6 +45,28 @@ class TestGameDialog(TestCase):
 
     def test_dialog(self):
         self.assertEqual(self.dlg.notebook.get_current_page(), 0)
+
+
+class TestBaseApplicationWindow(TestCase):
+    def test_modal_dialog_elsewhere_does_not_grab_it(self):
+        dialog = Gtk.Dialog(modal=True)
+        dialog.show()
+        window = BaseApplicationWindow(LutrisApplication())
+        try:
+            self.assertIsNone(window.get_group().get_current_grab())
+        finally:
+            window.destroy()
+            dialog.destroy()
+
+    def test_own_modal_dialog_grabs_it(self):
+        window = BaseApplicationWindow(LutrisApplication())
+        dialog = Gtk.Dialog(modal=True, transient_for=window)
+        dialog.show()
+        try:
+            self.assertIs(window.get_group().get_current_grab(), dialog)
+        finally:
+            dialog.destroy()
+            window.destroy()
 
 
 class TestSort(TestCase):
