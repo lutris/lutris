@@ -381,7 +381,7 @@ class SimpleDownloader(BaseDownloader):
         """Run the single-stream transfer with stall detection and retries.
 
         Retries up to RETRY_ATTEMPTS times on stalls and transient errors.
-        Non-retryable errors (HTTP 4xx except 408/429) fail immediately.
+        Non-retryable errors (other non-2xx statuses, such as 404 or 403) fail immediately.
         """
         last_error = None
         for attempt in range(self.RETRY_ATTEMPTS):
@@ -449,7 +449,8 @@ class SimpleDownloader(BaseDownloader):
     def _is_retryable_http_error(error: requests.HTTPError) -> bool:
         """Check if an HTTP error is transient and worth retrying.
 
-        Retries on server errors (5xx), timeouts (408), and rate limits (429).
+        Retries on server errors (5xx and non-standard codes above that, like
+        GitHub's 618), timeouts (408), and rate limits (429).
         Client errors like 404, 403 are not retried.
         """
         if error.response is None:
@@ -475,6 +476,9 @@ class SimpleDownloader(BaseDownloader):
             if response.status_code != 200:
                 logger.info("%s returned a %s error", self.url, response.status_code)
             response.raise_for_status()
+            if not 200 <= response.status_code < 300:
+                # raise_for_status() lets anything outside 400-599 through, like the 618 GitHub's CDN can send
+                raise requests.HTTPError("%s returned a %s error" % (self.url, response.status_code), response=response)
             self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
             self.progress_event.set()
 
