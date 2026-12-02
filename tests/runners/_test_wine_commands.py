@@ -88,7 +88,7 @@ class TestSetRegedit(TestCase):
         contents = []
 
         def read_reg_file(path, **_kwargs):
-            with open(path, encoding="utf-8") as reg_file:
+            with open(path, encoding="utf-16") as reg_file:
                 contents.append(reg_file.read())
 
         with patch.object(wine_commands, "set_regedit_file", side_effect=read_reg_file):
