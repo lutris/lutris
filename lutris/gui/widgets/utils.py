@@ -2,7 +2,8 @@
 
 import os
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, TypeVar, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import cairo
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
@@ -104,6 +105,80 @@ def get_widget_children(widget: Gtk.Widget | None, child_type: type[TChildWidget
 def open_uri(uri: str) -> None:
     """Opens a local or remote URI with the default application"""
     system.spawn(["xdg-open", uri])
+
+
+def open_file_manager_and_select_file(local_path: Path) -> None:
+    """Opens a directory directly if a directory is supplied.
+    Otherwise if a file is supplied opens the directory containing the file and selects the file"""
+
+    FILE_MANAGER_BUS_NAME = "org.freedesktop.FileManager1"
+    FILE_MANAGER_OBJECT_PATH = "/org/freedesktop/FileManager1"
+    FILE_MANAGER_INTERFACE = "org.freedesktop.FileManager1"
+    DBUS_TIMEOUT_MILLISEC = 5000  # Timeout if the file manager isn't opened in 5 seconds
+
+    # Fallback to use open_uri if FileManager1 dbus isn't available
+    def _check_file_manager_opened(obj, result, _local_path):
+        """
+        Invoked to get the DBus proxy that can invoke method on the org.freedesktop.FileManager1
+        interface
+        """
+        file_manager_proxy = None
+        try:
+            file_manager_proxy = obj.new_for_bus_finish(result)
+        except GLib.Error as ex:
+            logger.warning(
+                'Could not connect to the "%s" Bus.\nError:(%s)\nFalling back to xdg-open.',
+                FILE_MANAGER_BUS_NAME,
+                ex.message,
+            )
+        else:
+            if not file_manager_proxy:
+                logger.warning('DBus "%s" is not available; falling back to xdg-open.', FILE_MANAGER_BUS_NAME)
+
+        if not file_manager_proxy:
+            open_uri(str(local_path) if local_path.is_dir() else str(local_path.parent))
+            return
+
+        def _open_file_manager_result(obj: Gio.DBusProxy, result: Gio.AsyncResult, _local_file_path: Any):
+            """
+            Result method which is invoked after the ShowItems callback has completed or failed
+            """
+            try:
+                # The ShowItems method doesn't return a value
+                # The check just makes sure that an issue hasn't occured when invoking the DBus operation
+                _ = obj.call_finish(result)
+            except GLib.Error as ex:
+                logger.warning(
+                    'Failed to invoke "ShowItems" method for Interface %s\nError: %s; falling back to xdg-open.',
+                    FILE_MANAGER_INTERFACE,
+                    ex,
+                )
+                open_uri(str(local_path) if local_path.is_dir() else str(local_path.parent))
+
+        file_manager_proxy.call(
+            "ShowItems",
+            GLib.Variant.new_tuple(
+                GLib.Variant.new_array(GLib.VariantType("s"), [GLib.Variant.new_string(str(local_path))]),
+                GLib.Variant.new_string(""),
+            ),
+            Gio.DBusCallFlags.NONE,
+            DBUS_TIMEOUT_MILLISEC,
+            None,
+            callback=_open_file_manager_result,
+            user_data=_local_path,
+        )
+
+    Gio.DBusProxy.new_for_bus(
+        Gio.BusType.SESSION,
+        Gio.DBusProxyFlags.NONE,
+        None,
+        FILE_MANAGER_BUS_NAME,
+        FILE_MANAGER_OBJECT_PATH,
+        FILE_MANAGER_INTERFACE,
+        None,
+        _check_file_manager_opened,
+        local_path,
+    )
 
 
 def get_image_file_extension(path: str) -> str | None:
