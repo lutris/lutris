@@ -1,9 +1,10 @@
 """Tests that the runner options are shown without waiting for the Wine versions
 to be searched for on disk."""
 
+import os
 import threading
 import time
-from unittest import TestCase
+from unittest import TestCase, skipIf
 from unittest.mock import patch
 
 from gi.repository import GLib, Gtk
@@ -30,6 +31,14 @@ def find_widgets(widget: Gtk.Widget, widget_type: type) -> list:
     return found
 
 
+# Creation of the RunnerBox widget requires a DISPLAY to be available
+# Otherwise the following Gtk exception is raised:
+# (nose2:<pid>): Gtk-CRITICAL **: 22:37:19.304: _gtk_style_provider_private_get_settings:
+# assertion 'GTK_IS_STYLE_PROVIDER_PRIVATE (provider)' failed
+XDISPLAY_NOT_SET = not os.environ.get("DISPLAY", None)
+
+
+@skipIf(XDISPLAY_NOT_SET, "Skipping RunnerBox test, The RunnerBox widgets requires a DISPLAY in order to be created.")
 class TestRunnerBox(TestCase):
     def setUp(self):
         self.versions = [INSTALLED_VERSION]
