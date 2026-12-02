@@ -731,6 +731,9 @@ Currently, the following tasks are implemented:
     ``type`` (optional value type, default is REG_SZ (string)), ``prefix``
     (optional WINEPREFIX), ``arch``
     (optional architecture of the prefix).
+    REG_BINARY, REG_EXPAND_SZ and REG_MULTI_SZ values are given as hex bytes,
+    as in a file exported by regedit; the text of REG_EXPAND_SZ and REG_MULTI_SZ
+    is UTF-16, so ``%A%`` is ``25,00,41,00,25,00,00,00``.
 
     Example::
 
