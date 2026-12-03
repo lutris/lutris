@@ -267,3 +267,11 @@ class TestCheckPathWithinTarget(TestCase):
         self.check("/home/user/.config/game/settings.ini")
         self.check("/home/user/.config/game/other.ini")
         self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
+
+    def test_allowed_directory_does_not_allow_its_siblings(self):
+        self.delegate.prompt_for_external_path.return_value = True
+        self.check("/home/user/.local/share/game", is_directory=True)
+        self.check("/home/user/.local/share/game/saves/1.sav")
+        self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
+        self.check("/home/user/.local/share/other-game", is_directory=True)
+        self.assertEqual(self.delegate.prompt_for_external_path.call_count, 2)

@@ -221,7 +221,7 @@ class CommandsMixin:
             raise ScriptingError(_("%s does not exist") % filespec)
         if "dst" in data:
             dest_path = self._substitute(data["dst"])
-            self._check_path_within_target(dest_path, "extract")
+            self._check_path_within_target(dest_path, "extract", is_directory=True)
         else:
             dest_path = self.target_path
         for filename in filenames:
@@ -296,7 +296,7 @@ class CommandsMixin:
     def mkdir(self, directory):
         """Create directory"""
         directory = self._substitute(directory)
-        self._check_path_within_target(directory, "mkdir")
+        self._check_path_within_target(directory, "mkdir", is_directory=True)
         try:
             os.makedirs(directory)
         except OSError:
@@ -307,7 +307,7 @@ class CommandsMixin:
     def merge(self, params):
         """Merge the contents given by src to destination folder dst"""
         self._check_required_params(["src", "dst"], params, "merge")
-        src, dst = self._get_move_paths(params, "merge")
+        src, dst = self._get_move_paths(params, "merge", dst_is_directory=True)
         logger.debug("Merging %s into %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -389,7 +389,7 @@ class CommandsMixin:
         src = os.path.join(temp_dir, os.path.basename(src))
         os.renames(src, dst)
 
-    def _get_move_paths(self, params, command_name):
+    def _get_move_paths(self, params, command_name, dst_is_directory=False):
         """Process raw 'src' and 'dst' data, and check that the command may write to 'dst'."""
         try:
             src_ref = params["src"]
@@ -402,7 +402,7 @@ class CommandsMixin:
         dst = self._substitute(dst_ref)
         if not dst:
             raise ScriptingError(_("Wrong value for 'dst' param"), faulty_data=dst_ref)
-        self._check_path_within_target(dst, command_name)
+        self._check_path_within_target(dst, command_name, is_directory=dst_is_directory)
         return src.rstrip("/"), dst.rstrip("/")
 
     def substitute_vars(self, data):
@@ -1100,7 +1100,7 @@ class CommandsMixin:
         if merge_dst != dst:
             self.merge({"src": dst, "dst": merge_dst})
 
-    def _check_path_within_target(self, path, command_name="command"):
+    def _check_path_within_target(self, path, command_name="command", is_directory=False):
         """Check that a command may write to a path.
 
         Paths in the game directory, the installer cache and the Steam data
@@ -1108,6 +1108,9 @@ class CommandsMixin:
         (can't validate). For any other path the user is prompted to allow or
         deny the operation, and the answer is remembered so the user is not
         asked repeatedly for the same location.
+
+        Set is_directory when the command writes a directory at the path; then
+        only that directory is remembered, not its parent.
         """
         if not self.target_path:
             logger.warning("No target path set, cannot validate path for '%s': %s", command_name, path)
@@ -1129,8 +1132,11 @@ class CommandsMixin:
         # until the user responds).
         allowed = self.interpreter_ui_delegate.prompt_for_external_path(command_name, path, self.target_path)
         if allowed:
-            # Cache the parent directory so sibling writes are auto-allowed.
-            self.allowed_external_paths.add(os.path.dirname(resolved))
+            if is_directory or os.path.isdir(resolved):
+                self.allowed_external_paths.add(resolved)
+            else:
+                # For a file, allow its directory so sibling writes don't ask again.
+                self.allowed_external_paths.add(os.path.dirname(resolved))
             logger.info("User allowed %s to write outside game directory: %s", command_name, path)
         else:
             raise ScriptingError(
