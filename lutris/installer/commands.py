@@ -307,7 +307,7 @@ class CommandsMixin:
     def merge(self, params):
         """Merge the contents given by src to destination folder dst"""
         self._check_required_params(["src", "dst"], params, "merge")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "merge")
         logger.debug("Merging %s into %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -339,7 +339,7 @@ class CommandsMixin:
     def move(self, params):
         """Move a file or directory into a destination folder."""
         self._check_required_params(["src", "dst"], params, "move")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "move")
         logger.debug("Moving %s to %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -369,7 +369,7 @@ class CommandsMixin:
     def rename(self, params):
         """Rename file or folder."""
         self._check_required_params(["src", "dst"], params, "rename")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "rename")
         if not os.path.exists(src):
             raise ScriptingError(_("Rename error, source path does not exist: %s") % src)
         if os.path.isdir(dst):
@@ -389,8 +389,8 @@ class CommandsMixin:
         src = os.path.join(temp_dir, os.path.basename(src))
         os.renames(src, dst)
 
-    def _get_move_paths(self, params):
-        """Process raw 'src' and 'dst' data."""
+    def _get_move_paths(self, params, command_name):
+        """Process raw 'src' and 'dst' data, and check that the command may write to 'dst'."""
         try:
             src_ref = params["src"]
         except KeyError as err:
@@ -402,7 +402,7 @@ class CommandsMixin:
         dst = self._substitute(dst_ref)
         if not dst:
             raise ScriptingError(_("Wrong value for 'dst' param"), faulty_data=dst_ref)
-        self._check_path_within_target(dst, "move/merge/rename")
+        self._check_path_within_target(dst, command_name)
         return src.rstrip("/"), dst.rstrip("/")
 
     def substitute_vars(self, data):
@@ -1101,25 +1101,27 @@ class CommandsMixin:
             self.merge({"src": dst, "dst": merge_dst})
 
     def _check_path_within_target(self, path, command_name="command"):
-        """Check that a resolved path is within the game's target directory.
+        """Check that a command may write to a path.
 
-        Logs a warning if target_path is not set (can't validate).  If the path
-        is outside the game directory the user is prompted to allow or deny the
-        operation.  Allowed parent directories are cached so the user is not
+        Paths in the game directory, the installer cache and the Steam data
+        directory are always allowed. Logs a warning if target_path is not set
+        (can't validate). For any other path the user is prompted to allow or
+        deny the operation, and the answer is remembered so the user is not
         asked repeatedly for the same location.
         """
         if not self.target_path:
             logger.warning("No target path set, cannot validate path for '%s': %s", command_name, path)
             return
-        if system.path_contains(self.target_path, path):
+
+        replacements = self._get_string_replacements()
+        trusted_paths = [replacements.get(variable) for variable in ("GAMEDIR", "CACHE", "STEAM_DATA_DIR")]
+        if any(system.path_contains(trusted, path) for trusted in trusted_paths):
             return
 
         resolved = os.path.realpath(path)
 
         # Check if this path falls under a directory the user already allowed.
-        if not hasattr(self, "_allowed_external_paths"):
-            self._allowed_external_paths = set()
-        for allowed in self._allowed_external_paths:
+        for allowed in self.allowed_external_paths:
             if system.path_contains(allowed, resolved):
                 return
 
@@ -1128,7 +1130,7 @@ class CommandsMixin:
         allowed = self.interpreter_ui_delegate.prompt_for_external_path(command_name, path, self.target_path)
         if allowed:
             # Cache the parent directory so sibling writes are auto-allowed.
-            self._allowed_external_paths.add(os.path.dirname(resolved))
+            self.allowed_external_paths.add(os.path.dirname(resolved))
             logger.info("User allowed %s to write outside game directory: %s", command_name, path)
         else:
             raise ScriptingError(

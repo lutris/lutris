@@ -2,6 +2,7 @@
 
 # pylint: disable=too-many-lines
 import os
+import threading
 import traceback
 from gettext import gettext as _
 
@@ -397,8 +398,6 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     def prompt_for_external_path(self, command_name, path, target_path):
         """Show a dialog asking the user to allow writing outside the game directory.
         Called from a background thread; blocks until the user responds."""
-        import threading
-
         event = threading.Event()
         result = [False]
 
