@@ -1,14 +1,19 @@
 import os
 from collections.abc import Callable, Iterable
+from functools import partial
 from gettext import gettext as _
+from pathlib import Path
 
 from gi.repository import Gio, GLib, GObject
 
+from lutris.gui.widgets.utils import open_uris
 from lutris.util.jobs import schedule_at_idle
 from lutris.util.log import logger
 
 PORTAL_BUS_NAME = "org.freedesktop.portal.Desktop"
 PORTAL_OBJECT_PATH = "/org/freedesktop/portal/desktop"
+
+PortalErrorFunction = Callable[[GLib.Error], None]
 
 
 class TrashPortal(GObject.Object):
@@ -172,3 +177,153 @@ class TrashPortal(GObject.Object):
     def report_completion(self):
         if self.completion_function:
             schedule_at_idle(self.completion_function)
+
+
+class FileManagerPortal(GObject.Object):
+    """Wrapper to invoke the File Manager DBus Interface methods
+    The File Manager DBus Interface is documented on freedesktop.org
+    at https://wiki.freedesktop.org/Specifications/file-manager-interface/
+
+    This DBus interface can interact with the default desktop file manager WITHOUT
+    dependencies on any particular file manager
+    """
+
+    FILE_MANAGER_BUS_NAME = "org.freedesktop.FileManager1"
+    FILE_MANAGER_OBJECT_PATH = "/org/freedesktop/FileManager1"
+    FILE_MANAGER_INTERFACE = "org.freedesktop.FileManager1"
+    DBUS_TIMEOUT_MILLISEC = 5000  # Timeout if the file manager isn't opened in 5 seconds
+
+    DBusCreateFinish = Callable[["FileManagerPortal"], None]
+
+    _file_manager_proxy = None
+    _proxy_not_created_msg = ""
+
+    def __init__(
+        self,
+        completion_function: Callable[[], None] | None = None,
+        error_function: PortalErrorFunction | None = None,
+        dbus_create_finish: DBusCreateFinish | None = None,
+    ):
+        """
+        Create a FileManager DBusProxy object that can invoke method on the FileManager1
+        interface.
+        :param: dbus_create_finish when set to a callable, creates the DBusProxy asynchrounously
+                The callable is invoked after the DBusProxy new_for_bus method completes
+                When set to None, the DBusProxy is created synchronously and the caller is responsible
+                for invoking any calls to DBus methods on the proxy
+        """
+        super().__init__()
+        self._completion_function = completion_function
+        self._error_function = error_function
+        self._file_manager_proxy: None | Gio.DBusProxy = None
+        self._proxy_not_created_msg: str = ""
+
+        if dbus_create_finish:
+            Gio.DBusProxy.new_for_bus(
+                Gio.BusType.SESSION,
+                Gio.DBusProxyFlags.NONE,
+                None,
+                self.FILE_MANAGER_BUS_NAME,
+                self.FILE_MANAGER_OBJECT_PATH,
+                self.FILE_MANAGER_INTERFACE,
+                None,
+                partial(self._file_manager_dbus_available, dbus_create_finish),
+            )
+        else:
+            try:
+                self._file_manager_proxy = Gio.DBusProxy.new_for_bus_sync(
+                    Gio.BusType.SESSION,
+                    Gio.DBusProxyFlags.NONE,
+                    None,
+                    self.FILE_MANAGER_BUS_NAME,
+                    self.FILE_MANAGER_OBJECT_PATH,
+                    self.FILE_MANAGER_INTERFACE,
+                    None,
+                )
+            except GLib.Error as ex:
+                self._proxy_not_created_msg = (
+                    'Could not connect to the "%s" Bus.\nError:(%s)\nFalling back to xdg-open.'
+                    % (
+                        self.FILE_MANAGER_BUS_NAME,
+                        ex.message,
+                    )
+                )
+                logger.warning(self._proxy_not_created_msg)
+
+    def show_items(self, file_paths: Iterable[Path]):
+        """
+        Invokes the ShowItem method on the "org.freedesktop.FileManager1" in order
+        to open the file manager at the directory containing the specified file and then
+        select the specified file if it is a regular file.
+        If the path is a directory it is open directly without any selection of a file
+        """
+        METHOD_NAME = "ShowItems"
+        if self._file_manager_proxy:
+            self._file_manager_proxy.call(
+                METHOD_NAME,
+                GLib.Variant.new_tuple(
+                    GLib.Variant.new_strv(list(map(str, file_paths))),
+                    GLib.Variant.new_string(""),
+                ),
+                Gio.DBusCallFlags.NONE,
+                self.DBUS_TIMEOUT_MILLISEC,
+                None,
+                self._show_items_result,
+                file_paths,
+            )
+        else:
+            if self._error_function:
+                self._error_function(GLib.Error(self._proxy_not_created_msg))
+            local_dirs = [str(file_path) if file_path.is_dir() else str(file_path.parent) for file_path in file_paths]
+            open_uris(local_dirs)
+
+    # Fallback to use open_uri if FileManager1 dbus isn't available
+    def _file_manager_dbus_available(self, dbus_available_function, obj, result):
+        """
+        Invoked to get the DBus proxy that can invoke method on the org.freedesktop.FileManager1
+        interface
+        """
+        try:
+            self._file_manager_proxy = obj.new_for_bus_finish(result)
+        except GLib.Error as ex:
+            self._proxy_not_created_msg = (
+                'Could not connect to the "%s" Bus.\nError:(%s)\nFalling back to xdg-open.'
+                % (
+                    self.FILE_MANAGER_BUS_NAME,
+                    ex.message,
+                )
+            )
+            logger.warning(self._proxy_not_created_msg)
+        else:
+            if not self._file_manager_proxy:
+                self._proxy_not_created_msg = 'DBus "%s" is not available; falling back to xdg-open.' % (
+                    self.FILE_MANAGER_BUS_NAME,
+                )
+                logger.warning(self._proxy_not_created_msg)
+
+        # Invoke callback to indicate that the DBus async creation has finished
+        dbus_available_function(self)
+
+    def _show_items_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, *file_path_tup: Iterable[Path]):
+        """
+        Result method which is invoked after the ShowItems callback has completed or failed
+        """
+        try:
+            # The ShowItems method doesn't return a value
+            # The check just makes sure that an issue hasn't occured when invoking the DBus operation
+            _ = obj.call_finish(result)
+        except GLib.Error as ex:
+            logger.warning(
+                'Failed to invoke "ShowItems" method for Interface %s\nError: %s; falling back to xdg-open.',
+                self.FILE_MANAGER_INTERFACE,
+                ex,
+            )
+            if self._error_function:
+                self._error_function(ex)
+            local_dirs = [
+                str(file_path) if file_path.is_dir() else str(file_path.parent) for file_path in file_path_tup[0]
+            ]
+            open_uris(local_dirs)
+
+        if self._completion_function:
+            self._completion_function()
