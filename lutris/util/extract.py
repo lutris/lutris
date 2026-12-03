@@ -51,7 +51,7 @@ def extract_archive(
     try:
         try:
             _do_extract(path, temp_path, opener, mode, extractor)
-        except (OSError, zlib.error, tarfile.ReadError, tarfile.FilterError, EOFError) as ex:
+        except (OSError, zlib.error, tarfile.TarError, EOFError) as ex:
             logger.error("Extraction failed: %s", ex)
             raise ExtractError(str(ex)) from ex
     except ExtractError:
@@ -200,7 +200,11 @@ def _do_extract(archive: str, dest: str, opener, mode: str | None = None, extrac
         _extract_AppImage(archive, dest)
     else:
         handler = opener(archive, mode)
-        handler.extractall(dest, filter="data")
+        if hasattr(tarfile, "data_filter"):
+            handler.extractall(dest, filter="data")
+        else:
+            # Extraction filters are in 3.12+, and were backported to 3.10.12 and 3.11.4
+            handler.extractall(dest)
         handler.close()
 
 
