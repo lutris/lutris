@@ -68,7 +68,7 @@ class TestScriptInterpreter(TestCase):
         }
         with self.assertRaises(ScriptingError):
             interpreter = ScriptInterpreter(script, None)
-            interpreter._get_move_paths({})
+            interpreter._get_move_paths({}, "move")
 
     def test_get_command_returns_a_method(self):
         interpreter = MockInterpreter(TEST_INSTALLER, None)
