@@ -326,8 +326,8 @@ def get_default_runner_version_info(runner_name: str, version: str | None = None
     return get_runner_version_from_cache(runner_name, version) or get_runner_version_from_api(runner_name, version)
 
 
-def get_http_post_response(url: str, payload: bytes) -> Any:
-    response = http.Request(url, headers={"Content-Type": "application/json"})
+def get_http_post_response(url: str, payload: bytes, *, timeout: int = http.DEFAULT_TIMEOUT) -> Any:
+    response = http.Request(url, timeout=timeout, headers={"Content-Type": "application/json"})
     try:
         response.post(data=payload)
     except http.HTTPError as ex:
@@ -339,12 +339,15 @@ def get_http_post_response(url: str, payload: bytes) -> Any:
     return response.json
 
 
-def get_game_api_page(game_slugs: Collection[str] | None, page: int | str = 1) -> GamesPageDict:
+def get_game_api_page(
+    game_slugs: Collection[str] | None, page: int | str = 1, *, timeout: int = http.DEFAULT_TIMEOUT
+) -> GamesPageDict:
     """Read a single page of games from the API and return the response
 
     Args:
         game_slugs (list): list of game slugs
         page (str): Page of results to get
+        timeout (int): Socket timeout in seconds for this page
     """
     url = settings.SITE_URL + "/api/games"
     if int(page) > 1:
@@ -352,10 +355,12 @@ def get_game_api_page(game_slugs: Collection[str] | None, page: int | str = 1) -
     if not game_slugs:
         return {}
     payload = json.dumps({"games": game_slugs, "page": page}).encode("utf-8")
-    return cast(GamesPageDict, get_http_post_response(url, payload))
+    return cast(GamesPageDict, get_http_post_response(url, payload, timeout=timeout))
 
 
-def get_game_service_api_page(service: str, appids: Collection[str] | None, page: int | str = 1) -> GamesPageDict:
+def get_game_service_api_page(
+    service: str, appids: Collection[str] | None, page: int | str = 1, *, timeout: int = http.DEFAULT_TIMEOUT
+) -> GamesPageDict:
     """Get matching Lutris games from a list of appids from a given service"""
     url = settings.SITE_URL + "/api/games/service/%s" % service
     if int(page) > 1:
@@ -363,17 +368,21 @@ def get_game_service_api_page(service: str, appids: Collection[str] | None, page
     if not appids:
         return {}
     payload = json.dumps({"appids": appids}).encode("utf-8")
-    return cast(GamesPageDict, get_http_post_response(url, payload))
+    return cast(GamesPageDict, get_http_post_response(url, payload, timeout=timeout))
 
 
 def get_api_games(
-    game_slugs: Collection[str] | None = None, page: int = 1, service: str | None = None
+    game_slugs: Collection[str] | None = None,
+    page: int = 1,
+    service: str | None = None,
+    *,
+    timeout: int = http.DEFAULT_TIMEOUT,
 ) -> list[ApiGameDict]:
     """Return all games from the Lutris API matching the given game slugs"""
     if service:
-        response_data = get_game_service_api_page(service, game_slugs)
+        response_data = get_game_service_api_page(service, game_slugs, timeout=timeout)
     else:
-        response_data = get_game_api_page(game_slugs)
+        response_data = get_game_api_page(game_slugs, timeout=timeout)
 
     if not response_data:
         return []
@@ -386,9 +395,9 @@ def get_api_games(
             logger.error("No page found in %s", response_data["next"])
             break
         if service:
-            response_data = get_game_service_api_page(service, game_slugs, page=next_page)
+            response_data = get_game_service_api_page(service, game_slugs, page=next_page, timeout=timeout)
         else:
-            response_data = get_game_api_page(game_slugs, page=next_page)
+            response_data = get_game_api_page(game_slugs, page=next_page, timeout=timeout)
         if not response_data:
             logger.warning("Unable to get response for page %s", next_page)
             break
