@@ -1,4 +1,5 @@
 from unittest import TestCase
+from unittest.mock import patch
 
 from gi.repository import Gtk
 
@@ -24,7 +25,10 @@ class TestGameDialog(TestCase):
     def setUp(self):
         lutris_application = LutrisApplication()
         lutris_window = lutris_application.window
-        self.dlg = AddGameDialog(lutris_window)
+        # The dialog shows itself when constructed; keep it off the screen during tests.
+        with patch.object(AddGameDialog, "show_all"):
+            self.dlg = AddGameDialog(lutris_window)
+        self.addCleanup(self.dlg.destroy)
 
     def get_notebook(self):
         return self.dlg.vbox.get_children()[0]

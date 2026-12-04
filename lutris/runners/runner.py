@@ -198,6 +198,19 @@ class Runner:  # pylint: disable=too-many-public-methods
                 return lutris_platform
         return next(iter(self.platform_dict.keys()))
 
+    @property
+    def are_options_loaded(self) -> bool:
+        """True if the runner's options can be shown without waiting for anything slow,
+        like searching the disk. If this is false, call reload_options() on a worker
+        thread before showing them."""
+        return True
+
+    def reload_options(self) -> bool:
+        """Reloads whatever the runner's options are built from that can change outside
+        of Lutris, and returns True if that changed anything. This may be slow, so it
+        should be called on a worker thread."""
+        return False
+
     def get_runner_options(self) -> list[RunnerOptionDict]:
         runner_options = self.runner_options[:]
         if self.runner_executable:
