@@ -4,48 +4,27 @@ The 'visible_in_side_panel' runner option has been replaced by the runner
 suppression feature, which hides runners from the sidebar, game config
 dropdown, and saved search editor.
 
-Externally-installed runners are now suppressed by default, so both
-directions of the old setting need to be converted:
+Only runners installed outside of Lutris can be suppressed, and many of them are
+suppressed by default. For those, both directions of the old setting are carried over:
   visible_in_side_panel: false  →  suppressed: true
   visible_in_side_panel: true   →  suppressed: false  (override the new default)
 
-For runners where suppression does not apply the old key is simply removed."""
+For any other runner, including those Lutris installed itself, the old key is just removed."""
 
 import os
 
 from lutris import settings
+from lutris.runners import InvalidRunnerError, import_runner
+from lutris.util.log import logger
 from lutris.util.yaml import read_yaml_from_file, write_yaml_to_file
 
-# Runners that can be detected externally (have a flatpak_id or override
-# check_installed() to detect a non-Lutris installation). This is a fixed
-# set because no new runner could already have visible_in_side_panel stored.
-SUPPRESSABLE_RUNNERS = {
-    "azahar",
-    "cemu",
-    "dolphin",
-    "dosbox",
-    "duckstation",
-    "flatpak",
-    "fsuae",
-    "hatari",
-    "libretro",
-    "linux",
-    "mame",
-    "openmsx",
-    "pcsx2",
-    "pico8",
-    "reicast",
-    "rpcs3",
-    "ryujinx",
-    "scummvm",
-    "snes9x",
-    "steam",
-    "wine",
-    "xemu",
-    "xenia",
-    "yuzu",
-    "zdoom",
-}
+
+def _can_suppress(runner_name: str) -> bool:
+    try:
+        runner = import_runner(runner_name)()
+    except InvalidRunnerError:
+        return False  # a runner Lutris no longer has; nothing to suppress
+    return runner.can_suppress()
 
 
 def migrate():
@@ -70,10 +49,10 @@ def migrate():
             if visible is None:
                 continue
 
-            if runner_name in SUPPRESSABLE_RUNNERS and "suppressed" not in runner_config:
+            if "suppressed" not in runner_config and _can_suppress(runner_name):
                 runner_config["suppressed"] = not visible
 
             config[runner_name] = runner_config
             write_yaml_to_file(config, filepath=config_path)
         except Exception as ex:
-            print(f"Failed to migrate visible_in_side_panel in '{config_path}': {ex}")
+            logger.exception("Failed to migrate visible_in_side_panel in '%s': %s", config_path, ex)

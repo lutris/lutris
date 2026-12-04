@@ -712,17 +712,24 @@ class Runner:  # pylint: disable=too-many-public-methods
         Runners that should be visible by default whenever they are present override this."""
         return True
 
+    def can_suppress(self) -> bool:
+        """Return True if this runner is installed outside of Lutris, and not managed by it;
+        only such a runner can be suppressed. A runner Lutris installed itself never is,
+        whatever its configuration says."""
+        if self.can_uninstall():
+            return False
+        return self.check_installed() or bool(self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
+
     def is_suppressed(self) -> bool:
         """Return True if this runner should be treated as uninstalled even though
         it is installed outside of Lutris. Externally-installed runners are suppressed
         by default; the user can unsuppress them to make them visible."""
+        if not self.can_suppress():
+            return False
         setting = self.runner_config.get("suppressed")
         if setting is not None:
             return bool(setting)
-        # No explicit setting: suppress if externally installed (detectable but not Lutris-managed)
-        if not self.suppressed_by_default or self.can_uninstall():
-            return False
-        return self.check_installed() or bool(self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
+        return self.suppressed_by_default
 
     def suppress(self) -> None:
         """Mark this externally-installed runner as suppressed so Lutris treats it as not installed."""

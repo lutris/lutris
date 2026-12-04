@@ -152,3 +152,11 @@ class SuppressionDefaultTest(DatabaseTester):
     def test_explicit_setting_overrides_default(self):
         self.assertTrue(self.is_suppressed("linux", {"linux": {"suppressed": True}}))
         self.assertFalse(self.is_suppressed("dolphin", {"dolphin": {"suppressed": False}}))
+
+    def test_lutris_managed_runner_is_never_suppressed(self):
+        with (
+            patch("lutris.config.read_yaml_from_file", return_value={"dolphin": {"suppressed": True}}),
+            patch("lutris.runners.runner.Runner.check_installed", return_value=True),
+            patch("lutris.runners.runner.Runner.can_uninstall", return_value=True),
+        ):
+            self.assertFalse(runners.import_runner("dolphin")().is_suppressed())
