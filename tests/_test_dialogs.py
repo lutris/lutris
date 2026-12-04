@@ -50,6 +50,18 @@ class TestGameDialog(TestCase):
     def test_dialog(self):
         self.assertEqual(self.dlg.notebook.get_current_page(), 0)
 
+    def test_switching_back_to_no_runner_keeps_the_system_tab(self):
+        dropdown = self.dlg.info_box.runner_dropdown
+        dropdown.set_active_id("linux")
+        page_count = self.dlg.notebook.get_n_pages()
+
+        with patch("lutris.gui.config.game_common.QuestionDialog") as question_dialog:
+            question_dialog.return_value.result = Gtk.ResponseType.YES
+            dropdown.set_active(0)
+
+        self.assertIsNone(self.dlg.runner_name)
+        self.assertEqual(self.dlg.notebook.get_n_pages(), page_count)
+
 
 class TestBaseApplicationWindow(TestCase):
     def test_modal_dialog_elsewhere_does_not_grab_it(self):
