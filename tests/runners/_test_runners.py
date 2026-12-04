@@ -119,3 +119,36 @@ class GetInstalledTest(DatabaseTester):
         self.assertNotIn("libretro", installed)
         self.assertIn("linux", installed)
         logger.exception.assert_called_once()
+
+
+class SuppressionDefaultTest(DatabaseTester):
+    """With no explicit 'suppressed' setting, externally-installed runners are hidden,
+    except those that opt out with suppressed_by_default = False."""
+
+    def is_suppressed(self, runner_name, runner_yaml=None):
+        with (
+            patch("lutris.config.read_yaml_from_file", return_value=runner_yaml or {}),
+            patch("lutris.runners.runner.Runner.check_installed", return_value=True),
+            patch("lutris.runners.runner.Runner.can_uninstall", return_value=False),
+        ):
+            return runners.import_runner(runner_name)().is_suppressed()
+
+    def test_linux_is_visible_by_default(self):
+        self.assertFalse(self.is_suppressed("linux"))
+
+    def test_steam_is_visible_by_default_when_its_data_dir_exists(self):
+        with patch("lutris.runners.steam.get_steam_dir", return_value="/home/user/.steam/steam/"):
+            self.assertFalse(self.is_suppressed("steam"))
+
+    def test_steam_is_suppressed_by_default_without_its_data_dir(self):
+        """Inside a Lutris Flatpak, Steam's executable is xdg-open, so it always looks
+        installed; only its data directory shows whether the user really has Steam."""
+        with patch("lutris.runners.steam.get_steam_dir", return_value=None):
+            self.assertTrue(self.is_suppressed("steam"))
+
+    def test_external_emulator_is_suppressed_by_default(self):
+        self.assertTrue(self.is_suppressed("dolphin"))
+
+    def test_explicit_setting_overrides_default(self):
+        self.assertTrue(self.is_suppressed("linux", {"linux": {"suppressed": True}}))
+        self.assertFalse(self.is_suppressed("dolphin", {"dolphin": {"suppressed": False}}))

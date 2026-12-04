@@ -706,6 +706,12 @@ class Runner:  # pylint: disable=too-many-public-methods
         if game_path:
             system.remove_folder(game_path)
 
+    @property
+    def suppressed_by_default(self) -> bool:
+        """Whether an externally-installed runner is hidden until the user reveals it.
+        Runners that should be visible by default whenever they are present override this."""
+        return True
+
     def is_suppressed(self) -> bool:
         """Return True if this runner should be treated as uninstalled even though
         it is installed outside of Lutris. Externally-installed runners are suppressed
@@ -714,7 +720,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         if setting is not None:
             return bool(setting)
         # No explicit setting: suppress if externally installed (detectable but not Lutris-managed)
-        if self.can_uninstall():
+        if not self.suppressed_by_default or self.can_uninstall():
             return False
         return self.check_installed() or bool(self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
 

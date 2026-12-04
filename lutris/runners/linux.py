@@ -18,6 +18,7 @@ class linux(Runner):
     description = _("Runs native games")
     platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "exe"
+    suppressed_by_default = False
 
     game_options = [
         {
