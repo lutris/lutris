@@ -18,6 +18,7 @@ class linux(Runner):
     description = _("Runs native games")
     platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "exe"
+    suppressed_by_default = False
 
     game_options = [
         {
@@ -115,9 +116,12 @@ class linux(Runner):
         """Linux programs should get individual shader caches if possible."""
         return self.game_path or self.shader_cache_dir
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         """Well of course Linux is installed, you're using Linux right ?"""
         return True
+
+    def can_install(self):
+        return False
 
     def can_uninstall(self):
         return False
