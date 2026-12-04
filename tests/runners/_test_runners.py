@@ -181,3 +181,19 @@ class SuppressedRunnerInstalledForTest(DatabaseTester):
         for runner_name in ("dolphin", "libretro", "wine"):
             with self.subTest(runner=runner_name):
                 self.assertTrue(self.is_installed_for(runner_name))
+
+
+class CanInstallTest(DatabaseTester):
+    def test_runners_lutris_cannot_download_are_not_installable(self):
+        for runner_name in ("flatpak", "linux", "steam"):
+            with self.subTest(runner=runner_name):
+                self.assertFalse(runners.import_runner(runner_name)().can_install())
+
+    def test_downloadable_runner_is_installable(self):
+        self.assertTrue(runners.import_runner("dolphin")().can_install())
+
+    def test_installing_a_non_installable_runner_raises(self):
+        for runner_name in ("flatpak", "linux", "steam"):
+            with self.subTest(runner=runner_name):
+                with self.assertRaises(runners.NonInstallableRunnerError):
+                    runners.import_runner(runner_name)().install(MagicMock())

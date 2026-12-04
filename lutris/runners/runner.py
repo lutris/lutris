@@ -14,7 +14,7 @@ from lutris.config import LutrisConfig
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnavailableLibrariesError
 from lutris.monitored_command import MonitoredCommand
-from lutris.runners import RunnerInstallationError
+from lutris.runners import NonInstallableRunnerError, RunnerInstallationError
 from lutris.util import flatpak, strings, system
 from lutris.util.extract import ExtractError, extract_archive
 from lutris.util.graphics.gpu import get_gpus
@@ -630,6 +630,8 @@ class Runner:  # pylint: disable=too-many-public-methods
             version,
             callback,
         )
+        if not self.can_install():
+            raise NonInstallableRunnerError(_("%s installation is not handled by Lutris.") % self.human_name)
         opts = {"install_ui_delegate": install_ui_delegate, "callback": callback}
         if self.download_url:
             opts["dest"] = self.directory

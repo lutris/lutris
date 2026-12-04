@@ -120,6 +120,9 @@ class linux(Runner):
         """Well of course Linux is installed, you're using Linux right ?"""
         return True
 
+    def can_install(self):
+        return False
+
     def can_uninstall(self):
         return False
 
