@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import patch
 
+from lutris.exceptions import MissingExecutableError
 from lutris.util.wine import proton, wine
 from lutris.util.wine.wine import GE_PROTON_LATEST, get_installed_wine_versions
 
@@ -31,3 +32,46 @@ class TestInstalledWineVersions(unittest.TestCase):
     def test_duplicates_are_listed_once_where_first_seen(self):
         versions = self.get_versions(["GE-Proton10-25"], ["GE-Proton10-25", "lutris-7.2-2-x86_64"], [])
         self.assertEqual(versions, [GE_PROTON_LATEST, "GE-Proton10-25", "lutris-7.2-2-x86_64"])
+
+
+class TestRefreshWineVersionCache(unittest.TestCase):
+    def setUp(self):
+        self.proton_versions = {"GE-Proton10-25": "/steam/GE-Proton10-25"}
+        self.umu_path = "/usr/bin/umu-run"
+        patchers = [
+            patch.object(proton.get_umu_path, "function", side_effect=self.get_umu_path),
+            patch.object(proton.get_proton_versions, "function", side_effect=lambda: dict(self.proton_versions)),
+            patch.object(wine, "list_lutris_wine_versions", return_value=[]),
+            patch.object(wine, "list_system_wine_versions", return_value=[]),
+        ]
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(wine.clear_wine_version_cache)
+        wine.clear_wine_version_cache()
+
+    def get_umu_path(self):
+        if not self.umu_path:
+            raise MissingExecutableError("Install umu to use Proton")
+        return self.umu_path
+
+    def test_first_refresh_fills_the_cache(self):
+        self.assertFalse(wine.are_wine_versions_cached())
+        self.assertTrue(wine.refresh_wine_version_cache())
+        self.assertTrue(wine.are_wine_versions_cached())
+        self.assertEqual(get_installed_wine_versions(), [GE_PROTON_LATEST, "GE-Proton10-25"])
+
+    def test_refresh_reports_whether_versions_changed(self):
+        wine.refresh_wine_version_cache()
+        self.assertFalse(wine.refresh_wine_version_cache())
+
+        self.proton_versions["GE-Proton10-26"] = "/steam/GE-Proton10-26"
+        self.assertEqual(get_installed_wine_versions(), [GE_PROTON_LATEST, "GE-Proton10-25"])
+        self.assertTrue(wine.refresh_wine_version_cache())
+        self.assertEqual(get_installed_wine_versions(), [GE_PROTON_LATEST, "GE-Proton10-26", "GE-Proton10-25"])
+        self.assertTrue(proton.is_proton_version("GE-Proton10-26"))
+
+    def test_refresh_copes_with_missing_umu(self):
+        self.umu_path = None
+        self.assertTrue(wine.refresh_wine_version_cache())
+        self.assertTrue(wine.are_wine_versions_cached())
