@@ -296,7 +296,7 @@ class libretro(Runner):
 
     def is_installed_for(self, interpreter):
         core = interpreter.installer.script["game"].get("core")
-        return self.is_installed(core=core)
+        return self.is_installed(core=core, suppress_allowed=False)
 
     def get_installer_runner_version(self, installer, use_runner_config: bool = True) -> str:
         version = installer.script["game"].get("core")

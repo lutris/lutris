@@ -1,5 +1,5 @@
 import logging
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from lutris import runners
 from lutris.config import LutrisConfig
@@ -160,3 +160,24 @@ class SuppressionDefaultTest(DatabaseTester):
             patch("lutris.runners.runner.Runner.can_uninstall", return_value=True),
         ):
             self.assertFalse(runners.import_runner("dolphin")().is_suppressed())
+
+
+class SuppressedRunnerInstalledForTest(DatabaseTester):
+    """Suppression only hides a runner; an installer must still see that it is present,
+    or it would download a runner the user already has."""
+
+    def is_installed_for(self, runner_name):
+        interpreter = MagicMock()
+        interpreter.installer.script = {"game": {"core": "snes9x"}}
+        runner_class = runners.import_runner(runner_name)
+        with (
+            patch("lutris.runners.runner.Runner.is_suppressed", return_value=True),
+            patch.object(runner_class, "check_installed", return_value=True),
+            patch("lutris.runners.wine.wine.get_installer_runner_version", return_value="lutris-7.2-2-x86_64"),
+        ):
+            return runner_class().is_installed_for(interpreter)
+
+    def test_suppressed_runner_is_installed_for_an_installer(self):
+        for runner_name in ("dolphin", "libretro", "wine"):
+            with self.subTest(runner=runner_name):
+                self.assertTrue(self.is_installed_for(runner_name))

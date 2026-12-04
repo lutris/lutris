@@ -922,7 +922,7 @@ class wine(Runner):
         if is_umu_managed_version(version):
             return True
         try:
-            return self.is_installed(version=version, fallback=False)
+            return self.is_installed(version=version, fallback=False, suppress_allowed=False)
         except MisconfigurationError:
             return False
 
