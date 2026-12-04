@@ -2,11 +2,12 @@
 
 import os
 import signal
+import time
 from collections import OrderedDict
 from gettext import gettext as _
 from typing import Any
 
-from lutris.exceptions import MisconfigurationError, UnspecifiedVersionError
+from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnspecifiedVersionError
 from lutris.settings import WINE_DIR
 from lutris.util import cache_single, linux, system
 from lutris.util.log import logger
@@ -169,6 +170,40 @@ def clear_wine_version_cache() -> None:
     get_installed_wine_versions.cache_clear()
     proton.get_proton_versions.cache_clear()
     proton.get_umu_path.cache_clear()
+
+
+def are_wine_versions_cached() -> bool:
+    """True if the installed Wine and Proton versions can be obtained without
+    searching for them on disk."""
+    return get_installed_wine_versions.is_cached and proton.get_proton_versions.is_cached
+
+
+def refresh_wine_version_cache() -> bool:
+    """Search for the installed Wine and Proton versions again, and return True if
+    they are not what we had cached.
+
+    This looks into every Steam library, which can take seconds if one is on a drive
+    that has to spin up, so it should be called on a worker thread. Other threads keep
+    getting the previously cached versions until the search is over."""
+    previous_versions = get_installed_wine_versions() if are_wine_versions_cached() else None
+    start_time = time.monotonic()
+
+    try:
+        proton.get_umu_path.refresh()
+    except MissingExecutableError:
+        pass  # No umu means no Proton, which get_proton_versions() copes with
+
+    proton.get_proton_versions.refresh()
+    versions = get_installed_wine_versions.refresh()
+
+    changed = versions != previous_versions
+    logger.debug(
+        "Found %d Wine versions in %.2fs (%s)",
+        len(versions),
+        time.monotonic() - start_time,
+        "changed" if changed else "unchanged",
+    )
+    return changed
 
 
 def get_runner_files_dir_for_version(version: str) -> str | None:

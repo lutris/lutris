@@ -57,6 +57,7 @@ from lutris.util.wine.wine import (
     GE_PROTON_LATEST,
     WINE_DEFAULT_ARCH,
     WINE_PATHS,
+    are_wine_versions_cached,
     detect_arch,
     get_default_wine_version,
     get_installed_wine_versions,
@@ -69,6 +70,7 @@ from lutris.util.wine.wine import (
     is_fsync_supported,
     is_gstreamer_build,
     is_winewayland_available,
+    refresh_wine_version_cache,
 )
 
 if TYPE_CHECKING:
@@ -737,6 +739,15 @@ class wine(Runner):
             logger.warning("The game has an executable, but not a game path")
             return None
         return system.fix_path_case(os.path.join(self.game_path, exe))
+
+    @property
+    def are_options_loaded(self) -> bool:
+        """The options depend on the Wine versions, both for the choice of version and
+        for the options that are shown only for Proton, or only for Wine."""
+        return are_wine_versions_cached()
+
+    def reload_options(self) -> bool:
+        return refresh_wine_version_cache()
 
     @property
     def has_working_dir(self) -> bool:

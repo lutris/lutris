@@ -12,7 +12,11 @@ log = logging.getLogger("nose2.plugins.ci_exclude_test")
 
 class ExcludeTestCI(Plugin):
     configSection = "exclude-ci"
-    commandLineSwitch = (None, "exclude-ci", "True")
+    commandLineSwitch = (
+        None,
+        "exclude-ci",
+        "Skip Test that cannot run on CI due to various reason (missing display, graphics cards, etc...)",
+    )
 
     def matchPath(self, event: MatchPathEvent) -> bool:
         if event.name in TEST_TO_SKIP:
