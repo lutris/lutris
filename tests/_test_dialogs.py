@@ -20,6 +20,17 @@ class TestGameDialogCommon(TestCase):
         self.assertTrue(list_store[1][0].startswith(runners.get_installed()[0].human_name))
         self.assertEqual(list_store[1][1], runners.get_installed()[0].name)
 
+    def test_selected_runner_is_listed_even_if_suppressed(self):
+        """A game's own runner must be in the list, or the dialog shows a blank runner;
+        other suppressed runners stay hidden."""
+        with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore()], [""])
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("dolphin")], ["", "dolphin"])
+
+    def test_unknown_selected_runner_is_left_out(self):
+        with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("no_such_runner")], [""])
+
 
 class TestGameDialog(TestCase):
     def setUp(self):

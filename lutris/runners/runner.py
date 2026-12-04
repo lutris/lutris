@@ -66,6 +66,7 @@ class Runner:  # pylint: disable=too-many-public-methods
     flatpak_id = None
     runner_name: str = ""
     human_name = ""
+    description = ""
     use_sniper_runtime = False
 
     def __init__(self, config: LutrisConfig | None = None):
