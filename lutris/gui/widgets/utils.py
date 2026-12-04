@@ -103,12 +103,7 @@ def get_widget_children(widget: Gtk.Widget | None, child_type: type[TChildWidget
 
 def open_uri(uri: str) -> None:
     """Opens a local or remote URI with the default application"""
-    open_uris([uri])
-
-
-def open_uris(uris: list[str]) -> None:
-    """Opens multiple local or remote URIs with the default application"""
-    system.spawn(["xdg-open"] + uris)
+    system.spawn(["xdg-open", uri])
 
 
 def get_image_file_extension(path: str) -> str | None:
