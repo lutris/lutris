@@ -291,6 +291,9 @@ class OpenURIPortal:
     def _open_directory_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, file_path: Path):
         """
         Result method which is invoked after the OpenDirectory callback has completed or failed
+
+        When run in a flatpak, the OpenDirectory method does not open a directory.
+        To workaround the issue, the xdg_open command is always run for flatpaks
         """
         try:
             _ = obj.call_with_unix_fd_list_finish(result)
@@ -304,3 +307,8 @@ class OpenURIPortal:
 
             file_dir = str(file_path) if file_path.is_dir() else str(file_path.parent)
             _run_command(["xdg-open", file_dir])
+        else:
+            # Workaround flatpak not opening directory
+            if Path("/.flatpak-info").exists():
+                file_dir = str(file_path) if file_path.is_dir() else str(file_path.parent)
+                _run_command(["xdg-open", file_dir])
