@@ -747,6 +747,11 @@ class Runner:  # pylint: disable=too-many-public-methods
         if not self.has_explicit_config:
             self._config = None  # force re-read from disk on next access
 
+    def can_install(self) -> bool:
+        """Return False for runners Lutris never installs itself; their install()
+        raises NonInstallableRunnerError."""
+        return True
+
     def can_uninstall(self) -> bool:
         return os.path.isdir(self.directory)
 

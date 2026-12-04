@@ -100,6 +100,9 @@ class flatpak(Runner):
             )
         )
 
+    def can_install(self):
+        return False
+
     def can_uninstall(self):
         return False
 

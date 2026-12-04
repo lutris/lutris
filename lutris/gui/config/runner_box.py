@@ -83,12 +83,13 @@ class RunnerBox(Gtk.Box):
             return self._make_action_button("edit-delete-symbolic", self.on_remove_clicked)
         if self.runner.is_suppressed():
             return self._make_action_button("system-software-install-symbolic", self.on_unsuppress_clicked)
-        if self.runner.is_installed(suppress_allowed=False, flatpak_allowed=False):
-            # Installed externally via system PATH (e.g. linux, system wine) — offer to suppress
-            return self._make_action_button("edit-delete-symbolic", self.on_suppress_clicked)
         if self.runner.is_installed(suppress_allowed=False):
-            # Only installed via Flatpak — offer install (internal) or suppress via popover
-            return self._get_flatpak_popover_button()
+            flatpak_only = not self.runner.is_installed(suppress_allowed=False, flatpak_allowed=False)
+            if flatpak_only and self.runner.can_install():
+                # Only installed via Flatpak — offer install (internal) or suppress via popover
+                return self._get_flatpak_popover_button()
+            # Installed externally (e.g. linux, system wine, Flatpak Steam) — offer to suppress
+            return self._make_action_button("edit-delete-symbolic", self.on_suppress_clicked)
         return self._make_action_button("system-software-install-symbolic", self.on_install_clicked)
 
     def _get_flatpak_popover_button(self):
