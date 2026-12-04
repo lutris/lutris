@@ -566,7 +566,14 @@ class Runner:  # pylint: disable=too-many-public-methods
             return self.is_installed(suppress_allowed=False)
         return False
 
-    def is_installed(self, flatpak_allowed: bool = True, suppress_allowed: bool = True, **kwargs) -> bool:
+    def is_installed(
+        self,
+        flatpak_allowed: bool = True,
+        suppress_allowed: bool = True,
+        version: str | None = None,
+        fallback: bool = True,
+        **kwargs,
+    ) -> bool:
         """Return whether the runner is installed.
 
         If flatpak_allowed is True (the default), a runner that provides a flatpak_id will
@@ -582,7 +589,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         to check_installed()."""
         if suppress_allowed and self.is_suppressed():
             return False
-        if self.check_installed(**kwargs):
+        if self.check_installed(version=version, fallback=fallback, **kwargs):
             return True
         return bool(flatpak_allowed and self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
 
@@ -758,7 +765,7 @@ class Runner:  # pylint: disable=too-many-public-methods
     def can_uninstall(self) -> bool:
         return os.path.isdir(self.directory)
 
-    def uninstall(self, uninstall_callback: Callable[[], None] | None = None) -> None:
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
         runner_path = self.directory
         if os.path.isdir(runner_path):
             system.remove_folder(runner_path, completion_function=uninstall_callback)
