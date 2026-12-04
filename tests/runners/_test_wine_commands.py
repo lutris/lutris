@@ -84,16 +84,29 @@ class TestCreateProtonPrefix(TestCase):
 
 
 class TestSetRegedit(TestCase):
-    def get_reg_file(self, value_type):
+    def get_reg_file_bytes(self, value_type="REG_SZ", key="Value", value="41,00,00,00"):
         contents = []
 
         def read_reg_file(path, **_kwargs):
-            with open(path, encoding="utf-8") as reg_file:
+            with open(path, "rb") as reg_file:
                 contents.append(reg_file.read())
 
         with patch.object(wine_commands, "set_regedit_file", side_effect=read_reg_file):
-            wine_commands.set_regedit("HKEY_CURRENT_USER\\\\Software\\\\Test", "Value", "41,00,00,00", type=value_type)
+            wine_commands.set_regedit("HKEY_CURRENT_USER\\\\Software\\\\Test", key, value, type=value_type)
         return contents[0]
+
+    def get_reg_file(self, value_type="REG_SZ", key="Value", value="41,00,00,00"):
+        return self.get_reg_file_bytes(value_type, key, value).decode("utf-16")
+
+    def test_file_is_utf16_with_the_matching_header(self):
+        # regedit picks the encoding from the byte-order mark; the version 5 header is
+        # the one Windows itself writes in UTF-16 files.
+        contents = self.get_reg_file_bytes()
+        self.assertTrue(contents.startswith(b"\xff\xfe"))
+        self.assertTrue(contents.decode("utf-16").startswith("Windows Registry Editor Version 5.00\n"))
+
+    def test_non_ascii_text_is_kept(self):
+        self.assertIn('"äöü"="äöü"', self.get_reg_file(key="äöü", value="äöü"))
 
     def test_value_types_are_written_with_their_numbers(self):
         # REG_EXPAND_SZ is type 2 and REG_MULTI_SZ is type 7

@@ -108,6 +108,7 @@ class CommandsMixin:
     def chmodx(self, filename):
         """Make filename executable"""
         filename = self._substitute(filename)
+        self._check_path_within_target(filename, "chmodx")
         if not system.path_exists(filename):
             raise ScriptingError(_("Invalid file '%s'. Can't make it executable") % filename)
         system.make_executable(filename)
@@ -220,6 +221,7 @@ class CommandsMixin:
             raise ScriptingError(_("%s does not exist") % filespec)
         if "dst" in data:
             dest_path = self._substitute(data["dst"])
+            self._check_path_within_target(dest_path, "extract", is_directory=True)
         else:
             dest_path = self.target_path
         for filename in filenames:
@@ -294,6 +296,7 @@ class CommandsMixin:
     def mkdir(self, directory):
         """Create directory"""
         directory = self._substitute(directory)
+        self._check_path_within_target(directory, "mkdir", is_directory=True)
         try:
             os.makedirs(directory)
         except OSError:
@@ -304,7 +307,7 @@ class CommandsMixin:
     def merge(self, params):
         """Merge the contents given by src to destination folder dst"""
         self._check_required_params(["src", "dst"], params, "merge")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "merge", dst_is_directory=True)
         logger.debug("Merging %s into %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -336,7 +339,7 @@ class CommandsMixin:
     def move(self, params):
         """Move a file or directory into a destination folder."""
         self._check_required_params(["src", "dst"], params, "move")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "move")
         logger.debug("Moving %s to %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -366,7 +369,7 @@ class CommandsMixin:
     def rename(self, params):
         """Rename file or folder."""
         self._check_required_params(["src", "dst"], params, "rename")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "rename")
         if not os.path.exists(src):
             raise ScriptingError(_("Rename error, source path does not exist: %s") % src)
         if os.path.isdir(dst):
@@ -386,8 +389,8 @@ class CommandsMixin:
         src = os.path.join(temp_dir, os.path.basename(src))
         os.renames(src, dst)
 
-    def _get_move_paths(self, params):
-        """Process raw 'src' and 'dst' data."""
+    def _get_move_paths(self, params, command_name, dst_is_directory=False):
+        """Process raw 'src' and 'dst' data, and check that the command may write to 'dst'."""
         try:
             src_ref = params["src"]
         except KeyError as err:
@@ -399,12 +402,14 @@ class CommandsMixin:
         dst = self._substitute(dst_ref)
         if not dst:
             raise ScriptingError(_("Wrong value for 'dst' param"), faulty_data=dst_ref)
+        self._check_path_within_target(dst, command_name, is_directory=dst_is_directory)
         return src.rstrip("/"), dst.rstrip("/")
 
     def substitute_vars(self, data):
         """Substitute variable names found in given file."""
         self._check_required_params("file", data, "substitute_vars")
         filename = self._substitute(data["file"])
+        self._check_path_within_target(filename, "substitute_vars")
         logger.debug("Substituting variables for file %s", filename)
         tmp_filename = filename + ".tmp"
         with open(filename, "r", encoding="utf-8") as source_file:
@@ -466,6 +471,10 @@ class CommandsMixin:
             data[key] = value
 
         task = import_task(runner_name, task_name)
+
+        if not task:
+            raise ScriptingError(_("Task '%s' is not defined for runner '%s'") % (task_name, runner_name))
+
         command = task(**data)
         if isinstance(command, MonitoredCommand):
             # Monitor thread and continue when task has executed
@@ -491,6 +500,7 @@ class CommandsMixin:
 
         # Get file
         dest_file_path = self._get_file_path(params["file"])
+        self._check_path_within_target(dest_file_path, "write_file")
 
         # Create dir if necessary
         basedir = os.path.dirname(dest_file_path)
@@ -509,6 +519,7 @@ class CommandsMixin:
 
         # Get file
         filename = self._get_file_path(params["file"])
+        self._check_path_within_target(filename, "write_json")
 
         # Create dir if necessary
         basedir = os.path.dirname(filename)
@@ -540,6 +551,7 @@ class CommandsMixin:
             self._check_required_params(["file", "section", "key", "value"], params, "write_config")
         # Get file
         config_file_path = self._get_file_path(params["file"])
+        self._check_path_within_target(config_file_path, "write_config")
 
         # Create dir if necessary
         basedir = os.path.dirname(config_file_path)
@@ -1087,3 +1099,48 @@ class CommandsMixin:
         merge_dst = self._substitute(data.get("merge_dst", data.get("dst", "$GAMEDIR")))
         if merge_dst != dst:
             self.merge({"src": dst, "dst": merge_dst})
+
+    def _check_path_within_target(self, path, command_name="command", is_directory=False):
+        """Check that a command may write to a path.
+
+        Paths in the game directory, the installer cache and the Steam data
+        directory are always allowed. Logs a warning if target_path is not set
+        (can't validate). For any other path the user is prompted to allow or
+        deny the operation, and the answer is remembered so the user is not
+        asked repeatedly for the same location.
+
+        Set is_directory when the command writes a directory at the path; then
+        only that directory is remembered, not its parent.
+        """
+        if not self.target_path:
+            logger.warning("No target path set, cannot validate path for '%s': %s", command_name, path)
+            return
+
+        replacements = self._get_string_replacements()
+        trusted_paths = [replacements.get(variable) for variable in ("GAMEDIR", "CACHE", "STEAM_DATA_DIR")]
+        if any(system.path_contains(trusted, path) for trusted in trusted_paths):
+            return
+
+        resolved = os.path.realpath(path)
+
+        # Check if this path falls under a directory the user already allowed.
+        for allowed in self.allowed_external_paths:
+            if system.path_contains(allowed, resolved):
+                return
+
+        # Ask the user via the UI delegate (blocks in the background thread
+        # until the user responds).
+        allowed = self.interpreter_ui_delegate.prompt_for_external_path(command_name, path, self.target_path)
+        if allowed:
+            if is_directory or os.path.isdir(resolved):
+                self.allowed_external_paths.add(resolved)
+            else:
+                # For a file, allow its directory so sibling writes don't ask again.
+                self.allowed_external_paths.add(os.path.dirname(resolved))
+            logger.info("User allowed %s to write outside game directory: %s", command_name, path)
+        else:
+            raise ScriptingError(
+                _("The {cmd} command was denied access to a path outside the game directory: {path}").format(
+                    cmd=command_name, path=path
+                )
+            )

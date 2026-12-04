@@ -365,6 +365,15 @@ Examples::
         referer: www.mywebsite.com
 
 
+A value can also be a local file: either an absolute path, or a path relative to
+the installer script using ``$SCRIPTDIR`` (see `Variable substitution`_). Lutris
+copies the file into its cache like any download, leaving your own copy
+untouched, so the ``installer`` section can move or extract it freely::
+
+    files:
+    - setup: $SCRIPTDIR/setup.exe
+    - patch: /srv/games/my-game/patch.zip
+
 If the game makes use of Steam data, the value should be
 ``$STEAM:appid:path/to/data``. This will check that the data is available
 or install it otherwise.
@@ -731,6 +740,9 @@ Currently, the following tasks are implemented:
     ``type`` (optional value type, default is REG_SZ (string)), ``prefix``
     (optional WINEPREFIX), ``arch``
     (optional architecture of the prefix).
+    REG_BINARY, REG_EXPAND_SZ and REG_MULTI_SZ values are given as hex bytes,
+    as in a file exported by regedit; the text of REG_EXPAND_SZ and REG_MULTI_SZ
+    is UTF-16, so ``%A%`` is ``25,00,41,00,25,00,00,00``.
 
     Example::
 
