@@ -331,7 +331,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if new_runner_index == 0:
             logger.info("No runner selected, resetting configuration")
             self.runner_name = None
-            self.lutris_config = None
+            # Like AddGameDialog with no runner: the system options still need a config.
+            self.lutris_config = LutrisConfig(level="game")
         else:
             runner_name = widget.get_model()[new_runner_index][1]
             if runner_name == self.runner_name:
