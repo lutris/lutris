@@ -1,5 +1,4 @@
 import os
-import subprocess
 from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from pathlib import Path
@@ -12,8 +11,6 @@ from lutris.util.log import logger
 
 PORTAL_BUS_NAME = "org.freedesktop.portal.Desktop"
 PORTAL_OBJECT_PATH = "/org/freedesktop/portal/desktop"
-
-PortalErrorFunction = Callable[[GLib.Error], None]
 
 
 class TrashPortal(GObject.Object):
@@ -179,53 +176,25 @@ class TrashPortal(GObject.Object):
             schedule_at_idle(self.completion_function)
 
 
-def _open_uri_bus_name() -> str:
-    return "org.freedesktop.portal.Desktop"
-
-
-def _open_uri_object_path() -> str:
-    return "/org/freedesktop/portal/desktop"
-
-
-def _open_uri_interface() -> str:
-    return "org.freedesktop.portal.OpenURI"
-
-
-def _open_uri_open_directory_method() -> str:
-    return "OpenDirectory"
-
-
-# NOTE: Cannot import `spawn` method from lutris/util/system.py as that import this file.
-def _run_command(
-    command: Sequence[str],
-):
-    """Use subprocess.run to invoke the xdg-open command"""
-    try:
-        subprocess.run(command, check=True)
-    except subprocess.CalledProcessError as err:
-        logger.exception("Failed to invoke command %s.\nError: %s" % (command, err))
-
-
 class OpenURIPortal:
-    """Wrapper to invoke the OpenURI DBus Interface methods
-    Docs: https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html
+    """Wrapper to invoke the File Manager DBus Service methods
+    Docs: https://wiki.freedesktop.org/Specifications/file-manager-interface/
 
     This DBus interface can interact with the default desktop file manager WITHOUT
     dependencies on any particular file manager
     """
 
-    DBUS_TIMEOUT_MILLISEC = 5000  # Timeout if the file browser isn't opened in 5 seconds
+    SERVICE_NAME = "org.freedesktop.FileManager1"
+    OBJECT_PATH = "/org/freedesktop/FileManager1"
+    INTERFACE_NAME = "org.freedesktop.FileManager1"
+    METHOD_NAME = "ShowItems"
 
-    DBusCreateFinish = Callable[["OpenURIPortal"], None]
+    DBUS_TIMEOUT_MILLISEC = 5000  # Timeout if the file browser isn't opened in 5 seconds
 
     def __init__(self) -> None:
         """
-        Create a OpenURI DBusProxy object that can invoke method on the portal
+        Create a FileManager1 DBusProxy object that can invoke method on the portal
         interface.
-        :param: dbus_create_finish when set to a callable, creates the DBusProxy asynchrounously
-                The callable is invoked after the DBusProxy new_for_bus method completes
-                When set to None, the DBusProxy is created synchronously and the caller is responsible
-                for invoking any calls to DBus methods on the proxy
         """
         super().__init__()
         self._dbus_proxy: None | Gio.DBusProxy = None
@@ -240,16 +209,16 @@ class OpenURIPortal:
                 Gio.BusType.SESSION,
                 Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES | Gio.DBusProxyFlags.DO_NOT_AUTO_START_AT_CONSTRUCTION,
                 None,
-                _open_uri_bus_name(),
-                _open_uri_object_path(),
-                _open_uri_interface(),
+                self.SERVICE_NAME,
+                self.OBJECT_PATH,
+                self.INTERFACE_NAME,
                 None,
             )
         except (GLib.Error, TypeError) as ex:
             self._proxy_not_created_msg = (
                 'Could not connect to the "%s" Bus.\nError:(%s)\nFalling back to xdg-open.'
                 % (
-                    _open_uri_bus_name(),
+                    self.SERVICE_NAME,
                     str(ex),
                 )
             )
@@ -257,58 +226,54 @@ class OpenURIPortal:
 
     def open_directory(self, file_paths: Sequence[Path]):
         """
-        Invokes the OpenDirectory DBus methodto open the file browser
+        Invokes the ShowItems DBus method to open the file browser
         at the directory containing the specified file and select that file.
         If the path is a directory, it is opened without any selection of a file
         """
 
         if self._dbus_proxy:
-            parent_window = GLib.Variant.new_string("")
-            fd_handle = GLib.Variant.new_handle(0)
-            options = GLib.Variant.new_array(GLib.VariantType(r"{sv}"))
-            for file_path in file_paths:
-                # Use the O_PATH to not open the file, but only to perform operations
-                # that act purely at the file descriptor level
-                file_fd = os.open(file_path, os.O_PATH | os.O_CLOEXEC)
-                fds_in = Gio.UnixFDList.new_from_array([file_fd])
-                self._dbus_proxy.call_with_unix_fd_list(
-                    _open_uri_open_directory_method(),
-                    GLib.Variant.new_tuple(parent_window, fd_handle, options),
-                    Gio.DBusCallFlags.NONE,
-                    self.DBUS_TIMEOUT_MILLISEC,
-                    fds_in,
-                    None,
-                    self._open_directory_result,
-                    file_path,
-                )
+            file_uris = GLib.Variant.new_strv(list(map(str, file_paths)))
+            startup_id = GLib.Variant.new_string("")
+            self._dbus_proxy.call(
+                self.METHOD_NAME,
+                GLib.Variant.new_tuple(file_uris, startup_id),
+                Gio.DBusCallFlags.NONE,
+                self.DBUS_TIMEOUT_MILLISEC,
+                None,
+                self._open_directory_result,
+                file_paths,
+            )
         else:
             # Fallback to use Gio.AppInfo.launch_uris
-            # if the org.freedesktop.portal.OpenURI.OpenDirectory dbus isn't available
-            for file_path in file_paths:
-                file_dir = str(file_path) if file_path.is_dir() else str(file_path.parent)
-                _run_command(["xdg-open", file_dir])
+            # if the dbus isn't available
+            self._launch_default_for_uri(file_paths)
 
-    def _open_directory_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, file_path: Path):
+    def _open_directory_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, file_paths: Sequence[Path]):
         """
-        Result method which is invoked after the OpenDirectory callback has completed or failed
+        Result method which is invoked after the ShowItems callback has completed or failed
 
-        When run in a flatpak, the OpenDirectory method does not open a directory.
-        To workaround the issue, the xdg_open command is always run for flatpaks
+        When run in a flatpak, the ShowItems method does not open a directory.
+        To workaround the issue, the Gio.AppInfo.launch_default_for_uri method is used
+        to open the directory
         """
         try:
-            _ = obj.call_with_unix_fd_list_finish(result)
+            _ = obj.call_finish(result)
         except GLib.Error as ex:
-            logger.warning(
+            logger.exception(
                 'Failed to invoke "%s" method for Interface %s\nError: %s; falling back to xdg-open.',
-                _open_uri_open_directory_method(),
-                _open_uri_interface(),
+                self.METHOD_NAME,
+                self.INTERFACE_NAME,
                 ex,
             )
 
-            file_dir = str(file_path) if file_path.is_dir() else str(file_path.parent)
-            _run_command(["xdg-open", file_dir])
-        else:
-            # Workaround flatpak not opening directory
-            if Path("/.flatpak-info").exists():
-                file_dir = str(file_path) if file_path.is_dir() else str(file_path.parent)
-                _run_command(["xdg-open", file_dir])
+            self._launch_default_for_uri(file_paths)
+
+    @staticmethod
+    def _launch_default_for_uri(file_paths: Sequence[Path]):
+        for file_path in file_paths:
+            file_path = file_path.resolve()
+            if not file_path.is_dir():
+                file_path = file_path.parent
+            file_uri = Gio.File.new_for_path(str(file_path)).get_uri()
+            if not Gio.AppInfo.launch_default_for_uri(file_uri):
+                logger.warning('Failed to open URI "%s" in file manager' % (file_uri,))

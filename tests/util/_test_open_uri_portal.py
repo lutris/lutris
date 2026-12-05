@@ -31,15 +31,13 @@ class _TestOpenURIProxy:
             raise GLib.Error("Error creating DBusProxy")
         return self if not self._none_on_bus_finish else None
 
-    def call_with_unix_fd_list(
-        self, method_name, parameters, flags, timeout_msec, fds_list, cancellable=None, callback=None, user_data=None
-    ):
+    def call(self, method_name, parameters, flags, timeout_msec, cancellable=None, callback=None, user_data=None):
         if callback:
             callback(self, _OpenURIAsyncResult(), user_data)
         else:
             raise ValueError("DBus proxy call is missing `callback` param")
 
-    def call_with_unix_fd_list_finish(self, result):
+    def call_finish(self, result):
         if self._raise_on_call_finish:
             raise GLib.Error("Error invoking method on DBusProxy")
         return None
@@ -90,13 +88,13 @@ class TestOpenURIPortal(TestCase):
                 Gio.UnixFDList,
                 "new_from_array",
             ) as _mock_fd_list,
-            patch("lutris.util.portals._run_command") as mock_open_uri,
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
             portal = OpenURIPortal()
-            portal.open_directory(TEST_FILE_PATHS)
-            mock_open_uri.assert_not_called()
+            with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
+                portal.open_directory(TEST_FILE_PATHS)
+                mock_open_uri.assert_not_called()
 
     def test_open_uri_portal_with_empty_path_does_not_invoke_launch_default_for_uri(self):
         with (
@@ -105,13 +103,13 @@ class TestOpenURIPortal(TestCase):
                 Gio.UnixFDList,
                 "new_from_array",
             ) as _mock_fd_list,
-            patch("lutris.util.portals._run_command") as mock_open_uri,
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
             portal = OpenURIPortal()
-            portal.open_directory([])
-            mock_open_uri.assert_not_called()
+            with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
+                portal.open_directory([])
+                mock_open_uri.assert_not_called()
 
     def test_open_uri_portal_without_dbus_proxy_invokes_launch_default_for_uri(self):
         with (
@@ -122,13 +120,13 @@ class TestOpenURIPortal(TestCase):
                 Gio.UnixFDList,
                 "new_from_array",
             ) as _mock_fd_list,
-            patch("lutris.util.portals._run_command") as mock_open_uri,
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
             portal = OpenURIPortal()
-            portal.open_directory([TEST_FILE_PATHS[1]])
-            mock_open_uri.assert_called_once()
+            with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
+                portal.open_directory([TEST_FILE_PATHS[1]])
+                mock_open_uri.assert_called_once()
 
     def test_open_uri_portal_with_none_dbus_proxy_invokes_launch_default_for_uri(self):
         with (
@@ -139,13 +137,13 @@ class TestOpenURIPortal(TestCase):
                 Gio.UnixFDList,
                 "new_from_array",
             ) as _mock_fd_list,
-            patch("lutris.util.portals._run_command") as mock_open_uri,
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
             portal = OpenURIPortal()
-            portal.open_directory([TEST_FILE_PATHS[1]])
-            mock_open_uri.assert_called_once()
+            with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
+                portal.open_directory([TEST_FILE_PATHS[1]])
+                mock_open_uri.assert_called_once()
 
     def test_open_uri_portal_invokes_launch_default_for_uri_on_method_error(self):
         with (
@@ -156,10 +154,10 @@ class TestOpenURIPortal(TestCase):
                 Gio.UnixFDList,
                 "new_from_array",
             ) as _mock_fd_list,
-            patch("lutris.util.portals._run_command") as mock_open_uri,
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
             portal = OpenURIPortal()
-            portal.open_directory(TEST_FILE_PATHS)
-            self.assertEqual(mock_open_uri.call_count, len(TEST_FILE_PATHS))
+            with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
+                portal.open_directory(TEST_FILE_PATHS)
+                mock_open_uri.assert_called_once()
