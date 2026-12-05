@@ -286,17 +286,17 @@ class libretro(Runner):
     def get_version(self, use_default=True):
         return self.game_config["core"]
 
-    def is_installed(self, flatpak_allowed: bool = True, core=None) -> bool:
+    def check_installed(self, core=None, **kwargs) -> bool:
         if not core and self.has_explicit_config and self.game_config.get("core"):
             core = self.game_config["core"]
         if not core or self.runner_config.get("runner_executable"):
-            return super().is_installed(flatpak_allowed=flatpak_allowed)
+            return super().check_installed(**kwargs)
         is_core_installed = system.path_exists(self.get_core_path(core))
-        return super().is_installed(flatpak_allowed=flatpak_allowed) and is_core_installed
+        return super().check_installed(**kwargs) and is_core_installed
 
     def is_installed_for(self, interpreter):
         core = interpreter.installer.script["game"].get("core")
-        return self.is_installed(core=core)
+        return self.is_installed(core=core, suppress_allowed=False)
 
     def get_installer_runner_version(self, installer, use_runner_config: bool = True) -> str:
         version = installer.script["game"].get("core")
@@ -318,7 +318,7 @@ class libretro(Runner):
             else:
                 captured_super.install(install_ui_delegate, version, on_installed)
 
-        if not super().is_installed():
+        if not super().is_installed(suppress_allowed=False):
             captured_super.install(install_ui_delegate, version=None, callback=install_core)
         else:
             captured_super.install(install_ui_delegate, version, on_installed)
