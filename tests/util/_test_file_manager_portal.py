@@ -7,14 +7,14 @@ from unittest.mock import DEFAULT, MagicMock, patch
 
 from gi.repository import Gio, GLib
 
-from lutris.util.portals import OpenURIPortal
+from lutris.util.portals import FileManagerPortal
 
 
-class _OpenURIAsyncResult:
+class _FileManagerPortalAsyncResult:
     pass
 
 
-class _TestOpenURIProxy:
+class _TestFileManagerProxy:
     def __init__(
         self,
         raise_on_new_for_bus_finish: bool = False,
@@ -33,7 +33,7 @@ class _TestOpenURIProxy:
 
     def call(self, method_name, parameters, flags, timeout_msec, cancellable=None, callback=None, user_data=None):
         if callback:
-            callback(self, _OpenURIAsyncResult(), user_data)
+            callback(self, _FileManagerPortalAsyncResult(), user_data)
         else:
             raise ValueError("DBus proxy call is missing `callback` param")
 
@@ -53,7 +53,7 @@ def create_dbus_proxy_sync(
             raise GLib.Error("Error creating DBusProxy")
         elif none_on_new_for_bus_finish:
             return None
-        return _TestOpenURIProxy(
+        return _TestFileManagerProxy(
             raise_on_call_finish=raise_on_call_finish,
         )
 
@@ -75,13 +75,13 @@ def _close_wrapper(fd):
     return DEFAULT
 
 
-class TestOpenURIPortal(TestCase):
+class TestFileManagerPortal(TestCase):
     def setUp(self) -> None:
         super().setUp()
         self._mock_os_open = MagicMock(side_effect=_open_wrapper, wraps=os.open)
         self._mock_os_close = MagicMock(side_effect=_close_wrapper, wraps=os.close)
 
-    def test_open_uri_portal_does_not_invoke_launch_default_for_uri_on_success(self):
+    def test_file_manager_portal_does_not_invoke_launch_default_for_uri_on_success(self):
         with (
             patch.object(Gio.DBusProxy, "new_for_bus_sync", new=create_dbus_proxy_sync()) as _mock_fm_proxy,
             patch.object(
@@ -91,12 +91,12 @@ class TestOpenURIPortal(TestCase):
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
-            portal = OpenURIPortal()
+            portal = FileManagerPortal()
             with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
-                portal.open_directory(TEST_FILE_PATHS)
+                portal.show_items(TEST_FILE_PATHS)
                 mock_open_uri.assert_not_called()
 
-    def test_open_uri_portal_with_empty_path_does_not_invoke_launch_default_for_uri(self):
+    def test_file_manager_portal_with_empty_path_does_not_invoke_launch_default_for_uri(self):
         with (
             patch.object(Gio.DBusProxy, "new_for_bus_sync", new=create_dbus_proxy_sync()) as _mock_fm_proxy,
             patch.object(
@@ -106,12 +106,12 @@ class TestOpenURIPortal(TestCase):
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
-            portal = OpenURIPortal()
+            portal = FileManagerPortal()
             with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
-                portal.open_directory([])
+                portal.show_items([])
                 mock_open_uri.assert_not_called()
 
-    def test_open_uri_portal_without_dbus_proxy_invokes_launch_default_for_uri(self):
+    def test_file_manager_portal_without_dbus_proxy_invokes_launch_default_for_uri(self):
         with (
             patch.object(
                 Gio.DBusProxy, "new_for_bus_sync", new=create_dbus_proxy_sync(raise_on_new_for_bus_finish=True)
@@ -123,12 +123,12 @@ class TestOpenURIPortal(TestCase):
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
-            portal = OpenURIPortal()
+            portal = FileManagerPortal()
             with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
-                portal.open_directory([TEST_FILE_PATHS[1]])
+                portal.show_items([TEST_FILE_PATHS[1]])
                 mock_open_uri.assert_called_once()
 
-    def test_open_uri_portal_with_none_dbus_proxy_invokes_launch_default_for_uri(self):
+    def test_file_manager_portal_with_none_dbus_proxy_invokes_launch_default_for_uri(self):
         with (
             patch.object(
                 Gio.DBusProxy, "new_for_bus_sync", new=create_dbus_proxy_sync(none_on_new_for_bus_finish=True)
@@ -140,12 +140,12 @@ class TestOpenURIPortal(TestCase):
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
-            portal = OpenURIPortal()
+            portal = FileManagerPortal()
             with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
-                portal.open_directory([TEST_FILE_PATHS[1]])
+                portal.show_items([TEST_FILE_PATHS[1]])
                 mock_open_uri.assert_called_once()
 
-    def test_open_uri_portal_invokes_launch_default_for_uri_on_method_error(self):
+    def test_file_manager_portal_invokes_launch_default_for_uri_on_method_error(self):
         with (
             patch.object(
                 Gio.DBusProxy, "new_for_bus_sync", new=create_dbus_proxy_sync(raise_on_call_finish=True)
@@ -157,7 +157,7 @@ class TestOpenURIPortal(TestCase):
             patch("os.open", self._mock_os_open) as _mock_os_open,
             patch("os.close", self._mock_os_close) as _mock_os_close,
         ):
-            portal = OpenURIPortal()
+            portal = FileManagerPortal()
             with patch.object(portal, "_launch_default_for_uri") as mock_open_uri:
-                portal.open_directory(TEST_FILE_PATHS)
+                portal.show_items(TEST_FILE_PATHS)
                 mock_open_uri.assert_called_once()

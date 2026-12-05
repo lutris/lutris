@@ -27,7 +27,7 @@ from lutris.services.lutris import LutrisBanner, LutrisCoverart, LutrisIcon, dow
 from lutris.services.service_media import resolve_media_path
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
-from lutris.util.portals import OpenURIPortal
+from lutris.util.portals import FileManagerPortal
 
 COVERART_KEY = "coverart_big"
 BANNER_KEY = "banner"
@@ -280,7 +280,7 @@ class GameInfoBox(AdvancedSettingsBox):
                 and game_info_box.game.config
                 and isinstance(game_info_box.game.config.game_config_path, str)
             ):
-                OpenURIPortal().open_directory([Path(game_info_box.game.config.game_config_path)])
+                FileManagerPortal().show_items([Path(game_info_box.game.config.game_config_path)])
 
         open_dir_button.connect("clicked", open_in_file_browser, self)
         box.pack_start(open_dir_button, False, False, 0)
@@ -489,7 +489,7 @@ class GameInfoBox(AdvancedSettingsBox):
 
     def on_open_image_location_in_file_browser_clicked(self, _widget, image_type):
         if path := self.get_image_path(image_type):
-            OpenURIPortal().open_directory([path])
+            FileManagerPortal().show_items([path])
 
     def refresh_image_path_entry(self, image_type):
         image_path = str(self.get_image_path(image_type) or "")
