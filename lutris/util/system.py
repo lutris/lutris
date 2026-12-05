@@ -739,13 +739,11 @@ def get_mounted_discs() -> list[str | None]:
         volume = mount.get_volume()
         if volume:
             device = volume.get_identifier("unix-device")
-            if not device:
-                logger.debug("No device for mount %s", mount.get_name())
+            # Device is a disc drive or ISO image
+            if device and not ("/dev/sr" in device or "/dev/loop" in device):
                 continue
 
-            # Device is a disk drive or ISO image
-            if "/dev/sr" in device or "/dev/loop" in device:
-                drives.append(mount.get_root().get_path())
+        drives.append(mount.get_root().get_path())
     return drives
 
 
