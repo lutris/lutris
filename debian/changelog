@@ -1,3 +1,16 @@
+lutris (0.5.24) jammy; urgency=medium
+
+  * Add personal notes to games
+  * Show a game's categories in the game bar, as links to each category's view
+  * Allow local install scripts to use files on disk ('file:' URLs, absolute paths and $SCRIPTDIR)
+  * Ask before an install script writes outside the game directory
+  * Only let install scripts run installer commands, not other internal methods
+  * Add Indonesian translation
+  * Hide Flatpak emulators and other runners installed outside of Lutris until you choose to use them;
+    this replaces the "Visible in Side Panel" option, so runners Lutris installed can no longer be hidden
+
+ -- Mathieu Comandon <mathieucomandon@gmail.com>  Thu, 03 Dec 2026 12:00:00 -0800
+
 lutris (0.5.23) jammy; urgency=medium
 
   * Add GOG depot-based downloads, DLC installs, and incremental updates via gogdl integration
