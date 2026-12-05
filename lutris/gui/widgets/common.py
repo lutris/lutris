@@ -5,15 +5,15 @@ import os
 import shlex
 import urllib.parse
 from gettext import gettext as _
+from pathlib import Path
 
 # Third Party Libraries
 from gi.repository import GLib, GObject, Gtk, Pango
 
-from lutris.gui.widgets.utils import open_uri
-
 # Lutris Modules
 from lutris.util import system
 from lutris.util.linux import LINUX_SYSTEM
+from lutris.util.portals import FileManagerPortal
 
 # MyPy does not like GTK's notion of multiple inheritancs, but
 # we don't control this, so we'll suppress type checking.
@@ -206,10 +206,7 @@ class FileChooserEntry(Gtk.Box):  # type:ignore[misc]
         file_chooser_dialog.destroy()
 
     def on_open_clicked(self, _widget):
-        path = self.get_open_directory()
-
-        if path:
-            open_uri(path)
+        FileManagerPortal().show_items([Path(self.get_path())])
 
     def get_open_directory(self):
         path = self.get_path()
