@@ -781,11 +781,13 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def update_revealer(self, games=None):
         if games is not None:  # games can be an empty list!
             if len(games) == 1 and games[0]:
+
                 if self.game_bar:
                     # Reuse the game bar; building one loads the game and its actions.
                     self.game_bar.set_game(games[0])
                 else:
                     self.game_bar = GameBar(games[0], self.application, self)
+                    self.game_bar.connect("category-selected", self.on_game_bar_category_selected)
                     self.revealer_box.pack_start(self.game_bar, True, True, 0)
             elif self.game_bar:
                 self.revealer_box.remove(self.game_bar)
@@ -801,6 +803,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             self.game_revealer.set_reveal_child(True)
         else:
             self.game_revealer.set_reveal_child(False)
+
+    def on_game_bar_category_selected(self, _game_bar, category_name):
+        self.sidebar.selected_category = ("user_category", category_name)
 
     def show_empty_label(self):
         """Display a label when the view is empty"""

@@ -1,4 +1,5 @@
 from unittest import TestCase
+from unittest.mock import patch
 
 from gi.repository import Gtk
 
@@ -19,12 +20,26 @@ class TestGameDialogCommon(TestCase):
         self.assertTrue(list_store[1][0].startswith(runners.get_installed()[0].human_name))
         self.assertEqual(list_store[1][1], runners.get_installed()[0].name)
 
+    def test_selected_runner_is_listed_even_if_suppressed(self):
+        """A game's own runner must be in the list, or the dialog shows a blank runner;
+        other suppressed runners stay hidden."""
+        with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore()], [""])
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("dolphin")], ["", "dolphin"])
+
+    def test_unknown_selected_runner_is_left_out(self):
+        with patch("lutris.gui.config.game_info_box.get_installed", return_value=[]):
+            self.assertEqual([row[1] for row in GameInfoBox._get_runner_liststore("no_such_runner")], [""])
+
 
 class TestGameDialog(TestCase):
     def setUp(self):
         lutris_application = LutrisApplication()
         lutris_window = lutris_application.window
-        self.dlg = AddGameDialog(lutris_window)
+        # The dialog shows itself when constructed; keep it off the screen during tests.
+        with patch.object(AddGameDialog, "show_all"):
+            self.dlg = AddGameDialog(lutris_window)
+        self.addCleanup(self.dlg.destroy)
 
     def get_notebook(self):
         return self.dlg.vbox.get_children()[0]
@@ -45,6 +60,18 @@ class TestGameDialog(TestCase):
 
     def test_dialog(self):
         self.assertEqual(self.dlg.notebook.get_current_page(), 0)
+
+    def test_switching_back_to_no_runner_keeps_the_system_tab(self):
+        dropdown = self.dlg.info_box.runner_dropdown
+        dropdown.set_active_id("linux")
+        page_count = self.dlg.notebook.get_n_pages()
+
+        with patch("lutris.gui.config.game_common.QuestionDialog") as question_dialog:
+            question_dialog.return_value.result = Gtk.ResponseType.YES
+            dropdown.set_active(0)
+
+        self.assertIsNone(self.dlg.runner_name)
+        self.assertEqual(self.dlg.notebook.get_n_pages(), page_count)
 
 
 class TestBaseApplicationWindow(TestCase):
