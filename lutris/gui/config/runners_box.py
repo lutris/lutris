@@ -1,14 +1,15 @@
 """Add, remove and configure runners"""
 
 from gettext import gettext as _
+from pathlib import Path
 
 from gi.repository import Gtk
 
 from lutris import runners, settings
 from lutris.gui.config.base_config_box import BaseConfigBox
 from lutris.gui.config.runner_box import RunnerBox
-from lutris.gui.widgets.utils import open_uri
 from lutris.search import RunnerSearch
+from lutris.util.portals import FileManagerPortal
 
 
 class RunnersBox(BaseConfigBox):
@@ -48,7 +49,7 @@ class RunnersBox(BaseConfigBox):
 
     @staticmethod
     def on_folder_clicked(_widget):
-        open_uri("file://" + settings.RUNNER_DIR)
+        FileManagerPortal().show_items([Path(settings.RUNNER_DIR)])
 
     @property
     def filter(self):
