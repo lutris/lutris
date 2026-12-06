@@ -219,7 +219,7 @@ class EAAppService(OnlineService):
 
     id = "ea_app"
     name = _("EA App")
-    icon = "ea_app"
+    icon = "ea"
     client_installer = "ea-app"
     login_window_width = 460
     login_window_height = 760
