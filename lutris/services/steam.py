@@ -92,8 +92,7 @@ class SteamService(BaseService):
         """Return importable Steam games"""
         steamid = get_active_steamid64()
         if not steamid:
-            logger.error("Unable to find SteamID from Steam config")
-            return
+            raise RuntimeError(_("Unable to find your SteamID in the Steam configuration. Is Steam logged in?"))
         steam_games = get_steam_library(steamid)
         if not steam_games:
             # An empty library almost always means the separate "Game details"
