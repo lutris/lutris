@@ -21,12 +21,13 @@ from lutris.game import Game
 from lutris.gui.config.boxes import AdvancedSettingsBox
 from lutris.gui.widgets.common import Label, NumberEntry, SlugEntry
 from lutris.gui.widgets.scaled_image import ScaledImage
-from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_image_file_extension, open_uri
+from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_image_file_extension
 from lutris.runners import InvalidRunnerError, get_installed, import_runner
 from lutris.services.lutris import LutrisBanner, LutrisCoverart, LutrisIcon, download_lutris_media
 from lutris.services.service_media import resolve_media_path
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
+from lutris.util.portals import FileManagerPortal
 
 COVERART_KEY = "coverart_big"
 BANNER_KEY = "banner"
@@ -279,8 +280,7 @@ class GameInfoBox(AdvancedSettingsBox):
                 and game_info_box.game.config
                 and isinstance(game_info_box.game.config.game_config_path, str)
             ):
-                game_config_dir = Path(game_info_box.game.config.game_config_path).parent
-                open_uri(str(game_config_dir))
+                FileManagerPortal().show_items([Path(game_info_box.game.config.game_config_path)])
 
         open_dir_button.connect("clicked", open_in_file_browser, self)
         box.pack_start(open_dir_button, False, False, 0)
@@ -489,7 +489,7 @@ class GameInfoBox(AdvancedSettingsBox):
 
     def on_open_image_location_in_file_browser_clicked(self, _widget, image_type):
         if path := self.get_image_path(image_type):
-            open_uri(str(path.parent))
+            FileManagerPortal().show_items([path])
 
     def refresh_image_path_entry(self, image_type):
         image_path = str(self.get_image_path(image_type) or "")
