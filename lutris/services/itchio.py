@@ -298,16 +298,12 @@ class ItchIoService(OnlineService):
         # Basic security; itch.io will block us long before we get here
         safety = 1000
         while safety:
-            for attempt in range(3):  # initial request plus two retries
-                response = fetch_page(query)
-                if isinstance(response, dict) and response_key in response:
-                    page = response[response_key]
-                    # The last page comes back as an empty object, not an empty list
-                    if isinstance(page, list) or page == {}:
-                        break
-                if attempt < 2:
-                    logger.warning("Malformed itch.io %s page %s, retrying", response_key, query["page"])
-            else:
+            response = fetch_page(query)
+            if not isinstance(response, dict) or response_key not in response:
+                raise ValueError(f"Invalid itch.io response for {response_key}")
+            page = response[response_key]
+            # The last page comes back as an empty object, not an empty list
+            if not isinstance(page, list) and page != {}:
                 raise ValueError(f"Invalid itch.io response for {response_key}")
             if not page:
                 break

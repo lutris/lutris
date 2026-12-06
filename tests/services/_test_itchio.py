@@ -97,7 +97,7 @@ class TestPagination(ItchIoServiceTestCase):
         self.assertEqual(requested_pages, [1, 2, 3])
 
     def test_malformed_pages_are_not_treated_as_end(self):
-        """A malformed response must fail after two retries, without being cached."""
+        """A malformed response must fail without being cached."""
         bad_responses = (
             {"page": 1, "per_page": 2},  # e.g. an empty HTTP body: no owned_keys field
             {"owned_keys": {"errors": ["oops"]}, "page": 1, "per_page": 2},
@@ -106,21 +106,9 @@ class TestPagination(ItchIoServiceTestCase):
         for bad_response in bad_responses:
             with self.subTest(response=bad_response):
                 with (
-                    patch.object(self.service, "fetch_owned_keys", side_effect=[bad_response] * 3) as fetch_owned_keys,
+                    patch.object(self.service, "fetch_owned_keys", return_value=bad_response) as fetch_owned_keys,
                     self.assertRaisesRegex(ValueError, "owned_keys"),
                 ):
                     self.service.get_owned_games(force_load=True)
-                self.assertEqual(fetch_owned_keys.call_count, 3)
+                self.assertEqual(fetch_owned_keys.call_count, 1)
                 self.assertFalse(os.path.exists(ItchIoService.key_cache_file))
-
-    def test_malformed_page_is_retried(self):
-        """A transient malformed response is retried before the page is accepted."""
-        responses = [
-            {"page": 1, "per_page": 2},
-            {"owned_keys": [{"id": 1, "game": {"id": 100, "title": "First"}}], "page": 1, "per_page": 2},
-            {"owned_keys": {}, "page": 2, "per_page": 2},
-        ]
-        with patch.object(self.service, "fetch_owned_keys", side_effect=responses):
-            games = self.service.get_owned_games(force_load=True)
-        self.assertEqual([game["id"] for game in games], [100])
-        self.assertTrue(os.path.exists(ItchIoService.key_cache_file))
