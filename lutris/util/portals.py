@@ -193,8 +193,8 @@ class FileManagerPortal:
 
     def __init__(self) -> None:
         """
-        Create a FileManager1 DBusProxy object that can invoke method on the portal
-        interface.
+        Create a FileManager1 DBusProxy object that can invoke methods on the
+        file manager interface.
         """
         self._dbus_proxy: None | Gio.DBusProxy = None
 
@@ -214,11 +214,7 @@ class FileManagerPortal:
             )
         except GLib.Error as ex:
             logger.exception(
-                'Could not connect to the "%s" Bus.\nError:(%s)\nFalling back to xdg-open.'
-                % (
-                    self.SERVICE_NAME,
-                    str(ex),
-                )
+                'Could not connect to "%s"; falling back to the default file browser: %s', self.SERVICE_NAME, ex
             )
 
     def show_items(self, file_paths: Sequence[Path]):
@@ -248,34 +244,32 @@ class FileManagerPortal:
 
     def _show_items_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, file_paths: Sequence[Path]):
         """
-        Result method which is invoked after the ShowItems callback has completed or failed
+        Result method which is invoked after the ShowItems call has completed or failed
 
-        When run in a flatpak, the ShowItems method does not open a directory.
-        To workaround the issue, the Gio.AppInfo.launch_default_for_uri method is used
+        When run in a Flatpak, the ShowItems method does not open a directory.
+        To work around the issue, the Gio.AppInfo.launch_default_for_uri method is used
         to open the directory.
         """
         try:
-            _ = obj.call_finish(result)
+            obj.call_finish(result)
         except GLib.Error as ex:
             logger.exception(
-                'Failed to invoke "%s" method for Interface %s\nError: %s; falling back to xdg-open.',
+                'Failed to invoke "%s" on %s; falling back to the default file browser: %s',
                 self.METHOD_NAME,
                 self.INTERFACE_NAME,
                 ex,
             )
-
             self._launch_default_for_uri(file_paths)
 
     @staticmethod
     def _launch_default_for_uri(file_paths: Sequence[Path]):
         """
-        Attempt to open a File Browser for each file path based on the following algorithm
-        If the path is a directory, open that path in the file browser
-        Otherwise ff the path is a file, open the parent directory of that file in the file browser
+        Attempt to open a file browser for each file path based on the following algorithm:
+        If the path is a directory, open that path in the file browser.
+        Otherwise, if the path is a file, open the parent directory of that file in the file browser.
 
         This method uses the `launch_default_for_uri` method documented at
         https://api.pygobject.gnome.org/Gio-2.0/interface-AppInfo.html#gi.repository.Gio.AppInfo.launch_default_for_uri
-
         """
         for file_path in file_paths:
             file_path = file_path.resolve()
@@ -283,9 +277,9 @@ class FileManagerPortal:
                 file_path = file_path.parent
             file_uri = Gio.File.new_for_path(str(file_path)).get_uri()
             try:
-                # `launch_default_for_uri`` can also raise GLib.Error according to the raw C documentation
+                # `launch_default_for_uri` can also raise GLib.Error according to the raw C documentation
                 # https://docs.gtk.org/gio/type_func.AppInfo.launch_default_for_uri.html
                 if not Gio.AppInfo.launch_default_for_uri(file_uri):
                     logger.warning('launch_default_for_uri() failed to open file manager for URI "%s"', file_uri)
             except GLib.Error as ex:
-                logger.exception('launch_default_for_uri() raised exception for URI "%s"\nError: %s', file_uri, ex)
+                logger.exception('Could not open "%s" in the default file browser: %s', file_uri, ex)
