@@ -21,12 +21,13 @@ from lutris.game import Game
 from lutris.gui.config.boxes import AdvancedSettingsBox
 from lutris.gui.widgets.common import Label, NumberEntry, SlugEntry
 from lutris.gui.widgets.scaled_image import ScaledImage
-from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_image_file_extension, open_uri
-from lutris.runners import get_installed
+from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_image_file_extension
+from lutris.runners import InvalidRunnerError, get_installed, import_runner
 from lutris.services.lutris import LutrisBanner, LutrisCoverart, LutrisIcon, download_lutris_media
 from lutris.services.service_media import resolve_media_path
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
+from lutris.util.portals import FileManagerPortal
 
 COVERART_KEY = "coverart_big"
 BANNER_KEY = "banner"
@@ -54,6 +55,7 @@ class GameInfoBox(AdvancedSettingsBox):
         self.directory_entry = None
         self.year_entry: NumberEntry = None
         self.playtime_entry: Gtk.Entry = None
+        self.notes_textview: Gtk.TextView = None
         self.service_medias = {ICON_KEY: LutrisIcon(), BANNER_KEY: LutrisBanner(), COVERART_KEY: LutrisCoverart()}
 
         self.image_buttons = {}
@@ -83,6 +85,8 @@ class GameInfoBox(AdvancedSettingsBox):
             self.pack_start(self._get_launch_config_box(), False, False, 6)
             self._game_config_location_entry = self._get_game_config_location_box()
             self.pack_start(self._game_config_location_entry, False, False, 6)
+
+        self.pack_start(self._get_notes_box(), False, False, 6)  # Notes
 
         # Read the show advanced options from the settings before updating the widget to have
         # it show correctly
@@ -150,6 +154,29 @@ class GameInfoBox(AdvancedSettingsBox):
         if self.game:
             self.playtime_entry.set_text(self.game.formatted_playtime)
         box.pack_start(self.playtime_entry, True, True, 0)
+
+        return box
+
+    def _get_notes_box(self):
+        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+
+        label = Label(_("Notes"))
+        label.set_valign(Gtk.Align.START)
+        box.pack_start(label, False, False, 0)
+        self.notes_textview = Gtk.TextView()
+        self.notes_textview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.notes_textview.set_left_margin(8)
+        self.notes_textview.set_right_margin(8)
+        self.notes_textview.set_top_margin(6)
+        self.notes_textview.set_bottom_margin(6)
+        if self.game:
+            self.notes_textview.get_buffer().set_text(self.game.notes)
+        notes_scroll = Gtk.ScrolledWindow()
+        notes_scroll.set_min_content_height(130)
+        notes_scroll.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
+        notes_scroll.get_style_context().add_class("notes-frame")
+        notes_scroll.add(self.notes_textview)
+        box.pack_start(notes_scroll, True, True, 0)
 
         return box
 
@@ -253,8 +280,7 @@ class GameInfoBox(AdvancedSettingsBox):
                 and game_info_box.game.config
                 and isinstance(game_info_box.game.config.game_config_path, str)
             ):
-                game_config_dir = Path(game_info_box.game.config.game_config_path).parent
-                open_uri(str(game_config_dir))
+                FileManagerPortal().show_items([Path(game_info_box.game.config.game_config_path)])
 
         open_dir_button.connect("clicked", open_in_file_browser, self)
         box.pack_start(open_dir_button, False, False, 0)
@@ -385,7 +411,7 @@ class GameInfoBox(AdvancedSettingsBox):
             logger.exception("Unable to load media '%s': %s", image_format, ex)
 
     def _get_runner_dropdown(self):
-        runner_liststore = self._get_runner_liststore()
+        runner_liststore = self._get_runner_liststore(self.parent_widget.runner_name)
         runner_dropdown = Gtk.ComboBox.new_with_model(runner_liststore)
         runner_dropdown.set_id_column(1)
         runner_index = 0
@@ -404,11 +430,19 @@ class GameInfoBox(AdvancedSettingsBox):
         return runner_dropdown
 
     @staticmethod
-    def _get_runner_liststore():
-        """Build a ListStore with available runners."""
+    def _get_runner_liststore(selected_runner_name: str | None = None):
+        """Build a ListStore with available runners. The selected runner is listed even if
+        it is suppressed or missing, so a game using one does not show a blank runner."""
+        runners = get_installed(sort=False)
+        if selected_runner_name and selected_runner_name not in (r.name for r in runners):
+            try:
+                runners.append(import_runner(selected_runner_name)())
+            except InvalidRunnerError:
+                logger.warning("The selected runner '%s' does not exist", selected_runner_name)
+
         runner_liststore = Gtk.ListStore(str, str)
         runner_liststore.append((_("Select a runner from the list"), ""))
-        for runner in get_installed():
+        for runner in sorted(runners):
             description = runner.description
             runner_liststore.append(("%s (%s)" % (runner.human_name, description), runner.name))
         return runner_liststore
@@ -455,7 +489,7 @@ class GameInfoBox(AdvancedSettingsBox):
 
     def on_open_image_location_in_file_browser_clicked(self, _widget, image_type):
         if path := self.get_image_path(image_type):
-            open_uri(str(path.parent))
+            FileManagerPortal().show_items([path])
 
     def refresh_image_path_entry(self, image_type):
         image_path = str(self.get_image_path(image_type) or "")

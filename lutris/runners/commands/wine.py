@@ -30,6 +30,9 @@ from lutris.util.wine.wine import (
     is_prefix_directory,
 )
 
+# These functions are called by name by installer scripts using the 'task' action;
+# they can't safely be removed even if Lutris does not call them.
+
 if TYPE_CHECKING:
     from lutris.runners.wine import wine
 
@@ -60,10 +63,12 @@ def set_regedit(
             "REG_EXPAND_SZ": "hex(2):" + value,
             "REG_MULTI_SZ": "hex(7):" + value,
         }
-    # Make temporary reg file
+    # Make temporary reg file. regedit reads an 8-bit file in the Windows ANSI
+    # codepage, which would garble non-ASCII text; the UTF-16 format keeps it
+    # intact, and its hex(2) and hex(7) data are UTF-16 too.
     reg_path = os.path.join(settings.CACHE_DIR, "winekeys.reg")
-    with open(reg_path, "w", encoding="utf-8") as reg_file:
-        reg_file.write('REGEDIT4\n\n[%s]\n"%s"=%s\n' % (path, key, formatted_value[type]))
+    with open(reg_path, "w", encoding="utf-16") as reg_file:
+        reg_file.write('Windows Registry Editor Version 5.00\n\n[%s]\n"%s"=%s\n' % (path, key, formatted_value[type]))
     logger.debug("Setting [%s]:%s=%s", path, key, formatted_value[type])
     set_regedit_file(reg_path, wine_path=wine_path, prefix=prefix, arch=arch)
     os.remove(reg_path)

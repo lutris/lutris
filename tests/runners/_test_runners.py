@@ -1,5 +1,5 @@
 import logging
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from lutris import runners
 from lutris.config import LutrisConfig
@@ -119,3 +119,81 @@ class GetInstalledTest(DatabaseTester):
         self.assertNotIn("libretro", installed)
         self.assertIn("linux", installed)
         logger.exception.assert_called_once()
+
+
+class SuppressionDefaultTest(DatabaseTester):
+    """With no explicit 'suppressed' setting, externally-installed runners are hidden,
+    except those that opt out with suppressed_by_default = False."""
+
+    def is_suppressed(self, runner_name, runner_yaml=None):
+        with (
+            patch("lutris.config.read_yaml_from_file", return_value=runner_yaml or {}),
+            patch("lutris.runners.runner.Runner.check_installed", return_value=True),
+            patch("lutris.runners.runner.Runner.can_uninstall", return_value=False),
+        ):
+            return runners.import_runner(runner_name)().is_suppressed()
+
+    def test_linux_is_visible_by_default(self):
+        self.assertFalse(self.is_suppressed("linux"))
+
+    def test_steam_is_visible_by_default_when_its_data_dir_exists(self):
+        with patch("lutris.runners.steam.get_steam_dir", return_value="/home/user/.steam/steam/"):
+            self.assertFalse(self.is_suppressed("steam"))
+
+    def test_steam_is_suppressed_by_default_without_its_data_dir(self):
+        """Inside a Lutris Flatpak, Steam's executable is xdg-open, so it always looks
+        installed; only its data directory shows whether the user really has Steam."""
+        with patch("lutris.runners.steam.get_steam_dir", return_value=None):
+            self.assertTrue(self.is_suppressed("steam"))
+
+    def test_external_emulator_is_suppressed_by_default(self):
+        self.assertTrue(self.is_suppressed("dolphin"))
+
+    def test_explicit_setting_overrides_default(self):
+        self.assertTrue(self.is_suppressed("linux", {"linux": {"suppressed": True}}))
+        self.assertFalse(self.is_suppressed("dolphin", {"dolphin": {"suppressed": False}}))
+
+    def test_lutris_managed_runner_is_never_suppressed(self):
+        with (
+            patch("lutris.config.read_yaml_from_file", return_value={"dolphin": {"suppressed": True}}),
+            patch("lutris.runners.runner.Runner.check_installed", return_value=True),
+            patch("lutris.runners.runner.Runner.can_uninstall", return_value=True),
+        ):
+            self.assertFalse(runners.import_runner("dolphin")().is_suppressed())
+
+
+class SuppressedRunnerInstalledForTest(DatabaseTester):
+    """Suppression only hides a runner; an installer must still see that it is present,
+    or it would download a runner the user already has."""
+
+    def is_installed_for(self, runner_name):
+        interpreter = MagicMock()
+        interpreter.installer.script = {"game": {"core": "snes9x"}}
+        runner_class = runners.import_runner(runner_name)
+        with (
+            patch("lutris.runners.runner.Runner.is_suppressed", return_value=True),
+            patch.object(runner_class, "check_installed", return_value=True),
+            patch("lutris.runners.wine.wine.get_installer_runner_version", return_value="lutris-7.2-2-x86_64"),
+        ):
+            return runner_class().is_installed_for(interpreter)
+
+    def test_suppressed_runner_is_installed_for_an_installer(self):
+        for runner_name in ("dolphin", "libretro", "wine"):
+            with self.subTest(runner=runner_name):
+                self.assertTrue(self.is_installed_for(runner_name))
+
+
+class CanInstallTest(DatabaseTester):
+    def test_runners_lutris_cannot_download_are_not_installable(self):
+        for runner_name in ("flatpak", "linux", "steam"):
+            with self.subTest(runner=runner_name):
+                self.assertFalse(runners.import_runner(runner_name)().can_install())
+
+    def test_downloadable_runner_is_installable(self):
+        self.assertTrue(runners.import_runner("dolphin")().can_install())
+
+    def test_installing_a_non_installable_runner_raises(self):
+        for runner_name in ("flatpak", "linux", "steam"):
+            with self.subTest(runner=runner_name):
+                with self.assertRaises(runners.NonInstallableRunnerError):
+                    runners.import_runner(runner_name)().install(MagicMock())

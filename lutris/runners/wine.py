@@ -57,6 +57,7 @@ from lutris.util.wine.wine import (
     GE_PROTON_LATEST,
     WINE_DEFAULT_ARCH,
     WINE_PATHS,
+    are_wine_versions_cached,
     detect_arch,
     get_default_wine_version,
     get_installed_wine_versions,
@@ -69,6 +70,7 @@ from lutris.util.wine.wine import (
     is_fsync_supported,
     is_gstreamer_build,
     is_winewayland_available,
+    refresh_wine_version_cache,
 )
 
 if TYPE_CHECKING:
@@ -739,6 +741,15 @@ class wine(Runner):
         return system.fix_path_case(os.path.join(self.game_path, exe))
 
     @property
+    def are_options_loaded(self) -> bool:
+        """The options depend on the Wine versions, both for the choice of version and
+        for the options that are shown only for Proton, or only for Wine."""
+        return are_wine_versions_cached()
+
+    def reload_options(self) -> bool:
+        return refresh_wine_version_cache()
+
+    @property
     def has_working_dir(self) -> bool:
         return bool(self._get_explicit_working_dir() or super().has_working_dir)
 
@@ -888,16 +899,12 @@ class wine(Runner):
 
         return command
 
-    def is_installed(self, flatpak_allowed: bool = True, version: str | None = None, fallback: bool = True) -> bool:
-        """Check if Wine is installed.
-        If no version is passed, checks if any version of wine is available
-        """
+    def check_installed(self, version: str | None = None, fallback: bool = True, **kwargs) -> bool:
+        """Check if Wine is installed, optionally checking for a specific version."""
         try:
             if version:
-                # We don't care where Wine is, but only if it was found at all.
                 self.get_executable(version, fallback)
                 return True
-
             return bool(get_installed_wine_versions())
         except MisconfigurationError:
             return False
@@ -915,7 +922,7 @@ class wine(Runner):
         if is_umu_managed_version(version):
             return True
         try:
-            return self.is_installed(version=version, fallback=False)
+            return self.is_installed(version=version, fallback=False, suppress_allowed=False)
         except MisconfigurationError:
             return False
 

@@ -234,6 +234,7 @@ def run_gogdl(
     # For download/update/repair, stream stderr for progress
     progress = GogdlProgress()
     error_lines = []
+    tracebacks = []
 
     # gogdl gets a process group of its own, so that stopping it stops any
     # processes it started too.
@@ -248,6 +249,7 @@ def run_gogdl(
             pass
 
     def read_stderr():
+        traceback_lines = []
         for line in process.stderr:
             line = line.rstrip()
             if not line:
@@ -255,7 +257,18 @@ def run_gogdl(
             logger.debug("[gogdl stderr] %s", line)
             if progress.parse_line(line) and progress_callback:
                 progress_callback(progress)
-            if "ERROR" in line:
+            # On a crash the cause is in the traceback before PyInstaller's "[PYI-...:ERROR]"
+            # line; its frames are indented, so the first unindented line is the exception.
+            # gogdl's own "[name] LEVEL: ..." records can come from its progress thread mid-traceback.
+            if line.startswith("Traceback (most recent call last):"):
+                traceback_lines = [line]
+            elif traceback_lines and not line.startswith("["):
+                traceback_lines.append(line)
+                if not line[0].isspace():
+                    tracebacks.extend(traceback_lines)
+                    error_lines.append(line)
+                    traceback_lines = []
+            elif "ERROR" in line:
                 error_lines.append(line)
 
     def read_stdout():
@@ -281,6 +294,8 @@ def run_gogdl(
     _read_back_token()
 
     if process.returncode != 0:
+        if tracebacks:
+            logger.error("gogdl crashed:\n%s", "\n".join(tracebacks))
         if error_lines:
             error_msg = "\n".join(error_lines)
         else:

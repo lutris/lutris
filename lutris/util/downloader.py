@@ -2,9 +2,11 @@ import abc
 import os
 import threading
 import time
+import urllib.request
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -381,7 +383,7 @@ class SimpleDownloader(BaseDownloader):
         """Run the single-stream transfer with stall detection and retries.
 
         Retries up to RETRY_ATTEMPTS times on stalls and transient errors.
-        Non-retryable errors (HTTP 4xx except 408/429) fail immediately.
+        Non-retryable errors (other non-2xx statuses, such as 404 or 403) fail immediately.
         """
         last_error = None
         for attempt in range(self.RETRY_ATTEMPTS):
@@ -449,7 +451,8 @@ class SimpleDownloader(BaseDownloader):
     def _is_retryable_http_error(error: requests.HTTPError) -> bool:
         """Check if an HTTP error is transient and worth retrying.
 
-        Retries on server errors (5xx), timeouts (408), and rate limits (429).
+        Retries on server errors (5xx and non-standard codes above that, like
+        GitHub's 618), timeouts (408), and rate limits (429).
         Client errors like 404, 403 are not retried.
         """
         if error.response is None:
@@ -459,6 +462,15 @@ class SimpleDownloader(BaseDownloader):
 
     def _do_download(self) -> None:
         """Perform a single download attempt with stall detection."""
+        if urlparse(self.url).scheme == "file":
+            # Installer scripts can name local files, which become 'file:' URLs;
+            # requests has no adapter for that scheme, but urlopen does, and it
+            # decodes the URL into a path for us.
+            with urllib.request.urlopen(self.url, timeout=30) as local_file:
+                self.full_size = int(local_file.headers.get("Content-Length") or 0)
+                self._write_chunks(iter(lambda: local_file.read(self.chunk_size), b""))
+            return
+
         headers = requests.utils.default_headers()
         headers["User-Agent"] = "Lutris/%s" % __version__
         if self.referer:
@@ -475,24 +487,31 @@ class SimpleDownloader(BaseDownloader):
             if response.status_code != 200:
                 logger.info("%s returned a %s error", self.url, response.status_code)
             response.raise_for_status()
+            if not 200 <= response.status_code < 300:
+                # raise_for_status() lets anything outside 400-599 through, like the 618 GitHub's CDN can send
+                raise requests.HTTPError("%s returned a %s error" % (self.url, response.status_code), response=response)
             self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
+            self._write_chunks(response.iter_content(chunk_size=self.chunk_size))
+
+    def _write_chunks(self, chunks: Iterable[bytes]) -> None:
+        """Write a stream of chunks to the destination, tracking progress."""
+        self.progress_event.set()
+
+        # A fresh stall monitor per attempt — see StallMonitor.
+        stall_monitor = self._new_stall_monitor()
+        stream_bytes = 0
+
+        for chunk in chunks:
+            if not self.file_pointer:
+                break
+            if self.stop_request and self.stop_request.is_set():
+                break
+            if chunk:
+                stream_bytes += len(chunk)
+                self.downloaded_size += len(chunk)
+                self.file_pointer.write(chunk)
+                stall_monitor.check(stream_bytes)
             self.progress_event.set()
-
-            # A fresh stall monitor per attempt — see StallMonitor.
-            stall_monitor = self._new_stall_monitor()
-            stream_bytes = 0
-
-            for chunk in response.iter_content(chunk_size=self.chunk_size):
-                if not self.file_pointer:
-                    break
-                if self.stop_request and self.stop_request.is_set():
-                    break
-                if chunk:
-                    stream_bytes += len(chunk)
-                    self.downloaded_size += len(chunk)
-                    self.file_pointer.write(chunk)
-                    stall_monitor.check(stream_bytes)
-                self.progress_event.set()
 
     def _prepare_retry(self) -> None:
         """Restart the file from the beginning for a retry attempt."""
