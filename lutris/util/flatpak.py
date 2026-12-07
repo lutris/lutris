@@ -1,3 +1,4 @@
+import os
 import shutil
 from gettext import gettext as _
 
@@ -14,6 +15,20 @@ def get_executable() -> str | None:
     In the case where Lutris is a Flatpak, we use flatpak-spawn.
     """
     return shutil.which("flatpak-spawn") or shutil.which("flatpak")
+
+
+def is_flatpak_owned_path(path: str) -> bool:
+    """True if path is inside a directory Flatpak manages: an installation, or
+    the per-application data under ~/.var/app. Lutris must never delete these."""
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    roots = (os.path.join(data_home, "flatpak"), os.path.join(home, ".var", "app"), "/var/lib/flatpak")
+    resolved = os.path.realpath(os.path.expanduser(path))
+    for root in roots:
+        root = os.path.realpath(root)
+        if os.path.commonpath((resolved, root)) == root:
+            return True
+    return False
 
 
 def is_installed() -> bool:
