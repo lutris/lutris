@@ -7,6 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from lutris.runners import wine
+from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.test_config import setup_test_environment
 from lutris.util.wine.dll_manager import DLLManager
 
@@ -78,6 +79,24 @@ class TestInstallerRunnerVersion(TestCase):
         runner = wine.wine()
         installer = self.get_installer({"wine": {"version": "GE-Proton11-7"}})
         self.assertEqual(runner.get_installer_runner_version(installer, use_default=True), "GE-Proton11-7")
+
+    def test_script_version_gets_an_architecture(self):
+        runner = wine.wine()
+        installer = self.get_installer({"wine": {"version": "wine-ge-8-26"}})
+        version = runner.get_installer_runner_version(installer, use_default=True)
+        self.assertEqual(version, f"wine-ge-8-26-{LINUX_SYSTEM.arch}")
+
+    def test_system_wine_script_version_is_kept(self):
+        runner = wine.wine()
+        for version in ("system", "winehq-staging"):
+            with self.subTest(version=version):
+                installer = self.get_installer({"wine": {"version": version}})
+                self.assertEqual(runner.get_installer_runner_version(installer, use_default=True), version)
+
+    def test_system_wine_runner_config_is_kept(self):
+        config = {"version": "system"}
+        wine.wine().adjust_installer_runner_config(config)
+        self.assertEqual(config, {"version": "system"})
 
 
 class TestPinnedGeProton(TestCase):

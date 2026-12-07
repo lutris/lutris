@@ -8,7 +8,6 @@ from gettext import gettext as _
 from typing import TYPE_CHECKING, Any
 
 from lutris import runtime, settings
-from lutris.api import normalize_version_architecture
 from lutris.config import LutrisConfig, is_option_visible
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import (
@@ -70,6 +69,7 @@ from lutris.util.wine.wine import (
     is_fsync_supported,
     is_gstreamer_build,
     is_winewayland_available,
+    normalize_wine_version,
     refresh_wine_version_cache,
 )
 
@@ -978,7 +978,7 @@ class wine(Runner):
         version = None
         if installer.script.get(installer.runner):
             version = installer.script[installer.runner].get("version")
-            version = normalize_version_architecture(version)
+            version = normalize_wine_version(version)
         # If the installer is an extension, use the wine version from the base game
         elif installer.requires:
             db_game = get_game_by_field(installer.requires, field="installer_slug")
@@ -1011,7 +1011,7 @@ class wine(Runner):
     def adjust_installer_runner_config(self, installer_runner_config: dict[str, Any]) -> None:
         version = installer_runner_config.get("version")
         if version:
-            installer_runner_config["version"] = normalize_version_architecture(version)
+            installer_runner_config["version"] = normalize_wine_version(version)
 
     @classmethod
     def get_runner_version_and_config(cls) -> tuple[str, LutrisConfig]:
