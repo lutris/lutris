@@ -1,6 +1,8 @@
 import os
 from collections.abc import Callable, Iterable
 from gettext import gettext as _
+from pathlib import Path
+from typing import Sequence
 
 from gi.repository import Gio, GLib, GObject
 
@@ -172,3 +174,112 @@ class TrashPortal(GObject.Object):
     def report_completion(self):
         if self.completion_function:
             schedule_at_idle(self.completion_function)
+
+
+class FileManagerPortal:
+    """Wrapper to invoke the File Manager DBus Service methods
+    Docs: https://wiki.freedesktop.org/Specifications/file-manager-interface/
+
+    This DBus interface can interact with the default desktop file manager WITHOUT
+    dependencies on any particular file manager
+    """
+
+    SERVICE_NAME = "org.freedesktop.FileManager1"
+    OBJECT_PATH = "/org/freedesktop/FileManager1"
+    INTERFACE_NAME = "org.freedesktop.FileManager1"
+    METHOD_NAME = "ShowItems"
+
+    DBUS_TIMEOUT_MILLISEC = 5000  # Timeout if the file browser isn't opened in 5 seconds
+
+    def __init__(self) -> None:
+        """
+        Create a FileManager1 DBusProxy object that can invoke methods on the
+        file manager interface.
+        """
+        self._dbus_proxy: None | Gio.DBusProxy = None
+
+        try:
+            # Using the DO_NOT_LOAD_PROPERTIES and DO_NOT_AUTO_START_AT_CONSTRUCTION proxy flags
+            # to prevent the dbus from looking up the service properties while starting the file manager
+            # This is done to prevent stalls when creating the DBusProxy itself.
+            # https://api.pygobject.gnome.org/Gio-2.0/enum-DBusProxyFlags.html#gi.repository.Gio.DBusProxyFlags
+            self._dbus_proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION,
+                Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES | Gio.DBusProxyFlags.DO_NOT_AUTO_START_AT_CONSTRUCTION,
+                None,
+                self.SERVICE_NAME,
+                self.OBJECT_PATH,
+                self.INTERFACE_NAME,
+                None,
+            )
+        except GLib.Error as ex:
+            logger.exception(
+                'Could not connect to "%s"; falling back to the default file browser: %s', self.SERVICE_NAME, ex
+            )
+
+    def show_items(self, file_paths: Sequence[Path]):
+        """
+        Invokes the ShowItems DBus method to open the file browser
+        at the directory containing the specified file/dir and select that file/dir.
+        NOTE: If the file path is a directory, its parent directory is opened in the file browser
+        and the directory name itself is selected.
+        """
+
+        if self._dbus_proxy:
+            file_uris = GLib.Variant.new_strv(
+                [Gio.File.new_for_path(str(file_path)).get_uri() for file_path in file_paths]
+            )
+            startup_id = GLib.Variant.new_string("")
+            self._dbus_proxy.call(
+                self.METHOD_NAME,
+                GLib.Variant.new_tuple(file_uris, startup_id),
+                Gio.DBusCallFlags.NONE,
+                self.DBUS_TIMEOUT_MILLISEC,
+                None,
+                self._show_items_result,
+                file_paths,
+            )
+        else:
+            self._launch_default_for_uri(file_paths)
+
+    def _show_items_result(self, obj: Gio.DBusProxy, result: Gio.AsyncResult, file_paths: Sequence[Path]):
+        """
+        Result method which is invoked after the ShowItems call has completed or failed
+
+        When run in a Flatpak, the ShowItems method does not open a directory.
+        To work around the issue, the Gio.AppInfo.launch_default_for_uri method is used
+        to open the directory.
+        """
+        try:
+            obj.call_finish(result)
+        except GLib.Error as ex:
+            logger.exception(
+                'Failed to invoke "%s" on %s; falling back to the default file browser: %s',
+                self.METHOD_NAME,
+                self.INTERFACE_NAME,
+                ex,
+            )
+            self._launch_default_for_uri(file_paths)
+
+    @staticmethod
+    def _launch_default_for_uri(file_paths: Sequence[Path]):
+        """
+        Attempt to open a file browser for each file path based on the following algorithm:
+        If the path is a directory, open that path in the file browser.
+        Otherwise, if the path is a file, open the parent directory of that file in the file browser.
+
+        This method uses the `launch_default_for_uri` method documented at
+        https://api.pygobject.gnome.org/Gio-2.0/interface-AppInfo.html#gi.repository.Gio.AppInfo.launch_default_for_uri
+        """
+        for file_path in file_paths:
+            file_path = file_path.resolve()
+            if not file_path.is_dir():
+                file_path = file_path.parent
+            file_uri = Gio.File.new_for_path(str(file_path)).get_uri()
+            try:
+                # `launch_default_for_uri` can also raise GLib.Error according to the raw C documentation
+                # https://docs.gtk.org/gio/type_func.AppInfo.launch_default_for_uri.html
+                if not Gio.AppInfo.launch_default_for_uri(file_uri):
+                    logger.warning('launch_default_for_uri() failed to open file manager for URI "%s"', file_uri)
+            except GLib.Error as ex:
+                logger.exception('Could not open "%s" in the default file browser: %s', file_uri, ex)
