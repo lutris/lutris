@@ -95,10 +95,31 @@ class MonitoredCommand:
     def stdout(self) -> str:
         return self._stdout.getvalue()
 
+    @property
+    def game_process_has_exited(self) -> bool:
+        """True once the process has exited. Unlike 'is_running', this does not wait for the
+        GLib main loop to notice, so it is accurate even in code that blocks the main loop.
+        The process is left unreaped, for on_stop() to collect as usual."""
+        if not self.game_process or self.game_process.returncode is not None:
+            return True
+        try:
+            return os.waitid(os.P_PID, self.game_process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True  # already reaped
+
     def get_wrapper_command(self) -> list[str]:
         """Return launch arguments for the wrapper script"""
+        # Invoke the wrapper via the current Python explicitly rather than
+        # relying on its `#!/usr/bin/env python3` shebang. The shebang
+        # resolves through PATH at exec time, which silently picks up a
+        # different interpreter in distribution scenarios where the host
+        # Python doesn't match the one running Lutris (AppImage, venv
+        # launched from outside, etc.) — and a wrong-version Python
+        # crashes hard on Lutris's own stdlib via the inherited
+        # PYTHONPATH.
         wrapper_command = (
             [
+                sys.executable,
                 WRAPPER_SCRIPT,
                 self._title,
                 str(len(self.include_processes)),
@@ -133,8 +154,17 @@ class MonitoredCommand:
         """Process the user provided environment variables for use as self.env"""
         env = copy(user_env) if user_env else {}
 
-        # not clear why this needs to be added, the path is already added in
-        # the wrappper script.
+        # Defense-in-depth for lutris-wrapper subprocesses: the wrapper script
+        # bootstraps its own sys.path when run from a git checkout, but
+        # publishing PYTHONPATH here means any unusual layout the wrapper's
+        # own bootstrap doesn't recognise still resolves `from lutris...`
+        # imports. Safe because:
+        #   * The wrapper now runs on the same Python as Lutris (sys.executable
+        #     in get_wrapper_command), so an inherited PYTHONPATH pointing at
+        #     our stdlib is ABI-compatible.
+        #   * lutris-wrapper deletes PYTHONPATH from os.environ before
+        #     spawning the game, so the leak doesn't propagate to Wine,
+        #     umu-launcher, or any other runner subprocess.
         env["PYTHONPATH"] = ":".join(sys.path)
         # Drop bad values of environment keys, those will confuse the Python
         # interpreter.
@@ -178,16 +208,20 @@ class MonitoredCommand:
 
         GLib.child_watch_add(self.game_process.pid, self.on_stop)  # type: ignore
 
-        # make stdout nonblocking.
-        if self.game_process.stdout:
-            fileno = self.game_process.stdout.fileno()
+        stdout = self.game_process.stdout
+        if stdout:
+            # make stdout nonblocking.
+            fileno = stdout.fileno()
             fcntl.fcntl(fileno, fcntl.F_SETFL, fcntl.fcntl(fileno, fcntl.F_GETFL) | os.O_NONBLOCK)
 
-        self.stdout_monitor = GLib.io_add_watch(
-            self.game_process.stdout,
-            GLib.IO_IN | GLib.IO_HUP,
-            self.on_stdout_output,
-        )
+            # PyGObject accepts a file object here and passes it back to the callback, but the stubs
+            # only allow an IOChannel; they also mistype the condition as an IOChannel.
+            self.stdout_monitor = GLib.io_add_watch(
+                stdout,  # type: ignore[arg-type]
+                GLib.PRIORITY_DEFAULT,
+                GLib.IO_IN | GLib.IO_HUP,  # type: ignore[arg-type]
+                self.on_stdout_output,  # type: ignore[arg-type]
+            )
 
     def log_filter(self, line: str) -> bool:
         """Filter out some message we don't want to show to the user."""

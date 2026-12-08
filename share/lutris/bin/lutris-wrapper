@@ -13,6 +13,25 @@ import sys
 import time
 from ctypes.util import find_library
 
+# Source-tree bootstrap: when this script lives at
+# <repo>/share/lutris/bin/lutris-wrapper, the `lutris` package is at
+# <repo>/lutris/ — which is not on the default Python sys.path unless
+# the parent process injected it via PYTHONPATH. Detect that layout
+# and prepend the repo root ourselves so the `from lutris...` imports
+# below resolve regardless of how we were launched. Installed and
+# AppImage layouts already have `lutris` on the default sys.path, so
+# this fallback is a no-op for them.
+_DEV_SOURCE_TREE = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..")
+)
+if (
+    os.path.isfile(os.path.join(_DEV_SOURCE_TREE, "lutris", "__init__.py"))
+    and _DEV_SOURCE_TREE not in sys.path
+):
+    sys.path.insert(0, _DEV_SOURCE_TREE)
+else:
+    _DEV_SOURCE_TREE = None
+
 from lutris.util.log import logger
 from lutris.util.process_watcher import ProcessWatcher
 
@@ -20,6 +39,10 @@ try:
     from setproctitle import setproctitle
 except ImportError:
     setproctitle = print
+
+if _DEV_SOURCE_TREE:
+    logger.setLevel(logging.DEBUG)
+    sys.dont_write_bytecode = True
 
 PR_SET_CHILD_SUBREAPER = 36  # Value of the constant in prctl.h
 
@@ -150,12 +173,15 @@ def main():
             log(message)
         while True:
             try:
-                child_pid, child_returncode, _resource_usage = os.wait3(os.WNOHANG)
+                child_pid, child_status, _resource_usage = os.wait3(os.WNOHANG)
             except ChildProcessError:
                 raise NoMoreChildren from None  # No processes remain.
             if child_pid == process_pid:
                 if returncode:
                     log("Reassigning returncode, which is very weird but you'll have to deal with it.")
+                # wait3() gives a raw wait status; this decodes it to the exit code,
+                # or to minus the signal number if the process was killed.
+                child_returncode = os.waitstatus_to_exitcode(child_status)
                 returncode = child_returncode
                 log("Initial process has exited (return code: %s)" % child_returncode)
 
@@ -192,17 +218,10 @@ def main():
     if return_code_path:
         with open(return_code_path, "w") as status_file:
             status_file.write("%s" % returncode)
+    if returncode < 0:  # killed by signal -returncode; exit with 128 + it, as a shell does
+        sys.exit(128 - returncode)
     sys.exit(returncode)
 
 
 if __name__ == "__main__":
-    LAUNCH_PATH = os.path.dirname(os.path.realpath(__file__))
-    if os.path.isdir(os.path.join(LAUNCH_PATH, "../lutris")):
-        logger.setLevel(logging.DEBUG)
-        sys.dont_write_bytecode = True
-        SOURCE_PATH = os.path.normpath(os.path.join(LAUNCH_PATH, '..'))
-        sys.path.insert(0, SOURCE_PATH)
-    else:
-        sys.path.insert(0, os.path.normpath(os.path.join(LAUNCH_PATH, "../lib/lutris")))
-
     main()
