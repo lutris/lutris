@@ -17,6 +17,7 @@ from gi.repository import WebKit2  # type: ignore[attr-defined]
 
 from lutris.config import LutrisConfig
 from lutris.gui.dialogs import ModalDialog
+from lutris.util.http import get_system_proxy
 from lutris.util.log import logger
 
 
@@ -54,8 +55,9 @@ class WebConnectDialog(ModalDialog):
         )
         self.context.set_preferred_languages(webview_locales)
 
-        if "http_proxy" in os.environ:
-            proxy = WebKit2.NetworkProxySettings.new(os.environ["http_proxy"])
+        proxy_uri = os.environ.get("http_proxy") or get_system_proxy(service.login_url)
+        if proxy_uri:
+            proxy = WebKit2.NetworkProxySettings.new(proxy_uri)
             self.context.set_network_proxy_settings(WebKit2.NetworkProxyMode.CUSTOM, proxy)
         WebKit2.CookieManager.set_persistent_storage(
             self.context.get_cookie_manager(),
@@ -77,6 +79,7 @@ class WebConnectDialog(ModalDialog):
         self.webview.connect("decide-policy", self.on_decide_policy)
         content_area.set_border_width(0)
         content_area.pack_start(self.webview, True, True, 0)
+        self.connect("destroy", self.on_destroy)
 
         webkit_settings = self.webview.get_settings()
 
@@ -94,6 +97,9 @@ class WebConnectDialog(ModalDialog):
         webkit_settings.set_enable_webgl(False)
         # self.enable_inspector()
         self.show_all()
+
+    def on_destroy(self, _widget):
+        self.service.is_login_in_progress = False
 
     def enable_inspector(self):
         """If you want a full blown Webkit inspector, call this"""
@@ -115,7 +121,7 @@ class WebConnectDialog(ModalDialog):
                 script = self.service.scripts[url]
                 widget.run_javascript(script, None, None)
                 return True
-            if any(url.startswith(r) for r in self.service.redirect_uris):
+            if self.service.is_login_complete(url):
                 if self.service.requires_login_page:
                     resource = widget.get_main_resource()
                     resource.get_data(None, self._get_response_data_finish, None)

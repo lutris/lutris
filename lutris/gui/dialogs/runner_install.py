@@ -14,9 +14,9 @@ from lutris.api import format_runner_version, parse_version_architecture
 from lutris.database.games import get_games_by_runner
 from lutris.game import Game
 from lutris.gui.dialogs import ErrorDialog, ModelessDialog, display_error
-from lutris.gui.widgets.utils import has_stock_icon
+from lutris.gui.widgets.stock_icon_image import StockIconImage
 from lutris.util import jobs, system
-from lutris.util.downloader import Downloader
+from lutris.util.downloader import SimpleDownloader
 from lutris.util.extract import extract_archive
 from lutris.util.jobs import schedule_repeating_at_idle
 from lutris.util.log import logger
@@ -83,7 +83,7 @@ class ShowAppsDialog(ModelessDialog):
         for app in self.apps:
             row = Gtk.ListBoxRow(visible=True)
             hbox = Gtk.Box(visible=True, orientation=Gtk.Orientation.HORIZONTAL)
-            lbl_game = Gtk.Label(app.name, visible=True)
+            lbl_game = Gtk.Label(label=app.name, visible=True)
             lbl_game.set_halign(Gtk.Align.START)
             hbox.pack_start(lbl_game, True, True, 5)
             row.add(hbox)
@@ -201,15 +201,13 @@ class RunnerInstallDialog(ModelessDialog):
         self.populate_listboxrows()
 
     def populate_listboxrows(self):
-        icon_name = "software-installed-symbolic" if has_stock_icon("software-installed-symbolic") else "wine-symbolic"
-
         for runner in self.runner_store:
             row = Gtk.ListBoxRow()
             row.runner = runner
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
             row.hbox = hbox
 
-            icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+            icon = StockIconImage(["software-installed-symbolic", "wine-symbolic"])
             icon.set_visible(runner["is_installed"])
             icon_container = Gtk.Box()
             icon_container.set_size_request(16, 16)
@@ -218,13 +216,13 @@ class RunnerInstallDialog(ModelessDialog):
             hbox.pack_start(icon_container, False, True, 0)
             row.icon = icon
 
-            lbl_version = Gtk.Label(runner["version"])
+            lbl_version = Gtk.Label(label=runner["version"])
             lbl_version.set_max_width_chars(20)
             lbl_version.set_property("width-chars", 20)
             lbl_version.set_halign(Gtk.Align.START)
             hbox.pack_start(lbl_version, False, False, 5)
 
-            arch_label = Gtk.Label(runner["architecture"])
+            arch_label = Gtk.Label(label=runner["architecture"])
             arch_label.set_max_width_chars(8)
             arch_label.set_halign(Gtk.Align.START)
             hbox.pack_start(arch_label, False, True, 5)
@@ -371,7 +369,7 @@ class RunnerInstallDialog(ModelessDialog):
         if not url:
             ErrorDialog(_("Version %s is no longer available") % version, parent=self)
             return
-        downloader = Downloader(url, dest_path, overwrite=True)
+        downloader = SimpleDownloader(url, dest_path, overwrite=True)
         schedule_repeating_at_idle(self.get_progress, downloader, row, interval_seconds=0.1)
         self.installing[version] = downloader
         downloader.start()
@@ -394,10 +392,10 @@ class RunnerInstallDialog(ModelessDialog):
         else:
             runner["progress"] = 1
             row.install_progress.pulse()
-            row.install_progress.set_text = _("Downloading…")
+            row.install_progress.set_text(_("Downloading…"))
         if downloader.state == downloader.COMPLETED:
             runner["progress"] = 99
-            row.install_progress.set_text = _("Extracting…")
+            row.install_progress.set_text(_("Extracting…"))
             self.on_runner_downloaded(row)
             return False
         return True
@@ -435,7 +433,7 @@ class RunnerInstallDialog(ModelessDialog):
         runner["progress"] = 0
         runner["is_installed"] = True
         self.installing.pop(runner["version"])
-        row.install_progress.set_text = ""
+        row.install_progress.set_text("")
         row.install_progress.set_fraction(0.0)
         row.install_progress.hide()
         self.update_listboxrow(row)

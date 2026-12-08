@@ -7,31 +7,29 @@ import time
 class Timer:
     """Simple Timer class to time code"""
 
-    def __init__(self):
-        self._start = None
-        self._end = None
+    def __init__(self) -> None:
+        self._start: float | None = None
+        self._end: float | None = None
         self.finished = False
 
-    def start(self):
+    def start(self) -> None:
         """Starts the timer"""
         self._end = None
         self._start = time.monotonic()
         self.finished = False
 
-    def end(self):
+    def end(self) -> None:
         """Ends the timer"""
         self._end = time.monotonic()
         self.finished = True
 
     @property
-    def duration(self):
+    def duration(self) -> float:
         """Return the total duration of the timer"""
-        if not self._start:
-            return 0
+        if self._start is None:
+            return 0.0
 
-        if not self.finished:
-            _duration = time.monotonic() - self._start
-        else:
-            _duration = self._end - self._start
+        if not self.finished or self._end is None:
+            return time.monotonic() - self._start
 
-        return _duration
+        return self._end - self._start
