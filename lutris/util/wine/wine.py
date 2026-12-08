@@ -7,6 +7,7 @@ from collections import OrderedDict
 from gettext import gettext as _
 from typing import Any
 
+from lutris.api import normalize_version_architecture
 from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnspecifiedVersionError
 from lutris.settings import WINE_DIR
 from lutris.util import cache_single, linux, system
@@ -217,7 +218,34 @@ def get_runner_files_dir_for_version(version: str) -> str | None:
     elif proton.is_proton_version(version):
         return proton.get_proton_wine_files_dir(version)
     else:
-        return os.path.join(WINE_DIR, version)
+        return find_wine_runner_dir_for_version(version) or os.path.join(WINE_DIR, version)
+
+
+def find_wine_runner_dir_for_version(version: str) -> str | None:
+    """Return the directory in WINE_DIR that holds a Wine version, or None if there is none.
+
+    The Wine builds Lutris downloads are installed into folders whose names end with an
+    architecture, but a version may be given without one, as the Lutris API names them;
+    so this tries the version as given first, then with the system's architecture added."""
+    if not version or version in (".", "..") or os.path.basename(version) != version:
+        return None  # not a folder name; never let this escape WINE_DIR
+
+    for name in dict.fromkeys([version, normalize_version_architecture(version)]):
+        path = os.path.join(WINE_DIR, name)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def normalize_wine_version(version: str | None) -> str:
+    """Add the system's architecture to a Wine version that names a build in WINE_DIR, if
+    it has none. System Wine, 'custom' and Proton versions are left alone, since their names
+    never carry an architecture."""
+    if not version:
+        return ""
+    if version in (GE_PROTON_LATEST, "custom") or version in WINE_PATHS or proton.is_proton_version(version):
+        return version
+    return normalize_version_architecture(version)
 
 
 def get_wine_path_for_version(version: str, config: dict | None = None) -> str:
@@ -242,7 +270,8 @@ def get_wine_path_for_version(version: str, config: dict | None = None) -> str:
         if not wine_path:
             raise RuntimeError("The 'custom' Wine version can be used only if the custom wine path is set.")
         return wine_path
-    return os.path.join(WINE_DIR, version, "bin/wine")
+    wine_dir = find_wine_runner_dir_for_version(version) or os.path.join(WINE_DIR, version)
+    return os.path.join(wine_dir, "bin/wine")
 
 
 def parse_wine_version(version: str) -> tuple[list[int], str, str]:
