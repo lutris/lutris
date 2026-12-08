@@ -1075,3 +1075,63 @@ Local installation referencing local files::
           # In this situation, `setup.exe` is located next to this YAML file
           executable: $SCRIPTDIR/setup.exe
           name: wineexec
+Installing Flatpak applications from YAML
+-----------------------------------------
+
+Use the ``flatpak`` runner and its ``install_flatpak`` task. Flatpak must be
+installed on the host. The task installs applications for the current user.
+
+Flathub
+~~~~~~~
+
+Specify the application's ID in the ``game`` section. Flathub is the default
+remote; it must already be configured for the user.
+
+.. code-block:: yaml
+
+   runner: flatpak
+   game:
+     appid: io.github.shonebinu.Brief
+     install_type: user
+   installer:
+     - task:
+         name: install_flatpak
+
+A remote, architecture, and branch can optionally be passed to the task.
+
+Installing a downloaded bundle
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use a direct URL to a ``.flatpak`` release asset in the ``files`` section, then
+refer to its alias from the task. Lutris stages this file in its shared
+per-application cache when running as a Flatpak, so ``flatpak-spawn --host``
+can read it.
+
+.. code-block:: yaml
+
+   game:
+     appid: io.github.author.Application
+     install_type: user
+     working_dir: $GAMEDIR
+   files:
+     - package: https://github.com/author/project/releases/download/v1/application.flatpak
+   installer:
+     - task:
+         name: install_flatpak
+         file: package
+
+Running Lutris as a Flatpak
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Lutris uses ``flatpak-spawn --host flatpak`` when sandboxed. The host must
+provide ``flatpak-spawn`` and allow access to ``org.freedesktop.Flatpak``.
+
+Game files remain in Lutris' selected game directory, such as ``~/Games/yuno``;
+they are separate from the Flatpak deployment. At launch Lutris grants the
+application access to that game directory. ``working_dir`` retains its existing
+meaning: it is a directory inside the application sandbox.
+
+The uninstall dialog offers separate choices to move the game directory to the
+trash and to uninstall the Flatpak application. Package removal is unchecked by
+default, keeps application data, and only targets user installations. Lutris
+protects Flatpak deployment and application-data directories from trashing.

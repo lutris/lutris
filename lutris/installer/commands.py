@@ -440,6 +440,8 @@ class CommandsMixin:
         The 'name' parameter is mandatory. If 'args' is provided it will be
         passed to the runner task.
         """
+        # Runner callbacks and configuration references are runtime-only.
+        # Never insert them into the installer script saved as YAML.
         self._check_required_params("name", data, "task")
         runner_name, task_name = self._get_task_runner_and_name(data.pop("name"))
 
@@ -490,6 +492,9 @@ class CommandsMixin:
             if command.return_code not in (normalize_accepted_return_code(command.accepted_return_code), "0"):
                 raise ScriptingError(_("Command exited with code %s") % command.return_code)
 
+            finish = getattr(command, "finish_installation", None)
+            if finish:
+                finish()
             self._iter_commands()
             return False
         return True  # keep checking
