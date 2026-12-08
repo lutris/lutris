@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from lutris import api
 
+
 class TestFlatpakInstallerAPI(TestCase):
     """Verify the published website payload is consumable by Lutris."""
 
