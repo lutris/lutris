@@ -11,12 +11,14 @@ class TestFlatpakGamePath(TestCase):
         return runner
 
     def test_external_data_directory_is_used_for_path_cache(self):
-        self.assertEqual(self.runner("/home/test/Games/YU NO").resolve_game_path(), "/home/test/Games/YU NO")
+        self.assertEqual(
+            self.runner("/home/test/Games/Example Game").resolve_game_path(), "/home/test/Games/Example Game"
+        )
 
     def test_user_directory_is_expanded(self):
         self.assertEqual(
-            self.runner("~/Games/yuno").resolve_game_path(),
-            os.path.expanduser("~/Games/yuno"),
+            self.runner("~/Games/example").resolve_game_path(),
+            os.path.expanduser("~/Games/example"),
         )
 
     def test_imported_app_does_not_invent_a_deployment_path(self):

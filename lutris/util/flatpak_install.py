@@ -35,11 +35,11 @@ def uninstall_user(appid: str, arch: str = "", branch: str = "") -> None:
     """Uninstall a user application, keeping Flatpak's own diagnostic text."""
     import subprocess
 
-    command = flatpak.get_command() + ["uninstall", "--user", "--noninteractive", appid]
-    if arch:
-        command.insert(-1, f"--arch={arch}")
-    if branch:
-        command.insert(-1, f"--branch={branch}")
+    ref = f"{appid}/{arch or ''}/{branch}" if branch else appid
+    command = flatpak.get_command() + ["uninstall", "--user", "--noninteractive"]
+    if arch and not branch:
+        command.append(f"--arch={arch}")
+    command.extend(["--", ref])
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip())

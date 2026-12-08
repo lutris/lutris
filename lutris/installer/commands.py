@@ -440,8 +440,6 @@ class CommandsMixin:
         The 'name' parameter is mandatory. If 'args' is provided it will be
         passed to the runner task.
         """
-        # Runner callbacks and configuration references are runtime-only.
-        # Never insert them into the installer script saved as YAML.
         self._check_required_params("name", data, "task")
         runner_name, task_name = self._get_task_runner_and_name(data.pop("name"))
 
@@ -450,6 +448,9 @@ class CommandsMixin:
             return_code = data.pop("return_code")
         else:
             return_code = "0"
+
+        if runner_name == "flatpak" and task_name == "install_flatpak" and "appid" not in data:
+            data = {**data, "appid": self.installer.script.get("game", {}).get("appid", "")}
 
         if runner_name.startswith("wine"):
             data["wine_path"] = self.get_wine_path()

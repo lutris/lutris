@@ -1075,6 +1075,7 @@ Local installation referencing local files::
           # In this situation, `setup.exe` is located next to this YAML file
           executable: $SCRIPTDIR/setup.exe
           name: wineexec
+
 Installing Flatpak applications from YAML
 -----------------------------------------
 
@@ -1084,7 +1085,7 @@ installed on the host. The task installs applications for the current user.
 Flathub
 ~~~~~~~
 
-Specify the application's ID in the ``game`` section. Flathub is the default
+The task uses ``game.appid`` unless an explicit ``appid`` is supplied in the task. Flathub is the default
 remote; it must already be configured for the user.
 
 .. code-block:: yaml
@@ -1123,8 +1124,9 @@ can read it.
 Running Lutris as a Flatpak
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Lutris uses ``flatpak-spawn --host flatpak`` when sandboxed. The host must
-provide ``flatpak-spawn`` and allow access to ``org.freedesktop.Flatpak``.
+Lutris uses ``flatpak-spawn --host flatpak`` when sandboxed. The sandbox must
+provide ``flatpak-spawn`` and allow access to ``org.freedesktop.Flatpak``; the host
+must provide ``flatpak``.
 
 Game files remain in Lutris' selected game directory, such as ``~/Games/yuno``;
 they are separate from the Flatpak deployment. At launch Lutris grants the
