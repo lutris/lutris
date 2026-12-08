@@ -56,6 +56,14 @@ class TestFlatpakCommands(unittest.TestCase):
                 command = interpreter.interpreter_ui_delegate.attach_log.call_args.args[0]
                 self.assertEqual(command.command, ["flatpak", "install", "--user", "--noninteractive", *expected])
 
+                game = interpreter.installer.script["game"]
+                self.assertNotIn("install_type", game)
+                command.return_code = "0"
+                command.is_running = False
+                interpreter._iter_commands = Mock()
+                interpreter._monitor_task(command)
+                self.assertEqual(game.get("install_type"), None if "appid" in options else "user")
+
     def test_uninstall_ref(self):
         for arch, branch, expected in (
             ("", "", ["--", "org.example.Game"]),

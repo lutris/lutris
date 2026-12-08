@@ -495,7 +495,7 @@ class CommandsMixin:
 
             finish = getattr(command, "finish_installation", None)
             if finish:
-                finish()
+                finish(self)
             self._iter_commands()
             return False
         return True  # keep checking

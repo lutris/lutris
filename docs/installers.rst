@@ -1086,14 +1086,14 @@ Flathub
 ~~~~~~~
 
 The task uses ``game.appid`` unless an explicit ``appid`` is supplied in the task. Flathub is the default
-remote; it must already be configured for the user.
+remote; it must already be configured for the user. When the task installs the
+game application, Lutris records the user scope unless explicitly configured.
 
 .. code-block:: yaml
 
    runner: flatpak
    game:
      appid: io.github.shonebinu.Brief
-     install_type: user
    installer:
      - task:
          name: install_flatpak
@@ -1112,7 +1112,6 @@ can read it.
 
    game:
      appid: io.github.author.Application
-     install_type: user
      working_dir: $GAMEDIR
    files:
      - package: https://github.com/author/project/releases/download/v1/application.flatpak

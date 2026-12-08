@@ -25,13 +25,23 @@ class FlatpakInstallCommand(MonitoredCommand):
             if branch:
                 command.append(branch)
         super().__init__(command, title=_("Installing Flatpak application: %s") % appid)
+        self.appid = appid
         self.staged_directory = staged_directory
         self.stop_func = self._cleanup
 
-    def finish_installation(self) -> None:
+    def finish_installation(self, interpreter) -> None:
         from lutris.util.flatpak import get_installed_apps
 
         get_installed_apps.cache_clear()
+        installer = interpreter.installer
+        game = installer.script.get("game", {})
+        if (
+            self.return_code == "0"
+            and installer.runner == "flatpak"
+            and game.get("appid")
+            and interpreter._substitute(game["appid"]) == self.appid
+        ):
+            game.setdefault("install_type", "user")
 
     def _cleanup(self) -> bool:
         if self.staged_directory:
