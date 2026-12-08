@@ -25,6 +25,7 @@ builddir
 # i18n files
 po/lutris.pot
 po/*.mo
+po/dev_locale_cache
 transl-builddir
 
 # virtual environment folders
@@ -35,6 +36,9 @@ env
 
 # VS Codium files
 .vscode
+
+# Claude Code
+CLAUDE.md
 
 # glade recovery files
 *.ui~

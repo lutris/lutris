@@ -3,13 +3,14 @@
 # pylint: disable=too-many-public-methods disable=too-many-lines
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
 import subprocess
 import time
 from gettext import gettext as _
-from typing import cast
+from typing import TYPE_CHECKING, Any, cast
 
 from gi.repository import Gio, GLib, Gtk
 
@@ -21,7 +22,7 @@ from lutris.database import sql
 from lutris.exception_backstops import watch_game_errors
 from lutris.exceptions import GameConfigError, InvalidGameMoveError, MissingExecutableError
 from lutris.gui.widgets import NotificationSource
-from lutris.installer import InstallationKind
+from lutris.installer import InstallationKind, get_entry_point_path
 from lutris.monitored_command import MonitoredCommand
 from lutris.runner_interpreter import export_bash_script, get_launch_parameters
 from lutris.runners import import_runner, is_valid_runner_name
@@ -34,7 +35,6 @@ from lutris.util.display import (
     enable_compositing,
     is_display_x11,
 )
-from lutris.util.graphics.xephyr import get_xephyr_command
 from lutris.util.graphics.xrandr import turn_off_except
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import LOG_BUFFERS, logger
@@ -42,6 +42,10 @@ from lutris.util.steam.shortcut import remove_shortcut as remove_steam_shortcut
 from lutris.util.system import fix_path_case
 from lutris.util.timer import Timer
 from lutris.util.yaml import write_yaml_to_file
+
+if TYPE_CHECKING:
+    from lutris.gui.application import LutrisApplication
+    from lutris.gui.dialogs.delegates import LaunchUIDelegate
 
 HEARTBEAT_DELAY = 2000
 
@@ -51,6 +55,19 @@ GAME_STOPPED = NotificationSource()
 GAME_UPDATED = NotificationSource()
 GAME_INSTALLED = NotificationSource()
 GAME_UNHANDLED_ERROR = NotificationSource()
+# Fired when a Game's launch_status changes (e.g., a runner is downloading a
+# runtime component before the game actually starts). The payload is the Game.
+GAME_LAUNCH_STATUS = NotificationSource()
+
+_categories_generation: int = 0
+
+
+def _on_categories_updated(*_args: Any) -> None:
+    global _categories_generation
+    _categories_generation += 1
+
+
+categories_db.CATEGORIES_UPDATED.register(_on_categories_updated)
 
 
 class Game:
@@ -66,22 +83,26 @@ class Game:
 
     PRIMARY_LAUNCH_CONFIG_NAME = "(primary)"
 
-    def __init__(self, game_id: str = None):
+    def __init__(self, game_id: str | None = None):
         super().__init__()
 
         self.game_error = NotificationSource()
+        self._categories_cache: list[str] = []
+        self._categories_cache_generation = -1
 
         self._id = str(game_id) if game_id else None  # pylint: disable=invalid-name
 
         # Load attributes from database
-        game_data = games_db.get_game_by_field(game_id, "id")
+        game_data = games_db.get_game_by_field(game_id, "id") or {}
+
+        self._config = None
+        self._game_config_id = game_data.get("configpath") or ""
 
         self.slug = game_data.get("slug") or ""
         self._runner_name = game_data.get("runner") or ""
         self.directory = game_data.get("directory") or ""
         self.name = game_data.get("name") or ""
         self.sortname = game_data.get("sortname") or ""
-        self.game_config_id = game_data.get("configpath") or ""
         self.is_installed = bool(game_data.get("installed") and self.game_config_id)
         self.platform = game_data.get("platform") or ""
         self.year = game_data.get("year") or ""
@@ -93,8 +114,8 @@ class Game:
             self.custom_images.add("icon")
         if game_data.get("has_custom_coverart_big"):
             self.custom_images.add("coverart_big")
-        self.service = game_data.get("service")
-        self.appid = game_data.get("service_id")
+        self.service: str = game_data.get("service")
+        self.appid: str = game_data.get("service_id")
         try:
             self.playtime = float(game_data.get("playtime") or 0.0)
         except ValueError as ex:
@@ -102,8 +123,9 @@ class Game:
             self.playtime = 0.0
 
         self.discord_id = game_data.get("discord_id")  # Discord App ID for RPC
+        self._notes: str = game_data.get("notes") or ""
+        self.notes_updated_at: int = game_data.get("notes_updated_at") or 0
 
-        self._config = None
         self._runner = None
 
         self.game_uuid = None
@@ -114,6 +136,7 @@ class Game:
         self.heartbeat = None
         self.killswitch = None
         self.state = self.STATE_STOPPED
+        self._launch_status = ""
         self.game_runtime_config = {}
         self.resolution_changed = False
         self.compositor_disabled = False
@@ -121,9 +144,10 @@ class Game:
         self._log_buffer = None
         self.timer = Timer()
         self.screen_saver_inhibitor_cookie = None
+        self.skip_cloud_sync = False
 
     @staticmethod
-    def create_empty_service_game(db_game, service):
+    def create_empty_service_game(db_game: dict[str, str | int], service: Any) -> Any:
         """Creates a Game from the database data from ServiceGameCollection, which is
         not a real game, but which can be used to install. Such a game has no ID, but
         has an 'appid' and slug."""
@@ -140,10 +164,10 @@ class Game:
         game.service = service.id if service else None
         return game
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()
 
-    def __str__(self):
+    def __str__(self) -> str:
         value = self.name or "Game (no name)"
         if self.runner_name:
             value += " (%s)" % self.runner_name
@@ -161,15 +185,20 @@ class Game:
         return bool(self._id)
 
     @property
-    def is_updatable(self):
+    def is_updatable(self) -> bool:
         """Return whether the game can be upgraded"""
         return self.is_installed and self.service in ["gog", "itchio"]
 
-    def get_categories(self):
+    def get_categories(self) -> list[str]:
         """Return the categories the game is in."""
-        return categories_db.get_categories_in_game(self.id) if self.is_db_stored else []
+        if not self.is_db_stored:
+            return []
+        if self._categories_cache_generation != _categories_generation:
+            self._categories_cache = categories_db.get_categories_in_game(self.id)
+            self._categories_cache_generation = _categories_generation
+        return self._categories_cache
 
-    def update_game_categories(self, added_category_names, removed_category_names):
+    def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
             self.add_category(added_category_name, no_signal=True)
@@ -179,7 +208,7 @@ class Game:
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name, no_signal=False):
+    def add_category(self, category_name: str, no_signal: bool = False) -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
@@ -194,7 +223,7 @@ class Game:
         if not no_signal:
             GAME_UPDATED.fire(self)
 
-    def remove_category(self, category_name, no_signal=False):
+    def remove_category(self, category_name: str, no_signal: bool = False) -> None:
         """remove game from category"""
         if not self.is_db_stored:
             return
@@ -224,7 +253,7 @@ class Game:
 
     @property
     def is_hidden(self) -> bool:
-        """Return whether the game is in the user's favorites"""
+        """Return whether the game is hidden"""
         return ".hidden" in self.get_categories()
 
     def mark_as_hidden(self, is_hidden: bool) -> None:
@@ -237,7 +266,7 @@ class Game:
                 self.remove_category(".hidden")
 
     @property
-    def log_buffer(self):
+    def log_buffer(self) -> Gtk.TextBuffer:
         """Access the log buffer object, creating it if necessary"""
         _log_buffer = LOG_BUFFERS.get(self.id)
         if _log_buffer:
@@ -245,17 +274,17 @@ class Game:
         _log_buffer = Gtk.TextBuffer()
         _log_buffer.create_tag("warning", foreground="red")
         if self.game_thread:
-            self.game_thread.set_log_buffer(self._log_buffer)
+            self.game_thread.set_log_buffer(_log_buffer)
             _log_buffer.set_text(self.game_thread.stdout)
         LOG_BUFFERS[self.id] = _log_buffer
         return _log_buffer
 
     @property
-    def formatted_playtime(self):
+    def formatted_playtime(self) -> str:
         """Return a human-readable formatted play time"""
         return strings.get_formatted_playtime(self.playtime)
 
-    def signal_error(self, error):
+    def signal_error(self, error: Any) -> None:
         """Reports an error by firing game_error. If there is no handler for this,
         we fall back to the global GAME_UNHANDLED_ERROR.
 
@@ -267,11 +296,11 @@ class Game:
         else:
             GAME_UNHANDLED_ERROR.fire(self, error)
 
-    def get_browse_dir(self):
+    def get_browse_dir(self) -> str:
         """Return the path to open with the Browse Files action."""
         return self.resolve_game_path()
 
-    def resolve_game_path(self):
+    def resolve_game_path(self) -> str:
         """Return the game's directory; if it is not known this will try to find
         it. This can still return an empty string if it can't do that."""
         if self.directory:
@@ -280,8 +309,26 @@ class Game:
             return self.runner.resolve_game_path()
         return ""
 
+    def find_working_dir(self) -> str:
+        """Returns a working directory- if we can't get one from the runner,
+        we'll use the game path as a fallback."""
+        if self.has_runner and self.runner.has_working_dir:
+            return self.runner.working_dir or self.resolve_game_path()
+        else:
+            return self.resolve_game_path()
+
     @property
-    def config(self):
+    def game_config_id(self) -> str:
+        return self._game_config_id
+
+    @game_config_id.setter
+    def game_config_id(self, value: str) -> None:
+        self._game_config_id = value
+        if self._config is not None:
+            self._config.game_config_id = value
+
+    @property
+    def config(self) -> LutrisConfig | None:
         if not self.is_installed or not self.game_config_id:
             return None
         if not self._config:
@@ -289,13 +336,13 @@ class Game:
         return self._config
 
     @config.setter
-    def config(self, value):
+    def config(self, value: LutrisConfig) -> None:
         self._config = value
         self._runner = None
         if value:
-            self.game_config_id = value.game_config_id
+            self._game_config_id = value.game_config_id
 
-    def reload_config(self):
+    def reload_config(self) -> None:
         """Triggers the config to reload when next used; this also reloads the runner,
         so that it will pick up the new configuration."""
         self._config = None
@@ -331,7 +378,7 @@ class Game:
         if value:
             self._runner_name = value.name
 
-    def set_desktop_compositing(self, enable):
+    def set_desktop_compositing(self, enable: bool) -> None:
         """Enables or disables compositing"""
         if enable:
             if self.compositor_disabled:
@@ -342,13 +389,13 @@ class Game:
                 disable_compositing()
                 self.compositor_disabled = True
 
-    def install(self, launch_ui_delegate):
+    def install(self, launch_ui_delegate: "LaunchUIDelegate") -> None:
         """Request installation of a game"""
         if not self.slug:
             raise ValueError("Invalid game passed: %s" % self)
 
         if not self.service or self.service == "lutris":
-            application = Gio.Application.get_default()
+            application: "LutrisApplication" = Gio.Application.get_default()
             application.show_lutris_installer_window(game_slug=self.slug)
             return
 
@@ -356,7 +403,7 @@ class Game:
         db_game = service.get_service_db_game(self)
         if not db_game:
             logger.error("Can't find %s for %s, trying to fall back to Lutris installers", self.name, service.name)
-            application = Gio.Application.get_default()
+            application: "LutrisApplication" = Gio.Application.get_default()
             application.show_lutris_installer_window(game_slug=self.slug)
             return
 
@@ -375,18 +422,21 @@ class Game:
             game.game_error.register(on_error)
             game.launch(launch_ui_delegate)
 
-    def install_updates(self, install_ui_delegate):
+    def install_updates(self, install_ui_delegate: "LaunchUIDelegate") -> bool:
         service = install_ui_delegate.get_service(self.service)
         db_game = games_db.get_game_by_field(self.id, "id")
+        if not db_game:
+            logger.error("Game %s not found in database", self.id)
+            return False
 
-        def on_installers_ready(installers, error):
+        def on_installers_ready(installers: list[dict[str, Any]], error: BaseException) -> None:
             if error:
                 raise error  # bounce errors off the backstop
 
             if not installers:
                 raise RuntimeError(_("No updates found"))
 
-            application = Gio.Application.get_default()
+            application: "LutrisApplication" = Gio.Application.get_default()
             application.show_installer_window(
                 installers, service, self.appid, installation_kind=InstallationKind.UPDATE
             )
@@ -394,18 +444,21 @@ class Game:
         busy.BusyAsyncCall(service.get_update_installers, on_installers_ready, db_game)
         return True
 
-    def install_dlc(self, install_ui_delegate):
+    def install_dlc(self, install_ui_delegate: "LaunchUIDelegate") -> bool:
         service = install_ui_delegate.get_service(self.service)
         db_game = games_db.get_game_by_field(self.id, "id")
+        if not db_game:
+            logger.error("Game %s not found in database", self.id)
+            return False
 
-        def on_installers_ready(installers, error):
+        def on_installers_ready(installers: list[dict[str, Any]], error: BaseException) -> None:
             if error:
                 raise error  # bounce errors off the backstop
 
             if not installers:
                 raise RuntimeError(_("No DLC found"))
 
-            application = Gio.Application.get_default()
+            application: "LutrisApplication" = Gio.Application.get_default()
             application.show_installer_window(installers, service, self.appid, installation_kind=InstallationKind.DLC)
 
         busy.BusyAsyncCall(service.get_dlc_installers_runner, on_installers_ready, db_game, db_game["runner"])
@@ -441,16 +494,27 @@ class Game:
         games_db.delete_game(self.id)
         self._id = None
 
-    def set_platform_from_runner(self):
+    def set_platform_from_runner(self) -> None:
         """Set the game's platform from the runner"""
         if not self.has_runner:
             logger.warning("Game has no runner, can't set platform")
             return
         self.platform = self.runner.get_platform()
         if not self.platform:
-            logger.warning("The %s runner didn't provide a platform for %s", self.runner.human_name, self)
+            logger.warning("The %s runner didn't provide a platform for %s", self.runner, self)
 
-    def save(self, no_signal=False):
+    @property
+    def notes(self) -> str:
+        return self._notes
+
+    @notes.setter
+    def notes(self, value: str) -> None:
+        """Set the user's notes, and record when they last changed."""
+        if value != self._notes:
+            self._notes = value
+            self.notes_updated_at = int(time.time())
+
+    def save(self, no_signal: bool = False) -> None:
         """
         Save the game's config and metadata.
         """
@@ -479,6 +543,8 @@ class Game:
             "service": self.service,
             "service_id": self.appid,
             "discord_id": self.discord_id,
+            "notes": self.notes,
+            "notes_updated_at": self.notes_updated_at,
             "has_custom_banner": "banner" in self.custom_images,
             "has_custom_icon": "icon" in self.custom_images,
             "has_custom_coverart_big": "coverart_big" in self.custom_images,
@@ -487,19 +553,19 @@ class Game:
         if not no_signal:
             GAME_UPDATED.fire(self)
 
-    def save_platform(self):
+    def save_platform(self) -> None:
         """Save only the platform field- do not restore any other values the user may have changed
         in another window."""
         games_db.update_existing(id=self.id, slug=self.slug, platform=self.platform)
         GAME_UPDATED.fire(self)
 
-    def save_lastplayed(self):
+    def save_lastplayed(self) -> None:
         """Save only the lastplayed field- do not restore any other values the user may have changed
         in another window."""
         games_db.update_existing(id=self.id, slug=self.slug, lastplayed=self.lastplayed, playtime=self.playtime)
         GAME_UPDATED.fire(self)
 
-    def check_launchable(self):
+    def check_launchable(self) -> bool:
         """Verify that the current game can be launched, and raises exceptions if not."""
         if not self.is_installed or not self.is_db_stored:
             logger.error("%s (%s) not installed", self, self.id)
@@ -509,10 +575,10 @@ class Game:
 
         return True
 
-    def restrict_to_display(self, display):
+    def restrict_to_display(self, display: str) -> bool:
         outputs = DISPLAY_MANAGER.get_config()
         if display == "primary":
-            display = None
+            display = ""
             for output in outputs:
                 if output.primary:
                     display = output.name
@@ -527,24 +593,14 @@ class Game:
                     break
             if not found:
                 logger.warning("Selected display %s not found", display)
-                display = None
+                display = ""
         if display:
             turn_off_except(display)
             time.sleep(3)
             return True
         return False
 
-    def start_xephyr(self, display=":2"):
-        """Start a monitored Xephyr instance"""
-        if not system.can_find_executable("Xephyr"):
-            raise GameConfigError(_("Unable to find Xephyr, install it or disable the Xephyr option"))
-        xephyr_command = get_xephyr_command(display, self.runner.system_config)
-        xephyr_thread = MonitoredCommand(xephyr_command)
-        xephyr_thread.start()
-        time.sleep(3)
-        return display
-
-    def start_antimicrox(self, antimicro_config):
+    def start_antimicrox(self, antimicro_config: str) -> None:
         """Start Antimicrox with a given config path"""
         if LINUX_SYSTEM.is_flatpak():
             antimicro_command = ["flatpak-spawn", "--host", "antimicrox"]
@@ -559,31 +615,37 @@ class Game:
         logger.info("Starting Antimicro")
         antimicro_command += ["--hidden", "--tray", "--profile", antimicro_config]
         self.antimicro_thread = MonitoredCommand(antimicro_command)
-        self.antimicro_thread.start()
+        if self.antimicro_thread and hasattr(self.antimicro_thread, "start"):
+            self.antimicro_thread.start()
 
-    def start_prelaunch_command(self, wait_for_completion=False):
+    def start_prelaunch_command(self, wait_for_completion: bool = False) -> None:
         """Start the prelaunch command specified in the system options"""
         prelaunch_command = self.runner.system_config.get("prelaunch_command")
+        if not prelaunch_command:
+            return
         command_array = shlex.split(prelaunch_command)
         if not system.path_exists(command_array[0]):
             logger.warning("Command %s not found", command_array[0])
             return
         env = self.game_runtime_config["env"]
+        cwd = self.find_working_dir()
         if wait_for_completion:
             logger.info("Prelauch command: %s, waiting for completion", prelaunch_command)
             # Monitor the prelaunch command and wait until it has finished
-            system.execute(command_array, env=env, cwd=self.resolve_game_path())
+            system.execute(command_array, env=env, cwd=cwd)
         else:
             logger.info("Prelaunch command %s launched in the background", prelaunch_command)
             self.prelaunch_executor = MonitoredCommand(
                 command_array,
                 include_processes=[os.path.basename(command_array[0])],
                 env=env,
-                cwd=self.resolve_game_path(),
+                cwd=cwd,
             )
+            if not hasattr(self.prelaunch_executor, "start") or not self.prelaunch_executor:
+                raise RuntimeError("Prelaunch Executor: %s doesn't have a start attribute" % self.prelaunch_executor)
             self.prelaunch_executor.start()
 
-    def get_terminal(self):
+    def get_terminal(self) -> str:
         """Return the terminal used to run the game into or None if the game is not run from a terminal.
         Remember that only games using text mode should use the terminal.
         """
@@ -591,18 +653,20 @@ class Game:
             terminal = self.runner.system_config.get("terminal_app", linux.get_default_terminal())
             if terminal and not system.can_find_executable(terminal):
                 raise GameConfigError(_("The selected terminal application could not be launched:\n%s") % terminal)
-            return terminal
+            return terminal or ""
+        return ""
 
-    def get_killswitch(self):
+    def get_killswitch(self) -> str:
         """Return the path to a file that is monitored during game execution.
         If the file stops existing, the game is stopped.
         """
-        killswitch = self.runner.system_config.get("killswitch")
+        killswitch: str = self.runner.system_config.get("killswitch")
         # Prevent setting a killswitch to a file that doesn't exists
-        if killswitch and system.path_exists(self.killswitch):
+        if killswitch and system.path_exists(killswitch):
             return killswitch
+        return ""
 
-    def get_gameplay_info(self, launch_ui_delegate):
+    def get_gameplay_info(self, launch_ui_delegate: "LaunchUIDelegate") -> dict[str, Any]:
         """Return the information provided by a runner's play method.
         It checks for possible errors and raises exceptions if they occur.
 
@@ -612,7 +676,6 @@ class Game:
         This returns an empty dictionary if the user cancels this UI,
         in which case the game should not be run.
         """
-
         gameplay_info = self.runner.play()
 
         if "working_dir" not in gameplay_info:
@@ -628,7 +691,7 @@ class Game:
 
         return gameplay_info
 
-    def get_path_from_config(self):
+    def get_path_from_config(self) -> str:
         """Return the path of the main entry point for a game"""
         if not self.config:
             logger.warning("%s has no configuration", self)
@@ -640,37 +703,32 @@ class Game:
             if "main_file" in game_config and "." not in game_config["main_file"]:
                 return ""
 
-        for key in ["exe", "main_file", "iso", "rom", "disk-a", "path", "files"]:
-            if key in game_config:
-                path = game_config[key]
-                if key == "files":
-                    path = path[0]
+        path = get_entry_point_path(game_config)
+        if not path:
+            logger.warning("No path found in %s", self.config)
+            return ""
 
-                if path:
-                    path = os.path.expanduser(path)
-                    if not path.startswith("/"):
-                        path = os.path.join(self.directory, path)
+        path = os.path.expanduser(path)
+        if not path.startswith("/"):
+            path = os.path.join(self.directory, path)
 
-                    # The Wine runner fixes case mismatches automatically,
-                    # sort of like Windows, so we need to do the same.
-                    if self.runner_name == "wine":
-                        path = fix_path_case(path)
+        # The Wine runner fixes case mismatches automatically,
+        # sort of like Windows, so we need to do the same.
+        if self.runner_name == "wine":
+            path = fix_path_case(path)
 
-                    return path
-
-        logger.warning("No path found in %s", self.config)
-        return ""
+        return path
 
     def get_store_name(self) -> str:
         store = self.service
         if not store:
-            return "none"
+            return ""
         if self.service == "humblebundle":
             return "humble"
         return store
 
     @watch_game_errors(game_stop_result=False)
-    def configure_game(self, launch_ui_delegate):
+    def configure_game(self, launch_ui_delegate: "LaunchUIDelegate") -> bool:
         """Get the game ready to start, applying all the options.
         This method sets the game_runtime_config attribute.
         """
@@ -679,7 +737,9 @@ class Game:
             return False
         command, env = get_launch_parameters(self.runner, gameplay_info)
 
-        env["STORE"] = env.get("STORE") or self.get_store_name()
+        store = env.get("STORE") or self.get_store_name()
+        if store:
+            env["STORE"] = store
 
         # Some environment variables for the use of custom pre-launch and post-exit scripts.
         env["GAME_NAME"] = self.name
@@ -711,35 +771,54 @@ class Game:
             self.screen_saver_inhibitor_cookie = SCREEN_SAVER_INHIBITOR.inhibit(self.name)
 
         if self.runner.system_config.get("display") != "off":
-            self.resolution_changed = self.restrict_to_display(self.runner.system_config.get("display"))
+            self.resolution_changed = self.restrict_to_display(self.runner.system_config.get("display") or "")
 
-        resolution = self.runner.system_config.get("resolution")
+        resolution: str = self.runner.system_config.get("resolution")
         if resolution != "off":
             DISPLAY_MANAGER.set_resolution(resolution)
             time.sleep(3)
             self.resolution_changed = True
 
-        xephyr = self.runner.system_config.get("xephyr") or "off"
-        if xephyr != "off":
-            env["DISPLAY"] = self.start_xephyr()
-
         self.runner.finish_env(env, self)
 
-        antimicro_config = self.runner.system_config.get("antimicro_config")
+        antimicro_config = self.runner.system_config.get("antimicro_config", "")
         if system.path_exists(antimicro_config):
             self.start_antimicrox(antimicro_config)
 
         # Execution control
         self.killswitch = self.get_killswitch()
 
-        if self.runner.system_config.get("prelaunch_command"):
-            self.start_prelaunch_command(self.runner.system_config.get("prelaunch_wait"))
+        if self.runner.system_config.get("prelaunch_command", ""):
+            self.start_prelaunch_command(self.runner.system_config["prelaunch_wait"])
+
+        # GOG cloud save sync (download from cloud before launch)
+        self.skip_cloud_sync = False
+        if self.service == "gog" and self.appid and self.runner.system_config.get("cloud_save_sync", True):
+            try:
+                from lutris.gui.dialogs.cloud_sync_progress import CloudSyncProgressAdapter  # noqa: PLC0415
+                from lutris.gui.widgets.utils import get_main_window  # noqa: PLC0415
+                from lutris.services.gog_cloud_hooks import sync_before_launch  # noqa: PLC0415
+
+                window = get_main_window()
+                if window:
+                    adapter = CloudSyncProgressAdapter(self, sync_before_launch, "pre-launch")
+                    window.download_queue.start(
+                        operation=adapter.run,
+                        progress_function=adapter.get_progress,
+                        completion_function=lambda _result: self.start_game(),
+                        error_function=lambda _error: self.start_game(),
+                        operation_name="cloud_sync:%s:pre" % self.id,
+                        wait_for={"cloud_sync:%s:post" % self.id},
+                    )
+                    return True
+            except Exception as ex:
+                logger.warning("GOG cloud sync before launch failed: %s", ex)
 
         self.start_game()
         return True
 
     @watch_game_errors(game_stop_result=False)
-    def launch(self, launch_ui_delegate):
+    def launch(self, launch_ui_delegate: "LaunchUIDelegate") -> bool:
         """Request launching a game. The game may not be installed yet."""
         if not self.check_launchable():
             logger.error("Game is not launchable")
@@ -748,31 +827,35 @@ class Game:
         if not launch_ui_delegate.check_game_launchable(self):
             return False
 
-        self.reload_config()  # Reload the config before launching it.
-
-        if self.id in LOG_BUFFERS:  # Reset game logs on each launch
-            log_buffer = LOG_BUFFERS[self.id]
-            log_buffer.delete(log_buffer.get_start_iter(), log_buffer.get_end_iter())
-
-        self.state = self.STATE_LAUNCHING
-        self.prelaunch_pids = system.get_running_pid_list()
-
-        if not self.prelaunch_pids:
-            logger.error("No prelaunch PIDs could be obtained. Game stop may be ineffective.")
-            self.prelaunch_pids = None
-
-        GAME_START.fire(self)
-
         @watch_game_errors(game_stop_result=False, game=self)
-        def configure_game(_ignored, error):
-            if error:
-                raise error
-            self.configure_game(launch_ui_delegate)
+        def proceed() -> None:
+            self.reload_config()  # Reload the config before launching it.
 
-        jobs.AsyncCall(self.runner.prelaunch, configure_game)
+            if self.id in LOG_BUFFERS:  # Reset game logs on each launch
+                log_buffer = LOG_BUFFERS[self.id]
+                log_buffer.delete(log_buffer.get_start_iter(), log_buffer.get_end_iter())
+
+            self.state = self.STATE_LAUNCHING
+            self.prelaunch_pids = system.get_running_pid_list()
+
+            if not self.prelaunch_pids:
+                logger.error("No prelaunch PIDs could be obtained. Game stop may be ineffective.")
+                self.prelaunch_pids = None
+
+            GAME_START.fire(self)
+
+            @watch_game_errors(game_stop_result=False, game=self)
+            def configure_game(_ignored: Any, error: BaseException) -> None:
+                if error:
+                    raise error
+                self.configure_game(launch_ui_delegate)
+
+            jobs.AsyncCall(self.runner.prelaunch, configure_game)
+
+        launch_ui_delegate.wait_for_component_updates(self, proceed)
         return True
 
-    def start_game(self):
+    def start_game(self) -> None:
         """Run a background command to launch the game"""
         self.game_thread = MonitoredCommand(
             self.game_runtime_config["args"],
@@ -785,10 +868,18 @@ class Game:
             include_processes=self.game_runtime_config["include_processes"],
             exclude_processes=self.game_runtime_config["exclude_processes"],
         )
-        if hasattr(self.runner, "stop"):
-            self.game_thread.stop_func = self.runner.stop
-        self.game_uuid = self.game_thread.env["LUTRIS_GAME_UUID"]
-        self.game_thread.start()
+        stop_func = getattr(self.runner, "stop", None)
+        if stop_func and self.game_thread:
+            self.game_thread.stop_func = stop_func
+
+        if self.game_thread:
+            self.game_uuid = self.game_thread.env["LUTRIS_GAME_UUID"]
+            # Let the runner install any launch-status log handlers it wants
+            # (e.g. the wine runner parses umu's output for runtime download
+            # progress) before the process actually starts.
+            self.runner.attach_log_handlers(self.game_thread, self)
+            self.game_thread.start()
+
         self.timer.start()
         self.state = self.STATE_RUNNING
         GAME_STARTED.fire(self)
@@ -804,14 +895,29 @@ class Game:
         with open(self.now_playing_path, "w", encoding="utf-8") as np_file:
             np_file.write(self.name)
 
-    def force_stop(self):
+    @property
+    def launch_status(self) -> str:
+        """Short human-readable description of what the game is doing while
+        it starts up (e.g. 'Downloading GE-Proton10-34.tar.gz...'). Runners
+        update this from their log handlers to surface runtime setup progress
+        to the UI; assigning to it fires GAME_LAUNCH_STATUS."""
+        return self._launch_status
+
+    @launch_status.setter
+    def launch_status(self, status: str) -> None:
+        if status == self._launch_status:
+            return
+        self._launch_status = status
+        GAME_LAUNCH_STATUS.fire(self)
+
+    def force_stop(self) -> None:
         # If force_stop_game fails, wait a few seconds and try SIGKILL on any survivors
 
-        def force_stop_game():
+        def force_stop_game() -> bool:
             self.runner.force_stop_game(self.get_stop_pids())
             return not self.get_stop_pids()
 
-        def force_stop_game_cb(all_dead, error):
+        def force_stop_game_cb(all_dead: bool, error: BaseException) -> None:
             if error:
                 self.signal_error(error)
             elif all_dead:
@@ -821,11 +927,11 @@ class Game:
 
         busy.BusyAsyncCall(force_stop_game, force_stop_game_cb)
 
-    def force_kill_delayed(self, death_watch_seconds=5, death_watch_interval_seconds=0.5):
+    def force_kill_delayed(self, death_watch_seconds: int = 5, death_watch_interval_seconds: float = 0.5) -> None:
         """Forces termination of a running game, but only after a set time has elapsed;
         Invokes stop_game() when the game is dead."""
 
-        def death_watch():
+        def death_watch() -> None:
             """Wait for the processes to die; kill them if they do not."""
             for _n in range(int(death_watch_seconds / death_watch_interval_seconds)):
                 time.sleep(death_watch_interval_seconds)
@@ -835,7 +941,7 @@ class Game:
             # Once we get past the time limit, starting killing!
             kill_processes(signal.SIGKILL, self.get_stop_pids())
 
-        def death_watch_cb(_result, error):
+        def death_watch_cb(_result: None, error: BaseException) -> None:
             """Called after the death watch to more firmly kill any survivors."""
             if error:
                 self.signal_error(error)
@@ -845,7 +951,7 @@ class Game:
 
         busy.BusyAsyncCall(death_watch, death_watch_cb)
 
-    def get_stop_pids(self):
+    def get_stop_pids(self) -> set[int]:
         """Finds the PIDs of processes that need killin'!"""
         pids = self.get_game_pids()
         if self.game_thread and self.game_thread.game_process:
@@ -853,7 +959,7 @@ class Game:
                 pids.add(self.game_thread.game_process.pid)
         return pids
 
-    def get_game_pids(self):
+    def get_game_pids(self) -> set[int]:
         """Return a list of processes belonging to the Lutris game"""
         if not self.game_uuid:
             logger.error("No LUTRIS_GAME_UUID recorded. The game's PIDs cannot be computed.")
@@ -863,7 +969,7 @@ class Game:
         game_folder = self.resolve_game_path()
         return self.runner.filter_game_pids(new_pids, self.game_uuid, game_folder)
 
-    def get_new_pids(self):
+    def get_new_pids(self) -> set[int]:
         """Return list of PIDs started since the game was launched"""
         if self.prelaunch_pids:
             return set(system.get_running_pid_list()) - set(self.prelaunch_pids)
@@ -871,7 +977,7 @@ class Game:
         logger.error("No prelaunch PIDs recorded. The game's PIDs cannot be computed.")
         return set()
 
-    def stop_game(self):
+    def stop_game(self) -> None:
         """Cleanup after a game as stopped"""
         duration = self.timer.duration
         logger.debug("%s has run for %d seconds", self, duration)
@@ -880,6 +986,7 @@ class Game:
             # Inspect why it could have crashed
 
         self.state = self.STATE_STOPPED
+        self.launch_status = ""
         GAME_STOPPED.fire(self)
         if os.path.exists(self.now_playing_path):
             os.unlink(self.now_playing_path)
@@ -887,10 +994,13 @@ class Game:
             self.timer.end()
             self.playtime += self.timer.duration / 3600
             logger.debug("Playtime: %s", self.formatted_playtime)
+            self.save_lastplayed()
 
     @watch_game_errors(game_stop_result=False)
-    def beat(self):
+    def beat(self) -> bool:
         """Watch the game's process(es)."""
+        if not self.game_thread:
+            return True
         if self.game_thread.error:
             self.on_game_quit()
             raise RuntimeError(_("<b>Error lauching the game:</b>\n") + self.game_thread.error)
@@ -904,15 +1014,33 @@ class Game:
             return False
         game_pids = self.get_game_pids()
         runs_only_prelaunch = False
-        if self.prelaunch_executor and self.prelaunch_executor.is_running:
+        if self.prelaunch_executor and self.prelaunch_executor.is_running and self.prelaunch_executor.game_process:
             runs_only_prelaunch = game_pids == {self.prelaunch_executor.game_process.pid}
+
+        # Some runners (e.g. Steam) launch the game out-of-process via a
+        # non-blocking handoff: game_thread exits within seconds and there is a
+        # brief window before the game's own process tree appears. Let the
+        # runner keep the monitor alive across that window and for the whole
+        # game lifetime, so beat() doesn't quit (or kill the game as "orphans")
+        # prematurely. Returns False for normal runners (unchanged behaviour).
+        if not runs_only_prelaunch and self.runner.keep_game_alive(game_pids, self.game_thread.is_running):
+            return True
+
         if runs_only_prelaunch or (not self.game_thread.is_running and not game_pids):
             logger.debug("Game thread stopped")
             self.on_game_quit()
             return False
+
+        # If game thread stopped but orphan processes remain (e.g. gamescope), clean them up
+        if not self.game_thread.is_running and game_pids:
+            logger.debug("Game thread stopped but %d orphan processes remain, cleaning up", len(game_pids))
+            self.runner.force_stop_game(game_pids)
+            self.on_game_quit()
+            return False
+
         return True
 
-    def stop(self):
+    def stop(self) -> None:
         """Stops the game"""
         if self.state == self.STATE_STOPPED:
             logger.debug("Game already stopped")
@@ -929,7 +1057,7 @@ class Game:
             jobs.AsyncCall(self.game_thread.stop, stop_cb)
         self.stop_game()
 
-    def on_game_quit(self):
+    def on_game_quit(self) -> None:
         """Restore some settings and cleanup after game quit."""
 
         if self.prelaunch_executor and self.prelaunch_executor.is_running:
@@ -958,9 +1086,27 @@ class Game:
                     command_array,
                     include_processes=[os.path.basename(postexit_command)],
                     env=self.game_runtime_config["env"],
-                    cwd=self.resolve_game_path(),
+                    cwd=self.find_working_dir(),
                 )
                 postexit_thread.start()
+
+        # GOG cloud save sync (upload to cloud after quit)
+        if self.service == "gog" and self.appid and self.runner.system_config.get("cloud_save_sync", True):
+            try:
+                from lutris.gui.dialogs.cloud_sync_progress import CloudSyncProgressAdapter  # noqa: PLC0415
+                from lutris.gui.widgets.utils import get_main_window  # noqa: PLC0415
+                from lutris.services.gog_cloud_hooks import sync_after_quit  # noqa: PLC0415
+
+                window = get_main_window()
+                if window:
+                    adapter = CloudSyncProgressAdapter(self, sync_after_quit, "post-exit")
+                    window.download_queue.start(
+                        operation=adapter.run,
+                        progress_function=adapter.get_progress,
+                        operation_name="cloud_sync:%s:post" % self.id,
+                    )
+            except Exception as ex:
+                logger.warning("GOG cloud sync after quit failed: %s", ex)
 
         quit_time = time.strftime("%a, %d %b %Y %H:%M:%S", time.localtime())
         logger.debug("%s stopped at %s", self.name, quit_time)
@@ -973,12 +1119,14 @@ class Game:
             self.antimicro_thread.stop()
 
         if self.resolution_changed or self.runner.system_config.get("reset_desktop"):
-            DISPLAY_MANAGER.set_resolution(self.original_outputs)
+            if self.original_outputs:
+                DISPLAY_MANAGER.set_resolution(self.original_outputs)
 
         if self.compositor_disabled:
             self.set_desktop_compositing(True)
 
-        if self.runner.system_config.get("use_us_layout"):
+        # The layout is only changed on X11 (see configure_game), so only reset it there
+        if self.runner.system_config.get("use_us_layout") and is_display_x11():
             with subprocess.Popen(["setxkbmap"], env=os.environ) as setxkbmap:
                 setxkbmap.communicate()
 
@@ -992,22 +1140,24 @@ class Game:
 
         self.process_return_codes()
 
-    def process_return_codes(self):
+    def process_return_codes(self) -> None:
         """Do things depending on how the game quitted."""
-        if self.game_thread.return_code == 127:
+        if not self.game_thread:
+            return
+        if self.game_thread.return_code == "127":
             # Error missing shared lib
             error = "error while loading shared lib"
             error_lines = strings.lookup_strings_in_text(error, self.game_thread.stdout)
             if error_lines:
                 raise RuntimeError(_("<b>Error: Missing shared library.</b>\n\n%s") % error_lines[0])
 
-        if self.game_thread.return_code == 1:
+        if self.game_thread.return_code == "1":
             # Error Wine version conflict
             error = "maybe the wrong wineserver"
             if strings.lookup_strings_in_text(error, self.game_thread.stdout):
                 raise RuntimeError(_("<b>Error: A different Wine version is already using the same Wine prefix.</b>"))
 
-    def write_script(self, script_path, launch_ui_delegate):
+    def write_script(self, script_path: str, launch_ui_delegate: "LaunchUIDelegate") -> None:
         """Output the launch argument in a bash script"""
         gameplay_info = self.get_gameplay_info(launch_ui_delegate)
         if not gameplay_info:
@@ -1015,9 +1165,8 @@ class Game:
             return
         export_bash_script(self.runner, gameplay_info, script_path)
 
-    def move(self, new_location, no_signal=False):
+    def move(self, new_location: str, no_signal: bool = False) -> str:
         logger.info("Moving %s to %s", self, new_location)
-        new_config = ""
         old_location = self.directory
         target_directory = self._get_move_target_directory(new_location)
 
@@ -1026,46 +1175,56 @@ class Game:
                 _("Lutris can't move '%s' to a location inside of itself, '%s'.") % (old_location, new_location)
             )
 
+        if not old_location:
+            # We can't move or update the config without an initial
+            # location, but no-one expects us to. Updating the game
+            # directory will do.
+            self.directory = target_directory
+            self.save(no_signal=no_signal)
+            return target_directory
+
+        if not self.config:
+            raise RuntimeError(f"Game configuration not found for {self.name}.")
+
+        config_path = self.config.game_config_path
+        if not config_path:
+            raise RuntimeError(f"Game configuration path not found for {self.name}.")
+
+        # Move the files before recording the new location, so that if the move fails
+        # the game still points at its files, and the error reaches the user.
+        if system.path_exists(old_location):
+            if system.path_exists(target_directory):
+                raise InvalidGameMoveError(
+                    _("Lutris can't move the game, because '%s' already exists.") % target_directory
+                )
+            shutil.move(old_location, new_location)
+        else:
+            logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
+
         self.directory = target_directory
         self.save(no_signal=no_signal)
 
-        if not old_location:
-            # We can't move or update the config without an initial
-            # location, but no-one expects us to. We've just updated
-            # the game directory, and that will do.
-            return target_directory
-
-        with open(self.config.game_config_path, encoding="utf-8") as config_file:
+        # Only replace the old location as a whole path, not where it is just the
+        # start of a longer name ('/games/doom' must not match '/games/doom2').
+        old_path = re.compile(re.escape(old_location) + r"(?=/|$|[\s'\"])")
+        with open(config_path, encoding="utf-8") as config_file:
+            new_config = ""
             for line in config_file.readlines():
                 if target_directory in line:
                     new_config += line
                 else:
-                    new_config += line.replace(old_location, target_directory)
-        with open(self.config.game_config_path, "w", encoding="utf-8") as config_file:
+                    new_config += old_path.sub(lambda _match: target_directory, line)
+        with open(config_path, "w", encoding="utf-8") as config_file:
             config_file.write(new_config)
-
-        if not system.path_exists(old_location):
-            logger.warning("Initial location %s does not exist, files may have already been moved.")
-            return target_directory
-
-        try:
-            shutil.move(old_location, new_location)
-        except OSError as ex:
-            logger.error(
-                "Failed to move %s to %s, you may have to move files manually (Exception: %s)",
-                old_location,
-                new_location,
-                ex,
-            )
         return target_directory
 
-    def set_location(self, new_location):
+    def set_location(self, new_location: str) -> str:
         target_directory = self._get_move_target_directory(new_location)
         self.directory = target_directory
         self.save()
         return target_directory
 
-    def _get_move_target_directory(self, new_location):
+    def _get_move_target_directory(self, new_location: str) -> str:
         old_location = self.directory
         if old_location and os.path.exists(old_location):
             game_directory = os.path.basename(old_location)
@@ -1074,7 +1233,7 @@ class Game:
         return new_location
 
 
-def export_game(slug, dest_dir):
+def export_game(slug: str, dest_dir: str) -> None:
     """Export a full game folder along with some lutris metadata"""
     # List of runner where we know for sure that 1 folder = 1 game.
     # For runners that handle ROMs, we have to handle this more finely.
@@ -1096,7 +1255,10 @@ def export_game(slug, dest_dir):
         raise RuntimeError("No game directory set. Could we guess it?")
 
     game = Game(db_game["id"])
-    db_game["config"] = game.config.game_level
+    if game.config:
+        db_game["config"] = game.config.game_level
+    else:
+        db_game["config"] = None
     game_path = db_game["directory"]
     config_path = os.path.join(db_game["directory"], "%s.lutris" % slug)
     with open(config_path, "w", encoding="utf-8") as config_file:
@@ -1107,7 +1269,7 @@ def export_game(slug, dest_dir):
     logger.info("%s exported to %s", slug, archive_path)
 
 
-def import_game(file_path, dest_dir):
+def import_game(file_path: str, dest_dir: str) -> None:
     """Import a game in Lutris"""
     if not os.path.exists(file_path):
         raise RuntimeError("No file %s" % file_path)

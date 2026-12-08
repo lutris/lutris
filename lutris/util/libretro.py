@@ -22,7 +22,7 @@ class RetroConfig:
             return self._config
         except UnicodeDecodeError:
             logger.error(
-                "The Retroarch config in %s could not " "be read because of character encoding issues", self.config_path
+                "The Retroarch config in %s could not be read because of character encoding issues", self.config_path
             )
             return []
 
@@ -75,6 +75,10 @@ class RetroConfig:
                 self._config[index] = (key, self.serialize_value(value))
                 return
         self._config.append((key, self.serialize_value(value)))
+
+    def get(self, key, default=None):
+        value = self[key]
+        return value if value is not None else default
 
     def keys(self):
         return [key for (key, _value) in self.config]

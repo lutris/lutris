@@ -10,7 +10,7 @@ from lutris.gui.widgets.cellrenderers import GridViewCellRendererImage, GridView
 from lutris.util.log import logger
 
 
-class GameGridView(Gtk.IconView, GameView):
+class GameGridView(Gtk.IconView, GameView):  # type:ignore[misc]
     __gsignals__ = GameView.__gsignals__
 
     min_width = 70  # Minimum width for a cell
@@ -50,8 +50,10 @@ class GameGridView(Gtk.IconView, GameView):
         self.model = game_store.store
         self.set_model(self.model)
 
+        size = game_store.service_media.size
+        if self.image_renderer:
+            self.image_renderer.set_expected_size(size[0], size[1])
         if self.text_renderer:
-            size = game_store.service_media.size
             cell_width = max(size[0], self.min_width)
             self.text_renderer.set_width(cell_width)
 
@@ -95,17 +97,9 @@ class GameGridView(Gtk.IconView, GameView):
         return self.get_model().get_value(iterator, COL_ID)
 
     def get_path_for_game_id(self, game_id):
-        path_found = None
-
-        def check_path(model, path, iterator):
-            nonlocal path_found
-            row_id = model.get_value(iterator, COL_ID)
-            if game_id == row_id:
-                path_found = path
-                return True  # stop iteration
-
-        self.get_model().foreach(check_path)
-        return path_found
+        if self.game_store:
+            return self.game_store.get_path_by_id(game_id)
+        return None
 
     def on_item_activated(self, _view, _path):
         """Handles double clicks"""

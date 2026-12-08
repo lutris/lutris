@@ -2,8 +2,9 @@
 
 import os
 import time
+from collections.abc import Iterable
 from shutil import copyfile
-from typing import Set
+from typing import Any, TypeAlias
 
 from lutris import settings, sysoptions
 from lutris.runners import InvalidRunnerError, import_runner
@@ -11,13 +12,18 @@ from lutris.util.log import logger
 from lutris.util.system import path_exists
 from lutris.util.yaml import read_yaml_from_file, write_yaml_to_file
 
+GameConfigDict: TypeAlias = dict[str, Any]
+LaunchConfigDict: TypeAlias = dict[str, Any]
+RunnerConfigDict: TypeAlias = dict[str, Any]
+SystemConfigDict: TypeAlias = dict[str, Any]
+
 
 def make_game_config_id(game_slug: str) -> str:
     """Return an unique config id to avoid clashes between multiple games"""
     return "{}-{}".format(game_slug, int(time.time()))
 
 
-def write_game_config(game_slug: str, config: dict):
+def write_game_config(game_slug: str, config: dict[str, Any]) -> str:
     """Writes a game config to disk"""
     configpath = make_game_config_id(game_slug)
     logger.debug("Writing game config to %s", configpath)
@@ -26,7 +32,7 @@ def write_game_config(game_slug: str, config: dict):
     return configpath
 
 
-def duplicate_game_config(game_slug: str, source_config_id: str):
+def duplicate_game_config(game_slug: str, source_config_id: str) -> str:
     """Copies an existing configuration file, giving it a new id that this
     function returns."""
     new_config_id = make_game_config_id(game_slug)
@@ -34,6 +40,40 @@ def duplicate_game_config(game_slug: str, source_config_id: str):
     dest_path = os.path.join(settings.CONFIG_DIR, "games/%s.yml" % new_config_id)
     copyfile(src_path, dest_path)
     return new_config_id
+
+
+def rename_config(old_config_id: str, new_slug: str) -> str | None:
+    old_slug, timestamp = old_config_id.rsplit("-", 1)
+    if old_slug == new_slug:
+        return None
+    new_config_id = f"{new_slug}-{timestamp}"
+    src_path = f"{settings.GAME_CONFIG_DIR}/{old_config_id}.yml"
+    dest_path = f"{settings.GAME_CONFIG_DIR}/{new_config_id}.yml"
+    if os.path.exists(src_path):
+        os.rename(src_path, dest_path)
+    return new_config_id
+
+
+def find_option(options: Iterable[dict[str, Any]], option_name: str) -> dict[str, Any] | None:
+    """Retrieve an option dict from a list of options, like a runner's 'game_options' or
+    'runner_options'; returns None if the option is not in the list."""
+    for option in options:
+        if option["option"] == option_name:
+            return option
+    return None
+
+
+def is_option_visible(options: Iterable[dict[str, Any]], option_name: str, config: "LutrisConfig") -> bool:
+    """True if an option is visible to the user in the configuration dialogs. An option the
+    user can't even see must not do anything, so this gates applying such settings; an option
+    that merely carries a 'warning' is still visible, and still applies.
+
+    Options missing from 'options' count as visible, as do options with no 'visible' entry."""
+    option = find_option(options, option_name)
+    visible = option.get("visible", True) if option else True
+    if callable(visible):
+        visible = visible(option_name, config)
+    return bool(visible)
 
 
 class LutrisConfig:
@@ -78,13 +118,17 @@ class LutrisConfig:
     """
 
     def __init__(
-        self, runner_slug: str = None, game_config_id: str = None, level: str = None, options_supported: Set[str] = None
+        self,
+        runner_slug: str | None = None,
+        game_config_id: str | None = None,
+        level: str | None = None,
+        options_supported: set[str] | None = None,
     ):
-        self.game_config_id = game_config_id
+        self.game_config_id: str = game_config_id
         if runner_slug:
-            self.runner_slug = str(runner_slug)
+            self.runner_slug: str | None = str(runner_slug)
         else:
-            self.runner_slug = runner_slug
+            self.runner_slug: str | None = runner_slug
 
         self.options_supported = options_supported
         # Cascaded config sections (for reading)
@@ -110,7 +154,7 @@ class LutrisConfig:
                 self.level = "system"
         self.initialize_config()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "LutrisConfig(level=%s, game_config_id=%s, runner=%s)" % (
             self.level,
             self.game_config_id,
@@ -118,39 +162,41 @@ class LutrisConfig:
         )
 
     @property
-    def system_config_path(self):
+    def system_config_path(self) -> str:
         return os.path.join(settings.CONFIG_DIR, "system.yml")
 
     @property
-    def runner_config_path(self):
+    def runner_config_path(self) -> str | None:
         if not self.runner_slug:
             return None
         return os.path.join(settings.RUNNERS_CONFIG_DIR, "%s.yml" % self.runner_slug)
 
     @property
-    def game_config_path(self):
+    def game_config_path(self) -> str | None:
         if not self.game_config_id:
             return None
         return os.path.join(settings.CONFIG_DIR, "games/%s.yml" % self.game_config_id)
 
-    def initialize_config(self):
+    def initialize_config(self) -> None:
         """Init and load config files"""
-        self.game_level = {"system": {}, self.runner_slug: {}, "game": {}}
-        self.runner_level = {"system": {}, self.runner_slug: {}}
+        self.game_level: dict[str, Any] = {"system": {}, self.runner_slug: {}, "game": {}}
+        self.runner_level: dict[str, Any] = {"system": {}, self.runner_slug: {}}
         self.system_level = {"system": {}}
-        self.game_level.update(read_yaml_from_file(self.game_config_path))
-        self.runner_level.update(read_yaml_from_file(self.runner_config_path))
+        if self.game_config_path:
+            self.game_level.update(read_yaml_from_file(self.game_config_path))
+        if self.runner_config_path:
+            self.runner_level.update(read_yaml_from_file(self.runner_config_path))
         self.system_level.update(read_yaml_from_file(self.system_config_path))
 
         self.update_cascaded_config()
         self.update_raw_config()
 
-    def update_cascaded_config(self):
+    def update_cascaded_config(self) -> None:
         if self.system_level.get("system") is None:
             self.system_level["system"] = {}
         self.system_config.clear()
         self.system_config.update(self.get_defaults("system"))
-        self.system_config.update(self.system_level.get("system"))
+        self.system_config.update(self.system_level.get("system", {}))
 
         if self.level in ["runner", "game"] and self.runner_slug:
             if self.runner_level.get(self.runner_slug) is None:
@@ -159,7 +205,7 @@ class LutrisConfig:
                 self.runner_level["system"] = {}
             self.runner_config.clear()
             self.runner_config.update(self.get_defaults("runner"))
-            self.runner_config.update(self.runner_level.get(self.runner_slug))
+            self.runner_config.update(self.runner_level.get(self.runner_slug, {}))
             self.merge_to_system_config(self.runner_level.get("system"))
 
         if self.level == "game" and self.runner_slug:
@@ -171,26 +217,28 @@ class LutrisConfig:
                 self.game_level["system"] = {}
             self.game_config.clear()
             self.game_config.update(self.get_defaults("game"))
-            self.game_config.update(self.game_level.get("game"))
-            self.runner_config.update(self.game_level.get(self.runner_slug))
+            self.game_config.update(self.game_level.get("game", {}))
+            self.runner_config.update(self.game_level.get(self.runner_slug, {}))
             self.merge_to_system_config(self.game_level.get("system"))
 
-    def merge_to_system_config(self, config):
+    def merge_to_system_config(self, config: dict[str, Any] | None) -> None:
         """Merge a configuration to the system configuration"""
         if config:
             existing_env = None
             if self.system_config.get("env") and "env" in config:
-                existing_env = self.system_config["env"]
+                # Copy this; it belongs to the config level we cascaded it from, and
+                # merging the next level's variables into it would alter that level.
+                existing_env = dict(self.system_config["env"])
             self.system_config.update(config)
             if existing_env:
+                existing_env.update(config["env"])
                 self.system_config["env"] = existing_env
-                self.system_config["env"].update(config["env"])
 
         # Don't save env items where the key is empty; this would crash when used.
         if "env" in self.system_config:
             self.system_config["env"] = {k: v for k, v in self.system_config["env"].items() if k}
 
-    def update_raw_config(self):
+    def update_raw_config(self) -> None:
         # Select the right level of config
         if self.level == "game":
             raw_config = self.game_level
@@ -201,22 +249,22 @@ class LutrisConfig:
 
         # Load config sections
         self.raw_system_config = raw_config["system"]
-        if self.level in ["runner", "game"]:
+        if self.level in ["runner", "game"] and self.runner_slug is not None:
             self.raw_runner_config = raw_config[self.runner_slug]
         if self.level == "game":
             self.raw_game_config = raw_config["game"]
 
         self.raw_config = raw_config
 
-    def remove(self):
+    def remove(self) -> None:
         """Delete the configuration file from disk."""
-        if not path_exists(self.game_config_path):
+        if not self.game_config_path or not path_exists(self.game_config_path):
             logger.debug("No config file at %s", self.game_config_path)
             return
         os.remove(self.game_config_path)
         logger.debug("Removed config %s", self.game_config_path)
 
-    def save(self):
+    def save(self) -> None:
         """Save configuration file according to its type"""
 
         if self.options_supported is not None:
@@ -224,11 +272,11 @@ class LutrisConfig:
 
         if self.level == "system":
             config = self.system_level
-            config_path = self.system_config_path
-        elif self.level == "runner":
+            config_path: str = self.system_config_path
+        elif self.level == "runner" and self.runner_config_path:
             config = self.runner_level
             config_path = self.runner_config_path
-        elif self.level == "game":
+        elif self.level == "game" and self.game_config_path:
             config = self.game_level
             config_path = self.game_config_path
         else:
@@ -239,7 +287,7 @@ class LutrisConfig:
         write_yaml_to_file(config, config_path)
         self.initialize_config()
 
-    def get_defaults(self, options_type):
+    def get_defaults(self, options_type: str) -> dict[str, Any]:
         """Return a dict of options' default value."""
         options_dict = self.options_as_dict(options_type)
         defaults = {}
@@ -260,10 +308,10 @@ class LutrisConfig:
                 defaults[option] = default
         return defaults
 
-    def options_as_dict(self, options_type: str) -> dict:
+    def options_as_dict(self, options_type: str) -> dict[str, Any]:
         """Convert the option list to a dict with option name as keys"""
         if options_type == "system":
-            options = (
+            options: list[dict[str, Any]] = (
                 sysoptions.with_runner_overrides(self.runner_slug) if self.runner_slug else sysoptions.system_options
             )
         else:
@@ -279,5 +327,5 @@ class LutrisConfig:
                 if not getattr(runner, attribute_name):
                     runner = runner()
 
-                options = getattr(runner, attribute_name)
+                options: list[dict[str, Any]] = getattr(runner, attribute_name)
         return dict((opt["option"], opt) for opt in options)

@@ -1,8 +1,10 @@
 {
+    "name": "melonds",
     "human_name": "melonDS",
     "description": "Nintendo DS emulator",
     "platforms": ["Nintendo DS"],
-    "runner_executable": "melonds/melonDS",
+    "runner_executable": "melonDS-x86_64.AppImage",
+    "runnable_alone": true,
     "flatpak_id": "net.kuribo64.melonDS",
     "download_url": "https://melonds.kuribo64.net/downloads/melonDS-appimage-x86_64.zip",
     "game_options": [
@@ -10,8 +12,22 @@
             "option": "main_file",
             "type": "file",
             "label": "ROM file",
-            "help": "A DS ROM",
-            "default_path": "game_path"
+            "help": "A DS ROM"
+        }
+    ],
+    "runner_options": [
+        {
+            "option": "fullscreen",
+            "type": "bool",
+            "default": true,
+            "label": "Fullscreen",
+            "argument": "--fullscreen"
+        }
+    ],
+    "system_options_override": [
+        {
+            "option": "disable_runtime",
+            "default": true
         }
     ]
 }

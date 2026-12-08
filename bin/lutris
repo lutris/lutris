@@ -12,11 +12,16 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 """Main entry point for Lutris"""
-import gettext
+
 import locale
+import multiprocessing
 import os
 import sys
 from os.path import dirname, normpath, realpath
+
+# Python 3.14 changes the default to 'forkserver' which is very different;
+# let's not put up with _that_!
+multiprocessing.set_start_method("fork")
 
 LAUNCH_PATH = dirname(realpath(__file__))
 
@@ -28,9 +33,10 @@ if os.environ.get("LUTRIS_ALLOW_LOCAL_PYTHON_PACKAGES") != "1":
 
 if os.path.isdir(os.path.join(LAUNCH_PATH, "../lutris")):
     sys.dont_write_bytecode = True
-    SOURCE_PATH = normpath(os.path.join(LAUNCH_PATH, '..'))
+    SOURCE_PATH = normpath(os.path.join(LAUNCH_PATH, ".."))
     sys.path.insert(0, SOURCE_PATH)
 else:
+    SOURCE_PATH = None
     sys.path.insert(0, os.path.normpath(os.path.join(LAUNCH_PATH, "../lib/lutris")))
 
 try:
@@ -38,31 +44,20 @@ try:
 except locale.Error as ex:
     sys.stderr.write("Unsupported locale setting: %s\n" % ex)
 
-try:
-    # optional_settings does not exist if you don't use the meson build system
-    from lutris import optional_settings
+# Imported here rather than at the top: sys.path has to be set up first, and the text
+# domain has to be bound before the modules that translate strings as they import.
+from lutris.util.textdomain import bind_text_domain
 
-    try:
-        locale.bindtextdomain("lutris", optional_settings.LOCALE_DIR)
-        gettext.bindtextdomain("lutris", optional_settings.LOCALE_DIR)
-        locale.textdomain("lutris")
-        gettext.textdomain("lutris")
-    except Exception as ex:
-        sys.stderr.write(
-            "Couldn't bind gettext domain, translations won't work.\n"
-            "LOCALE_DIR: %s\nError: %s\n" % (optional_settings.LOCALE_DIR,ex)
-        )
-except ImportError:
-    pass
+bind_text_domain(SOURCE_PATH)
 
 if "WEBKIT_DISABLE_DMABUF_RENDERER" not in os.environ:
     os.environ["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
 
 try:
-    from lutris.gui.application import Application  # pylint: disable=no-name-in-module
+    from lutris.gui.application import LutrisApplication
 except ImportError as ex:
     sys.stderr.write("Error importing Lutris application module: %s\n" % ex)
     sys.exit(1)
 
-app = Application()  # pylint: disable=invalid-name
+app = LutrisApplication()
 sys.exit(app.run(sys.argv))

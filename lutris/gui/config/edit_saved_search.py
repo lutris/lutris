@@ -1,7 +1,7 @@
 # pylint: disable=no-member
+from collections.abc import Callable
 from copy import copy
 from gettext import gettext as _
-from typing import Callable, Dict, List, Optional, Tuple
 
 from gi.repository import GObject, Gtk
 
@@ -12,7 +12,7 @@ from lutris.database import saved_searches
 from lutris.database.saved_searches import SavedSearch
 from lutris.exceptions import InvalidSearchTermError
 from lutris.gui.dialogs import QuestionDialog, SavableModelessDialog
-from lutris.gui.widgets.utils import has_stock_icon
+from lutris.gui.widgets.stock_icon_image import StockIconImage
 from lutris.search import FLAG_TEXTS, GameSearch
 from lutris.search_predicate import AndPredicate, SearchPredicate, format_flag
 
@@ -26,7 +26,9 @@ class SearchFiltersBox(Gtk.Box):
         "saved": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
     }
 
-    def __init__(self, saved_search: SavedSearch, search_entry: Gtk.SearchEntry = None, can_save: bool = True) -> None:
+    def __init__(
+        self, saved_search: SavedSearch, search_entry: Gtk.SearchEntry | None = None, can_save: bool = True
+    ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.saved_search = copy(saved_search)
         self.original_search = copy(saved_search)
@@ -53,10 +55,10 @@ class SearchFiltersBox(Gtk.Box):
         self.search_entry = search_entry or self._add_entry_box(_("Search"), self.search)
         self.search_entry.connect("changed", self.on_search_entry_changed)
 
-        self.predicate_widget_functions: Dict[str, Callable[[SearchPredicate], None]] = {}
+        self.predicate_widget_functions: dict[str, Callable[[SearchPredicate], None]] = {}
         self.updating_predicate_widgets = False
 
-        predicates_box = Gtk.Box(Gtk.Orientation.HORIZONTAL, spacing=6)
+        predicates_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 
         self.flags_grid = Gtk.Grid(row_spacing=6, column_spacing=6)
         self._add_flag_widgets()
@@ -69,7 +71,7 @@ class SearchFiltersBox(Gtk.Box):
         self.categories_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         categories_scrolled_window.add(self.categories_box)
         categories_frame_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        categories_frame_box.pack_start(Gtk.Label(_("Categories"), halign=Gtk.Align.START), False, False, 0)
+        categories_frame_box.pack_start(Gtk.Label(label=_("Categories"), halign=Gtk.Align.START), False, False, 0)
         categories_frame_box.pack_start(categories_frame, True, True, 0)
 
         self._add_category_widgets()
@@ -83,10 +85,10 @@ class SearchFiltersBox(Gtk.Box):
         self.show_all()
 
     def _add_entry_box(
-        self, label: str, text: str, button_icon_names: List[str] = None, clicked: Callable = None
+        self, label: str, text: str, button_icon_names: list[str] | None = None, clicked: Callable | None = None
     ) -> Gtk.Entry:
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        entry_label = Gtk.Label(label)
+        entry_label = Gtk.Label(label=label)
         entry_label.set_alignment(0, 0.5)
         entry_label.set_size_request(120, -1)
         entry = Gtk.Entry()
@@ -95,13 +97,12 @@ class SearchFiltersBox(Gtk.Box):
         hbox.pack_start(entry, True, True, 0)
 
         if button_icon_names:
-            button_icon_names = [name for name in button_icon_names if has_stock_icon(name)]
-            if button_icon_names:
-                button = Gtk.Button.new_from_icon_name(button_icon_names[0], Gtk.IconSize.BUTTON)
-                button.get_style_context().add_class("circular")
-                if clicked:
-                    button.connect("clicked", clicked)
-                hbox.pack_end(button, False, False, 0)
+            button = Gtk.Button()
+            button.set_image(StockIconImage(button_icon_names, icon_size=Gtk.IconSize.BUTTON))
+            button.get_style_context().add_class("circular")
+            if clicked:
+                button.connect("clicked", clicked)
+            hbox.pack_end(button, False, False, 0)
 
         self.pack_start(hbox, False, False, 0)
         return entry
@@ -132,7 +133,7 @@ class SearchFiltersBox(Gtk.Box):
         self._add_flag_widget(5, _("Hidden"), "hidden")
         self._add_flag_widget(6, _("Categorized"), "categorized")
 
-    def _change_search_flag(self, tag: str, flag: Optional[bool]):
+    def _change_search_flag(self, tag: str, flag: bool | None):
         game_search = GameSearch(self.search)
         flag_predicate = game_search.get_flag_predicate(tag, flag)
         if flag_predicate:
@@ -161,7 +162,7 @@ class SearchFiltersBox(Gtk.Box):
             else:
                 combobox.set_active_id("")
 
-        label = Gtk.Label(caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
+        label = Gtk.Label(label=caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
         label.set_alignment(0, 0.5)
         label.set_size_request(120, -1)
         self.flags_grid.attach(label, 0, row, 1, 1)
@@ -179,6 +180,7 @@ class SearchFiltersBox(Gtk.Box):
 
     def _add_service_widget(self, row):
         options = [(s[1]().name, s[0]) for s in services.get_enabled_services().items()]
+        options.append(("(none)", "none"))
 
         self._add_match_widget(
             row, _("Source"), "source", options, predicate_factory=lambda s, v: s.get_service_predicate(v)
@@ -186,6 +188,7 @@ class SearchFiltersBox(Gtk.Box):
 
     def _add_runner_widget(self, row):
         options = [(r.human_name, r.name) for r in runners.get_installed()]
+        options.append(("(none)", "none"))
 
         self._add_match_widget(
             row, _("Runner"), "runner", options, predicate_factory=lambda s, v: s.get_runner_predicate(v)
@@ -193,12 +196,13 @@ class SearchFiltersBox(Gtk.Box):
 
     def _add_platform_widget(self, row):
         options = [(p, p) for p in games_db.get_used_platforms()]
+        options.append(("(none)", "none"))
 
         self._add_match_widget(
             row, _("Platform"), "platform", options, predicate_factory=lambda s, v: s.get_platform_predicate(v)
         )
 
-    def _add_match_widget(self, row: int, caption: str, tag: str, options: List[Tuple[str, str]], predicate_factory):
+    def _add_match_widget(self, row: int, caption: str, tag: str, options: list[tuple[str, str]], predicate_factory):
         def on_combobox_change(_widget):
             if not self.updating_predicate_widgets:
                 game_search = GameSearch(self.search)
@@ -217,7 +221,7 @@ class SearchFiltersBox(Gtk.Box):
             else:
                 combobox.set_active_id("")
 
-        label = Gtk.Label(caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
+        label = Gtk.Label(label=caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
         self.flags_grid.attach(label, 0, row, 1, 1)
 
         options = [(_("-"), "")] + options
@@ -316,9 +320,10 @@ class EditSavedSearchDialog(SavableModelessDialog):
         super().__init__(title, parent=parent, border_width=10)
         self.set_default_size(600, -1)
 
-        self.vbox.set_homogeneous(False)
-        self.vbox.set_spacing(10)
-        self.vbox.pack_start(self.filter_box, True, True, 0)
+        content_area = self.get_content_area()
+        content_area.set_homogeneous(False)
+        content_area.set_spacing(10)
+        content_area.pack_start(self.filter_box, True, True, 0)
 
         delete_button = self.add_styled_button(Gtk.STOCK_DELETE, Gtk.ResponseType.NONE, css_class="destructive-action")
         delete_button.connect("clicked", self.on_delete_clicked)

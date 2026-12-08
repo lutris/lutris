@@ -15,7 +15,7 @@ class MoveDialog(ModelessDialog):
         "game-moved": (GObject.SIGNAL_RUN_FIRST, None, ()),
     }
 
-    def __init__(self, game, destination: str, parent: Gtk.Window = None) -> None:
+    def __init__(self, game, destination: str, parent: Gtk.Window | None = None) -> None:
         super().__init__(parent=parent, border_width=24)
 
         self.game = game
@@ -25,7 +25,7 @@ class MoveDialog(ModelessDialog):
         self.set_size_request(320, 60)
         self.set_decorated(False)
         vbox = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
-        label = Gtk.Label(_("Moving %s to %s..." % (game, destination)))
+        label = Gtk.Label(label=_("Moving %s to %s..." % (game, destination)))
         vbox.add(label)
         self.progress = Gtk.ProgressBar(visible=True)
         self.progress.set_pulse_step(0.1)

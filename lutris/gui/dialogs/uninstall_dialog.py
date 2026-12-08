@@ -1,7 +1,8 @@
 # pylint: disable=no-member
 import os
+from collections.abc import Callable, Iterable
 from gettext import gettext as _
-from typing import Callable, Iterable, List
+from gettext import ngettext
 
 from gi.repository import GObject, Gtk
 
@@ -10,13 +11,24 @@ from lutris.database.games import get_game_by_field, get_games
 from lutris.game import Game
 from lutris.gui.dialogs import QuestionDialog
 from lutris.gui.widgets.gi_composites import GtkTemplate
+from lutris.gui.widgets.utils import get_required_main_window, get_widget_children
 from lutris.util import datapath
 from lutris.util.jobs import AsyncCall
 from lutris.util.library_sync import LibrarySyncer
 from lutris.util.log import logger
 from lutris.util.path_cache import remove_from_path_cache
 from lutris.util.strings import get_natural_sort_key, gtk_safe, human_size
-from lutris.util.system import get_disk_size, is_removeable
+from lutris.util.system import get_disk_size, is_removeable, path_contains
+
+
+def get_installed_games_in_directory(directory: str) -> set[str]:
+    """Return the IDs of the installed games whose directory is 'directory' or anywhere
+    under it; all of these would go if 'directory' were deleted."""
+    return {
+        game["id"]
+        for game in get_games(filters={"installed": 1})
+        if game["directory"] and path_contains(directory, game["directory"])
+    }
 
 
 @GtkTemplate(ui=os.path.join(datapath.get(), "ui", "uninstall-dialog.ui"))
@@ -38,11 +50,14 @@ class UninstallDialog(Gtk.Dialog):
         super().__init__(parent=parent, **kwargs)
         self.parent = parent
         self._setting_all_checkboxes = False
-        self.games: List[Game] = []
+        self.games: list[Game] = []
         self.any_shared = False
         self.any_protected = False
         self.init_template()
         self.show_all()
+
+    def get_game_removal_rows(self) -> list["GameRemovalRow"]:
+        return get_widget_children(self.uninstall_game_list, GameRemovalRow)
 
     def add_games(self, game_ids: Iterable[str]) -> None:
         new_game_ids = set(game_ids) - set(g.id for g in self.games)
@@ -76,12 +91,12 @@ class UninstallDialog(Gtk.Dialog):
         self.any_protected = False
 
         def is_shared(directory: str) -> bool:
-            dir_users = set(str(g["id"]) for g in get_games(filters={"directory": directory, "installed": 1}))
+            dir_users = get_installed_games_in_directory(directory)
             for g in self.games:
                 dir_users.discard(g.id)
             return bool(dir_users)
 
-        for row in self.uninstall_game_list.get_children():
+        for row in self.get_game_removal_rows():
             game = row.game
             if game.is_installed and game.directory:
                 if game.config and is_removeable(game.directory, game.config.system_config):
@@ -94,13 +109,13 @@ class UninstallDialog(Gtk.Dialog):
             else:
                 row.can_delete_files = False
 
-    def update_folder_sizes(self, new_games: List[Game]) -> None:
+    def update_folder_sizes(self, new_games: list[Game]) -> None:
         """Starts fetching folder sizes for new games added to the dialog; we only
         do this for the games given in 'new_games', however."""
         folders_to_size = []
         folders_seen = set()
 
-        for row in self.uninstall_game_list.get_children():
+        for row in self.get_game_removal_rows():
             game = row.game
             if game in new_games and game.is_installed and game.directory:
                 if game.directory not in folders_seen:
@@ -116,25 +131,34 @@ class UninstallDialog(Gtk.Dialog):
             )
 
     def update_subtitle(self) -> None:
+        subtitle = self.build_subtitle()
+
+        self.header_bar.set_subtitle(subtitle)
+
+    def build_subtitle(self) -> str:
         """Updates the dialog subtitle according to what games are being removed."""
         to_uninstall = [g for g in self.games if g.is_installed]
         to_remove = [g for g in self.games if not g.is_installed]
 
-        if len(to_uninstall) == 1 and not to_remove:
-            subtitle = _("Uninstall %s") % gtk_safe(to_uninstall[0].name)
-        elif len(to_remove) == 1 and not to_uninstall:
-            subtitle = _("Remove %s") % gtk_safe(to_remove[0].name)
-        elif not to_remove:
-            subtitle = _("Uninstall %d games") % len(to_uninstall)
-        elif not to_uninstall:
-            subtitle = _("Remove %d games") % len(to_remove)
-        else:
-            subtitle = _("Uninstall %d games and remove %d games") % (
-                len(to_uninstall),
-                len(to_remove),
-            )
+        count_uninstall = len(to_uninstall)
+        count_remove = len(to_remove)
 
-        self.header_bar.set_subtitle(subtitle)
+        if not to_remove:
+            if count_uninstall == 1:
+                return _("Uninstall %s") % gtk_safe(to_uninstall[0].name)
+
+            return ngettext("Uninstall %d game", "Uninstall %d games", count_uninstall) % count_uninstall
+
+        if not to_uninstall:
+            if count_remove == 1:
+                return _("Remove %s") % gtk_safe(to_remove[0].name)
+
+            return ngettext("Remove %d game", "Remove %d games", count_remove) % count_remove
+
+        uninstall_part = ngettext("Uninstall %d game", "Uninstall %d games", count_uninstall) % count_uninstall
+        remove_part = ngettext("remove %d game", "remove %d games", count_remove) % count_remove
+
+        return _("%s and %s") % (uninstall_part, remove_part)
 
     def update_message(self) -> None:
         """Updates the message label at the top of the dialog."""
@@ -150,7 +174,7 @@ class UninstallDialog(Gtk.Dialog):
                 )
             )
         else:
-            messages.append(_("After you remove these games, they will no longer " "appear in the 'Games' view."))
+            messages.append(_("After you remove these games, they will no longer appear in the 'Games' view."))
 
         if self.any_shared:
             messages.append(
@@ -172,7 +196,7 @@ class UninstallDialog(Gtk.Dialog):
     def on_row_updated(self, row) -> None:
         directory = row.game.directory
         if directory and row.can_delete_files:
-            for r in self.uninstall_game_list.get_children():
+            for r in self.get_game_removal_rows():
                 if row != r and r.game.directory == directory and r.can_delete_files:
                     r.delete_files = row.delete_files
 
@@ -186,7 +210,7 @@ class UninstallDialog(Gtk.Dialog):
         def update(checkbox, is_candidate, is_set):
             set_count = 0
             unset_count = 0
-            for row in self.uninstall_game_list.get_children():
+            for row in self.get_game_removal_rows():
                 if is_candidate(row):
                     if is_set(row):
                         set_count += 1
@@ -241,7 +265,7 @@ class UninstallDialog(Gtk.Dialog):
             active = checkbox.get_active()
             self._setting_all_checkboxes = True
 
-            for row in self.uninstall_game_list.get_children():
+            for row in self.get_game_removal_rows():
                 row_updater(row, active)
 
             self._setting_all_checkboxes = False
@@ -253,12 +277,12 @@ class UninstallDialog(Gtk.Dialog):
 
     @GtkTemplate.Callback
     def on_remove_button_clicked(self, _widget) -> None:
-        rows = list(self.uninstall_game_list.get_children())
+        rows = list(self.get_game_removal_rows())
         dirs_to_delete = list(set(row.game.directory for row in rows if row.delete_files))
 
         if dirs_to_delete:
             if len(dirs_to_delete) == 1:
-                question = _("Please confirm.\nEverything under <b>%s</b>\n" "will be moved to the trash.") % gtk_safe(
+                question = _("Please confirm.\nEverything under <b>%s</b>\nwill be moved to the trash.") % gtk_safe(
                     dirs_to_delete[0]
                 )
             else:
@@ -277,21 +301,26 @@ class UninstallDialog(Gtk.Dialog):
             if dlg.result != Gtk.ResponseType.YES:
                 return
 
+        library_sync_enabled = settings.read_bool_setting("library_sync_enabled", True)
         games_removed_from_library = []
-        if settings.read_bool_setting("library_sync_enabled"):
-            library_syncer = LibrarySyncer()
-            for row in rows:
-                if row.remove_from_library:
-                    games_removed_from_library.append(get_game_by_field(row.game._id, "id"))
-            if games_removed_from_library:
-                library_syncer.sync_local_library()
+        library_syncer = LibrarySyncer() if library_sync_enabled else None
 
         for row in rows:
+            if library_syncer and row.remove_from_library:
+                db_game = get_game_by_field(row.game._id, "id")
+                if db_game:
+                    games_removed_from_library.append(db_game)
             row.perform_removal()
 
-        if settings.read_bool_setting("library_sync_enabled") and games_removed_from_library:
-            library_syncer.delete_from_remote_library(games_removed_from_library)
-        self.parent.on_game_removed()
+        if library_syncer and games_removed_from_library:
+
+            def sync_local_library():
+                library_syncer.sync_local_library()
+                library_syncer.delete_from_remote_library(games_removed_from_library)
+
+            AsyncCall(sync_local_library, None)
+
+        get_required_main_window().on_game_removed()
         self.destroy()
 
     def on_response(self, _dialog, response: Gtk.ResponseType) -> None:
@@ -325,7 +354,7 @@ class UninstallDialog(Gtk.Dialog):
                 remaining_directories,
             )
 
-        for row in self.uninstall_game_list.get_children():
+        for row in self.get_game_removal_rows():
             if directory == row.game.directory:
                 row.show_folder_size(size)
 
@@ -339,24 +368,24 @@ class GameRemovalRow(Gtk.ListBoxRow):
         super().__init__(activatable=False)
         self.game = game
         self._can_delete_files = False
-        self.delete_files_checkbox: Gtk.CheckButton = None
-        self.folder_size_spinner: Gtk.Spinner = None
-        self.directory_label: Gtk.Label = None
+        self.delete_files_checkbox: Gtk.CheckButton | None = None
+        self.folder_size_spinner: Gtk.Spinner | None = None
+        self.directory_label: Gtk.Label | None = None
 
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         vbox.pack_start(hbox, False, False, 0)
 
-        label = Gtk.Label(game.name, selectable=True)
+        label = Gtk.Label(label=game.name, selectable=True)
         hbox.pack_start(label, False, False, 0)
 
-        self.remove_from_library_checkbox = Gtk.CheckButton(_("Remove from Library"), halign=Gtk.Align.START)
+        self.remove_from_library_checkbox = Gtk.CheckButton(label=_("Remove from Library"), halign=Gtk.Align.START)
         self.remove_from_library_checkbox.set_active(False)
         self.remove_from_library_checkbox.connect("toggled", self.on_checkbox_toggled)
         hbox.pack_end(self.remove_from_library_checkbox, False, False, 0)
 
         if game.is_installed and self.game.directory:
-            self.delete_files_checkbox = Gtk.CheckButton(_("Delete Files"))
+            self.delete_files_checkbox = Gtk.CheckButton(label=_("Delete Files"))
             self.delete_files_checkbox.set_sensitive(False)
             self.delete_files_checkbox.set_active(False)
             self.delete_files_checkbox.set_tooltip_text(self.game.directory)
@@ -381,7 +410,7 @@ class GameRemovalRow(Gtk.ListBoxRow):
             vbox.pack_start(dir_box, False, False, 0)
         self.add(vbox)
 
-    def _get_directory_markup(self, folder_size: int = None):
+    def _get_directory_markup(self, folder_size: int | None = None):
         if not self.game.directory or not self.game.is_installed:
             return ""
 
@@ -419,7 +448,8 @@ class GameRemovalRow(Gtk.ListBoxRow):
 
     @delete_files.setter
     def delete_files(self, active: bool) -> None:
-        self.delete_files_checkbox.set_active(active)
+        if self.delete_files_checkbox:
+            self.delete_files_checkbox.set_active(active)
 
     @property
     def can_delete_files(self):

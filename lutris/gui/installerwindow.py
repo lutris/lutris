@@ -2,9 +2,9 @@
 
 # pylint: disable=too-many-lines
 import os
+import threading
 import traceback
 from gettext import gettext as _
-from typing import List
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
@@ -20,17 +20,20 @@ from lutris.gui.dialogs import (
 )
 from lutris.gui.dialogs.cache import CacheConfigurationDialog
 from lutris.gui.dialogs.delegates import DialogInstallUIDelegate
+from lutris.gui.download_queue import DOWNLOAD_QUEUE_COMPLETED
 from lutris.gui.installer.files_box import InstallerFilesBox
 from lutris.gui.installer.script_picker import InstallerPicker
 from lutris.gui.widgets import NotificationSource
 from lutris.gui.widgets.common import FileChooserEntry
 from lutris.gui.widgets.log_text_view import LogTextView
 from lutris.gui.widgets.navigation_stack import NavigationStack
+from lutris.gui.widgets.utils import get_main_window
 from lutris.installer import InstallationKind, interpreter
 from lutris.installer.errors import MissingGameDependencyError, ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.util import xdgshortcuts
-from lutris.util.jobs import AsyncCall
+from lutris.util.files import get_display_path
+from lutris.util.jobs import AsyncCall, schedule_repeating_at_idle
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import get_log_contents, logger
 from lutris.util.steam import shortcut as steam_shortcut
@@ -49,7 +52,7 @@ class MarkupLabel(Gtk.Label):
         self.set_alignment(0.5, 0)
 
 
-class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter.InterpreterUIDelegate):  # pylint: disable=too-many-public-methods
+class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter.InterpreterUIDelegate):  # type:ignore[misc]
     """GUI for the install process.
 
     This window is divided into pages; as you go through the install each page
@@ -75,6 +78,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.interpreter = None
         self.installation_kind = installation_kind
         self.continue_handler = None
+        self._progress_pulse_task = None
 
         self.accelerators = Gtk.AccelGroup()
         self.add_accel_group(self.accelerators)
@@ -128,6 +132,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             self.on_cache_clicked,
             tooltip=_("Change where Lutris downloads game installer files."),
         )
+        self.cache_button.is_available = lambda: not self.interpreter or bool(self.interpreter.installer.script_files)
 
         self.source_button = self.add_menu_button(_("View installer source"), self.on_source_clicked)
 
@@ -222,6 +227,18 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def on_cancel_clicked(self, _button=None):
         """Ask a confirmation before cancelling the installation, if it has started."""
+
+        def on_cancelled():
+            if self.interpreter:
+                self.interpreter.cleanup()  # still remove temporary downloads in any case
+
+            if self.interpreter and not self.install_in_progress:
+                INSTALLATION_COMPLETED.fire()
+            else:
+                INSTALLATION_FAILED.fire()
+
+            self.destroy()
+
         if self.install_in_progress:
             widgets = []
 
@@ -251,19 +268,17 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
             self.installer_files_box.stop_all()
             if self.interpreter:
-                self.interpreter.revert(remove_game_dir=remove_checkbox.get_active())
+                self.load_spinner_page(_("Cancelling installation…"), cancellable=False)
+                self.interpreter.revert(
+                    remove_game_dir=remove_checkbox.get_active(),
+                    completion_function=on_cancelled,
+                    error_function=self.on_signal_error,
+                )
+            else:
+                on_cancelled()
         else:
             self.installer_files_box.stop_all()
-
-        if self.interpreter:
-            self.interpreter.cleanup()  # still remove temporary downloads in any case
-
-        if self.interpreter and not self.install_in_progress:
-            INSTALLATION_COMPLETED.fire()
-        else:
-            INSTALLATION_FAILED.fire()
-
-        self.destroy()
+            on_cancelled()
 
     def on_source_clicked(self, _button):
         InstallerSourceDialog(self.interpreter.installer.script_pretty, self.interpreter.installer.game_name, self)
@@ -304,19 +319,18 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         # put up a spinner page to wait until that's done. Installations can
         # fail if Lutris components are missing, and users sometimes try to install
         # a game just after their first Lutris startup. This should help.
-        application = Gio.Application.get_default()
-        if application and application.window and not application.window.download_queue.is_empty:
-            download_queue = application.window.download_queue
+        window = get_main_window()
+        if window and not window.is_download_queue_empty:
 
             def on_start_installation(*args):
                 self.load_choose_installer_page()
-                download_queue.disconnect(dc_handler)
+                registration.unregister()
 
             def on_download_complete(*args):
-                if download_queue.is_empty:
+                if window.is_download_queue_empty:
                     on_start_installation()
 
-            dc_handler = download_queue.connect("download-completed", on_download_complete)
+            registration = DOWNLOAD_QUEUE_COMPLETED.register(on_download_complete)
             self.load_spinner_page(
                 _(
                     "Waiting for Lutris component installation\n"
@@ -338,6 +352,32 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     def report_status(self, status):
         GLib.idle_add(self.set_status, gtk_safe(status))
 
+    def report_progress(self, fraction, text=""):
+        GLib.idle_add(self._set_progress, fraction, text)
+
+    def _set_progress(self, fraction, text):
+        if not hasattr(self, "install_progress_bar"):
+            return
+        if self._progress_pulse_task:
+            self._progress_pulse_task.unschedule()
+            self._progress_pulse_task = None
+        if fraction is None:
+            self.install_progress_bar.hide()
+            return
+        if fraction < 0:
+            self._progress_pulse_task = schedule_repeating_at_idle(self._pulse_progress, interval_seconds=0.1)
+        else:
+            self.install_progress_bar.set_fraction(fraction)
+        if text:
+            self.install_progress_bar.set_text(text)
+            self.install_progress_bar.set_show_text(True)
+        self.install_progress_bar.show()
+
+    def _pulse_progress(self):
+        self.install_progress_bar.pulse()
+        # Stop once the bar is off screen, e.g. if the install failed
+        return self.install_progress_bar.get_mapped()
+
     def attach_log(self, command):
         # Hook the log buffer right now, lest we miss updates.
         command.set_log_buffer(self.log_buffer)
@@ -354,6 +394,37 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def begin_input_menu(self, alias, options, preselect, callback):
         GLib.idle_add(self.load_input_menu_page, alias, options, preselect, callback)
+
+    def prompt_for_external_path(self, command_name, path, target_path):
+        """Show a dialog asking the user to allow writing outside the game directory.
+        Called from a background thread; blocks until the user responds."""
+        event = threading.Event()
+        result = [False]
+
+        def _show_dialog():
+            dialog = QuestionDialog(
+                {
+                    "title": _("Write outside game directory"),
+                    "question": _(
+                        "The installer command <b>{command}</b> wants to write to:\n"
+                        "<b>{path}</b>\n\n"
+                        "This is outside the game directory:\n"
+                        "<b>{gamedir}</b>\n\n"
+                        "Do you want to allow this?"
+                    ).format(
+                        command=gtk_safe(command_name),
+                        path=gtk_safe(get_display_path(path)),
+                        gamedir=gtk_safe(get_display_path(target_path)),
+                    ),
+                    "parent": self,
+                }
+            )
+            result[0] = dialog.result == QuestionDialog.YES
+            event.set()
+
+        GLib.idle_add(_show_dialog)
+        event.wait()
+        return result[0]
 
     def report_finished(self, game_id, status):
         GLib.idle_add(self.load_finish_install_page, game_id, gtk_safe(status))
@@ -375,6 +446,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def present_choose_installer_page(self):
         """Stage where we choose an install script."""
+        self.interpreter = None
         self.set_status("")
         self.set_title(_("Install %s") % self.installers[0]["name"])
         self.stack.present_page("choose_installer")
@@ -417,7 +489,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         for script in installers:
             for item in ["description", "notes"]:
                 script[item] = script.get(item) or ""
-            for item in ["name", "runner", "version"]:
+            for item in ["name", "runner", "version", "script"]:
                 if item not in script:
                     raise ScriptingError(_('Missing field "%s" in install script') % item)
             for file_desc in script["script"].get("files", {}):
@@ -463,9 +535,11 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         vbox.pack_start(menu_shortcut_button, False, False, 0)
 
         if steam_shortcut.vdf_file_exists():
+            installer_create_steam_shortcut = settings.read_bool_setting("installer_create_steam_shortcut", False)
             steam_shortcut_button = Gtk.CheckButton(_("Create Steam shortcut"), visible=True)
-            steam_shortcut_button.set_active(settings.read_bool_setting("installer_create_steam_shortcut", False))
+            steam_shortcut_button.set_active(installer_create_steam_shortcut)
             steam_shortcut_button.connect("clicked", self.on_create_steam_shortcut_clicked)
+            self.config["create_steam_shortcut"] = installer_create_steam_shortcut
             vbox.pack_start(steam_shortcut_button, False, False, 0)
         return vbox
 
@@ -641,7 +715,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             patch_version = self.interpreter.installer.version
         else:
             patch_version = None
-
+        self.load_spinner_page(_("Preparing game files..."), cancellable=False)
         AsyncCall(
             self.interpreter.installer.prepare_game_files, self.on_files_prepared, self.selected_extras, patch_version
         )
@@ -721,7 +795,9 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     # Provides a generic progress spinner and displays a status. The back button
     # is disabled for this page.
 
-    def load_spinner_page(self, status: str, cancellable: bool = True, extra_buttons: List[Gtk.Button] = None) -> None:
+    def load_spinner_page(
+        self, status: str, cancellable: bool = True, extra_buttons: list[Gtk.Button] | None = None
+    ) -> None:
         def present_spinner_page():
             """Show a spinner in the middle of the view"""
 
@@ -734,7 +810,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             if cancellable:
                 self.display_cancel_button(extra_buttons=extra_buttons)
             else:
-                self.display_buttons(extra_buttons or [])
+                self.display_buttons(extra_buttons or [], False)
 
             self.stack.set_back_allowed(False)
             return on_exit_page
@@ -742,9 +818,19 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.stack.jump_to_page(present_spinner_page)
 
     def create_spinner_page(self):
-        spinner = Gtk.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        box.set_spacing(10)
+
+        spinner = Gtk.Spinner(halign=Gtk.Align.CENTER)
         spinner.start()
-        return spinner
+        box.pack_start(spinner, False, False, 0)
+
+        self.install_progress_bar = Gtk.ProgressBar()
+        self.install_progress_bar.set_no_show_all(True)
+        self.install_progress_bar.set_size_request(400, -1)
+        box.pack_start(self.install_progress_bar, False, False, 0)
+
+        return box
 
     # Log Page
     #
@@ -901,7 +987,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
         is_expected = hasattr(error, "is_expected") and error.is_expected
 
-        if is_expected:
+        if not is_expected:
             formatted = traceback.format_exception(type(error), error, error.__traceback__)
             formatted = "\n".join(formatted).strip()
 
@@ -928,7 +1014,10 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
         error_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
-        label = Gtk.Label(xalign=0.0, wrap=True)
+        # The details box is no_show_all so that show_all() on the page can't reveal it,
+        # but that also skips everything inside it, so its contents are created visible.
+        # They stay hidden along with the box until it is made visible.
+        label = Gtk.Label(xalign=0.0, wrap=True, visible=True)
         label.set_markup(
             _(
                 "An unexpected error has occurred while installing this game. "
@@ -939,17 +1028,17 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         )
         self.error_details_box.pack_start(label, False, False, 0)
 
-        frame = Gtk.Frame(shadow_type=Gtk.ShadowType.ETCHED_IN)
+        frame = Gtk.Frame(shadow_type=Gtk.ShadowType.ETCHED_IN, visible=True)
 
-        details_textview = Gtk.TextView(editable=False, buffer=self.error_details_buffer)
+        details_textview = Gtk.TextView(editable=False, buffer=self.error_details_buffer, visible=True)
 
-        scrolledwindow = Gtk.ScrolledWindow()
+        scrolledwindow = Gtk.ScrolledWindow(visible=True)
         scrolledwindow.add(details_textview)
         frame.add(scrolledwindow)
         self.error_details_box.pack_start(frame, True, True, 0)
         error_box.pack_start(self.error_details_box, True, True, 0)
 
-        copy_button = Gtk.Button(_("Copy Details to Clipboard"), halign=Gtk.Align.START)
+        copy_button = Gtk.Button(label=_("Copy Details to Clipboard"), halign=Gtk.Align.START)
         error_box.pack_end(copy_button, False, True, 0)
         copy_button.connect("clicked", on_copy_clicked)
 
@@ -1061,11 +1150,14 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         )
 
     def display_cancel_button(self, extra_buttons=None):
-        self.display_buttons(extra_buttons or [])
+        self.display_buttons(extra_buttons or [], True)
 
-    def display_buttons(self, buttons):
+    def display_buttons(self, buttons, cancel_sensitive=True):
         """Shows exactly the buttons given, and hides the others. Updates the close button
-        according to whether the install has started."""
+        according to whether the install has started.
+
+        Buttons may have an optional is_available() method; if present and it
+        returns False, the button is hidden even if it is in the list."""
 
         style_context = self.cancel_button.get_style_context()
 
@@ -1078,10 +1170,13 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             self.cancel_button.set_tooltip_text("")
             style_context.remove_class("destructive-action")
 
+        self.cancel_button.set_sensitive(cancel_sensitive)
+
         all_buttons = [self.cache_button, self.source_button, self.continue_button]
 
         for b in all_buttons:
-            b.set_visible(b in buttons)
+            available = not hasattr(b, "is_available") or b.is_available()
+            b.set_visible(b in buttons and available)
 
         any_visible = False
         for b in self.menu_box.get_children():

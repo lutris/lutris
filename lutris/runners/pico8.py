@@ -12,7 +12,7 @@ from lutris.database.games import get_game_by_field
 from lutris.exceptions import MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
-from lutris.util.downloader import Downloader
+from lutris.util.downloader import BaseDownloader, SimpleDownloader
 from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
@@ -21,7 +21,7 @@ class pico8(Runner):
     description = _("Runs PICO-8 fantasy console cartridges")
     multiple_versions = False
     human_name = _("PICO-8")
-    platforms = [_("PICO-8")]
+    platform_dict = Runner.to_platform_dict([_("PICO-8")])
     game_options = [
         {
             "option": "main_file",
@@ -77,7 +77,6 @@ class pico8(Runner):
 
     def __init__(self, config=None):
         super().__init__(config)
-        self.runnable_alone = self.is_native
 
     @property
     def is_native(self):
@@ -132,14 +131,14 @@ class pico8(Runner):
     def get_run_data(self):
         return {"command": self.launch_args, "env": self.get_env(os_env=False)}
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         """Checks if pico8 runner is installed and if the pico8 executable available."""
         if self.is_native and system.path_exists(self.runner_config.get("runner_executable")):
             return True
         return system.path_exists(os.path.join(settings.RUNNER_DIR, "pico8/web/player.html"))
 
     def prelaunch(self):
-        if not self.game_config.get("main_file") and self.is_installed():
+        if not self.game_config.get("main_file") and self.is_installed(suppress_allowed=False):
             return True
         if os.path.exists(os.path.join(settings.RUNNER_DIR, "pico8/cartridges", "tmp.p8.png")):
             os.remove(os.path.join(settings.RUNNER_DIR, "pico8/cartridges", "tmp.p8.png"))
@@ -169,7 +168,7 @@ class pico8(Runner):
                         os.remove(cartPath + ".download")
                     downloadCompleted = True
 
-                dl = Downloader(
+                dl = SimpleDownloader(
                     downloadUrl,
                     cartPath + ".download",
                     True,
@@ -179,7 +178,7 @@ class pico8(Runner):
 
                 # Wait for download to complete or continue if it exists (to work in offline mode)
                 while not os.path.exists(cartPath):
-                    if downloadCompleted or dl.state == Downloader.ERROR:
+                    if downloadCompleted or dl.state == BaseDownloader.ERROR:
                         logger.error("Could not download cartridge from %s", downloadUrl)
                         return False
                     sleep(0.1)
@@ -194,7 +193,7 @@ class pico8(Runner):
             if not os.path.exists(enginePath):
                 downloadUrl = "https://www.lexaloffle.com/bbs/" + self.runner_config.get("engine") + ".js"
                 system.create_folder(os.path.dirname(enginePath))
-                dl = Downloader(downloadUrl, enginePath, True)
+                dl = SimpleDownloader(downloadUrl, enginePath, True)
                 dl.start()
                 dl.join()
 
@@ -202,7 +201,7 @@ class pico8(Runner):
         launch_info = {}
         launch_info["env"] = self.get_env(os_env=False)
 
-        game_data = get_game_by_field(self.config.game_config_id, "configpath")
+        game_data = get_game_by_field(self.config.game_config_id, "configpath") or {}
 
         command = self.launch_args
 

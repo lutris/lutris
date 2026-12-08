@@ -1,11 +1,12 @@
 """Widget generators and their signal handlers"""
 
 import os
+from abc import abstractmethod
 
 # Standard Library
 # pylint: disable=no-member,too-many-public-methods
 from gettext import gettext as _
-from typing import Any, Dict, Optional
+from typing import Any
 
 # Third Party Libraries
 from gi.repository import Gtk, Pango
@@ -17,11 +18,11 @@ from lutris.game import Game
 from lutris.gui.config.widget_generator import WidgetGenerator
 from lutris.gui.widgets.common import VBox
 from lutris.runners import InvalidRunnerError, import_runner
+from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
-from lutris.util.wine.wine import clear_wine_version_cache
 
 
-def set_option_wrapper_style_class(wrapper: Gtk.Widget, class_name: Optional[str]):
+def set_option_wrapper_style_class(wrapper: Gtk.Widget, class_name: str | None):
     """Sets a particular CSS class on a wrapper, and removes any other classes that start
     with 'option-wrapper-' so there's only one o these classes."""
     style_context = wrapper.get_style_context()
@@ -34,30 +35,12 @@ def set_option_wrapper_style_class(wrapper: Gtk.Widget, class_name: Optional[str
         style_context.add_class(class_name)
 
 
-class ConfigBox(VBox):
-    """Dynamically generate a vbox built upon on a python dict."""
+class AdvancedSettingsBox(VBox):
+    """Intermediate vbox class for expsoing the Advanced Visibility options"""
 
-    config_section = NotImplemented
-
-    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game = None, **kwargs) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.options = []
-        self.config_level = config_level
-        self.lutris_config = lutris_config
-        self.game = game
-        self.config = None
-        self.raw_config = None
-        self.files = []
-        self.files_list_store = None
-        self._widget_generator = None
         self._advanced_visibility = False
-        self._filter = ""
-        self._filter_text = ""
-
-        self.no_options_label = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        self.no_options_label.set_line_wrap(True)
-        self.no_options_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.pack_end(self.no_options_label, True, True, 0)
 
     @property
     def advanced_visibility(self):
@@ -69,6 +52,37 @@ class ConfigBox(VBox):
         contains only 'advanced' options."""
         self._advanced_visibility = value
         self.update_widgets()
+
+    @abstractmethod
+    def update_widgets(self):
+        """Updates widgets on visibility change; this method must be
+        implemented by a subclass."""
+        raise NotImplementedError()
+
+
+class ConfigBox(AdvancedSettingsBox):
+    """Dynamically generate a vbox built upon on a python dict."""
+
+    config_section = NotImplemented
+
+    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game | None = None, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.options = []
+        self.config_level = config_level
+        self.lutris_config = lutris_config
+        self.game = game
+        self.config = None
+        self.raw_config = None
+        self.files = []
+        self.files_list_store = None
+        self._widget_generator = None
+        self._filter = ""
+        self._filter_text = ""
+
+        self.no_options_label = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.no_options_label.set_line_wrap(True)
+        self.no_options_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.pack_end(self.no_options_label, True, True, 0)
 
     @property
     def filter(self) -> str:
@@ -92,7 +106,7 @@ class ConfigBox(VBox):
         icon = Gtk.Image.new_from_icon_name("dialog-information", Gtk.IconSize.MENU)
         help_box.pack_start(icon, False, False, 5)
 
-        title_label = Gtk.Label("<i>%s</i>" % text)
+        title_label = Gtk.Label(label="<i>%s</i>" % text)
         title_label.set_line_wrap(True)
         title_label.set_alignment(0, 0.5)
         title_label.set_use_markup(True)
@@ -113,7 +127,7 @@ class ConfigBox(VBox):
 
         if self.game and self.game.directory:
             gen.default_directory = self.game.directory
-        elif self.game and self.game.has_runner:
+        elif self.game and self.game.has_runner and self.game.runner.has_working_dir:
             gen.default_directory = self.game.runner.working_dir
         elif self.lutris_config:
             gen.default_directory = self.lutris_config.system_config.get("game_path") or os.path.expanduser("~")
@@ -131,13 +145,13 @@ class ConfigBox(VBox):
             if is_advanced:
                 # Record that we hid this because it was advanced, not because of ordinary
                 # visibility
-                option_container.lutris_advanced_hidden = True
+                option_container.lutris_advanced_hidden = True  # type:ignore[attr-defined]
                 return False
 
         filter_text = self._filter_text
         if filter_text and hasattr(option_container, "lutris_option_label"):
             label = option_container.lutris_option_label.casefold()
-            helptext = option_container.lutris_option_helptext.casefold()
+            helptext = option_container.lutris_option_helptext.casefold()  # type:ignore[attr-defined]
             if filter_text not in label and filter_text not in helptext:
                 return False
 
@@ -196,11 +210,12 @@ class RunnerBox(ConfigBox):
 
     config_section = "runner"
 
-    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game = None, **kwargs):
+    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game | None = None, **kwargs):
         ConfigBox.__init__(self, config_level, lutris_config, game, **kwargs)
+        self._loading_spinner: Gtk.Spinner | None = None
 
         try:
-            self.runner = import_runner(self.lutris_config.runner_slug)()
+            self.runner = import_runner(self.lutris_config.runner_slug)() if self.lutris_config.runner_slug else None
         except InvalidRunnerError:
             self.runner = None
         if self.runner:
@@ -208,14 +223,49 @@ class RunnerBox(ConfigBox):
 
         if lutris_config.level == "game":
             self.generate_top_info_box(
-                _("If modified, these options supersede the same options from " "the base runner configuration.")
+                _("If modified, these options supersede the same options from the base runner configuration.")
             )
 
     def generate_widgets(self):
-        # Better safe than sorry - we search of Wine versions in directories
-        # we do not control, so let's keep up to date more aggresively.
-        clear_wine_version_cache()
-        return super().generate_widgets()
+        """Generates the widgets, and reloads what the runner builds its options from, like
+        the Wine versions which we search for in directories we do not control. That search
+        can take seconds when a drive has to spin up, so it's done on a worker thread: the
+        widgets are shown at once from what we already know and updated if anything changed.
+        We only wait for the search (with a spinner) if there's nothing to show yet."""
+        if not self.runner:
+            super().generate_widgets()
+        elif self.runner.are_options_loaded:
+            super().generate_widgets()
+            AsyncCall(self.runner.reload_options, self._on_options_reloaded)
+        else:
+            self._loading_spinner = Gtk.Spinner(visible=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            self._loading_spinner.start()
+            self.pack_start(self._loading_spinner, True, True, 0)
+            AsyncCall(self.runner.reload_options, self._on_options_loaded)
+
+    def _on_options_loaded(self, _changed: bool, error: Exception | None) -> None:
+        """Called when the options we had to wait for are loaded, to finally show them."""
+        if error:
+            logger.error("Failed to load the options of %s: %s", self.lutris_config.runner_slug, error)
+
+        if self._loading_spinner:
+            self._loading_spinner.destroy()
+            self._loading_spinner = None
+
+        super().generate_widgets()
+
+    def _on_options_reloaded(self, changed: bool, error: Exception | None) -> None:
+        """Called when the options that are already shown are reloaded; this regenerates the
+        widgets whose choices are computed, in case those are among what changed."""
+        if error:
+            logger.error("Failed to reload the options of %s: %s", self.lutris_config.runner_slug, error)
+        elif changed:
+            gen = self.get_widget_generator()
+            for option_key, wrapper in list(gen.wrappers.items()):
+                option = gen.options[option_key]
+                if isinstance(wrapper, Gtk.Box) and callable(option.get("choices")):
+                    gen.generate_widget(option, wrapper=wrapper)
+            gen.update_widgets()
 
 
 class SystemConfigBox(ConfigBox):
@@ -241,7 +291,7 @@ class SystemConfigBox(ConfigBox):
             )
         elif runner_slug:
             self.generate_top_info_box(
-                _("If modified, these options supersede the same options from " "the global preferences.")
+                _("If modified, these options supersede the same options from the global preferences.")
             )
 
 
@@ -255,7 +305,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
         self.config = parent.config
         self.raw_config = parent.raw_config
         self.lutris_config = parent.lutris_config
-        self.reset_buttons: Dict[str, Gtk.Button] = {}
+        self.reset_buttons: dict[str, Gtk.Button] = {}
 
     def get_setting(self, option_key: str, default: Any) -> Any:
         if option_key in self.config:
@@ -263,7 +313,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
         else:
             return default
 
-    def update_option_container(self, option, container: Gtk.Box, wrapper: Gtk.Box):
+    def update_option_container(self, option, container: Gtk.Container, wrapper: Gtk.Container) -> None:
         super().update_option_container(option, container, wrapper)
         option_key = option["option"]
 
@@ -278,7 +328,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
             else:
                 set_option_wrapper_style_class(wrapper, None)
 
-    def create_option_container(self, option: Dict[str, Any], wrapper: Gtk.Widget) -> Gtk.Widget:
+    def create_option_container(self, option: dict[str, Any], wrapper: Gtk.Widget) -> Gtk.Container:
         option_key = option["option"]
         reset_container = Gtk.Box(visible=True)
         reset_container.set_margin_left(18)
@@ -305,9 +355,9 @@ class ConfigWidgetGenerator(WidgetGenerator):
         reset_container.pack_end(placeholder, False, False, 5)
         return super().create_option_container(option, reset_container)
 
-    def get_visibility(self, option: Dict[str, Any]) -> bool:
+    def get_visibility(self, option: dict[str, Any]) -> bool:
         option_container = self.option_containers[option["option"]]
-        option_container.lutris_advanced_hidden = False
+        option_container.lutris_advanced_hidden = False  # type:ignore[attr-defined]
         option_visibility = super().get_visibility(option)
 
         if not option_visibility:
@@ -315,7 +365,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
         return self.parent.filter_widget(option_container)
 
-    def get_tooltip(self, option: Dict[str, Any], value: Any, default: Any):
+    def get_tooltip(self, option: dict[str, Any], value: Any, default: Any):
         tooltip = super().get_tooltip(option, value, default)
         option_key = option["option"]
         if value != default and option_key not in self.raw_config:
@@ -326,7 +376,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
     def update_widgets(self):
         super().update_widgets()
 
-        def get_no_options_message() -> Optional[str]:
+        def get_no_options_message() -> str | None:
             if self.option_containers:
                 for container in self.option_containers.values():
                     if container.get_visible():
@@ -334,7 +384,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
                 if self.parent.filter:
                     return _("No options match '%s'") % self.parent.filter
-                elif any(c.lutris_advanced_hidden for c in self.option_containers.values()):
+                elif any(c.lutris_advanced_hidden for c in self.option_containers.values()):  # type:ignore[attr-defined]
                     return _("Only advanced options available")
 
             return _("No options available")

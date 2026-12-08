@@ -3,14 +3,20 @@
 import os
 from collections import OrderedDict
 from gettext import gettext as _
+from gettext import pgettext as C_
+from typing import TYPE_CHECKING, Any, cast
 
 from lutris import runners
 from lutris.util import linux, system
 from lutris.util.display import DISPLAY_MANAGER, SCREEN_SAVER_INHIBITOR, is_compositing_enabled, is_display_x11
-from lutris.util.graphics.gpu import GPUS
+from lutris.util.graphics.gpu import get_gpus
+from lutris.util.sniper import get_sniper_run_command
+
+if TYPE_CHECKING:
+    from lutris.config import LutrisConfig
 
 
-def get_resolution_choices():
+def get_resolution_choices() -> list[tuple[str, str]]:
     """Return list of available resolutions as label, value tuples
     suitable for inclusion in drop-downs.
     """
@@ -20,12 +26,12 @@ def get_resolution_choices():
     return resolution_choices
 
 
-def get_locale_choices():
+def get_locale_choices() -> list[tuple[str, str]]:
     """Return list of available locales as label, value tuples
     suitable for inclusion in drop-downs.
     """
     return [
-        (_("System"), ""),
+        (C_("locale", "System"), ""),
         (_("Chinese"), "zh_CN.utf8"),
         (_("Croatian"), "hr_HR.utf8"),
         (_("Dutch"), "nl_NL.utf8"),
@@ -46,14 +52,14 @@ def get_locale_choices():
     ]
 
 
-def get_gpu_list():
+def get_gpu_list() -> list[tuple[str, str]]:
     choices = [(_("Auto"), "")]
-    for card, gpu in GPUS.items():
+    for card, gpu in get_gpus().items():
         choices.append((gpu.short_name, card))
     return choices
 
 
-def get_output_choices():
+def get_output_choices() -> list[tuple[str, str]]:
     """Return list of outputs for drop-downs"""
     displays = DISPLAY_MANAGER.get_display_names()
     output_choices = list(zip(displays, displays))
@@ -62,7 +68,7 @@ def get_output_choices():
     return output_choices
 
 
-def get_output_list():
+def get_output_list() -> list[tuple[str, str]]:
     """Return a list of output with their index.
     This is used to indicate to SDL 1.2 which monitor to use.
     """
@@ -75,7 +81,28 @@ def get_output_list():
     return choices
 
 
-system_options = [  # pylint: disable=invalid-name
+def _is_not_wine_runner(_option_key: str, config: "LutrisConfig") -> bool:
+    """Hide option for Wine-based runners since they already use Sniper via umu."""
+    if not config.runner_slug:
+        return True
+    try:
+        from lutris.runners.wine import wine
+
+        runner = runners.import_runner(config.runner_slug)
+        return not issubclass(runner, wine)
+    except (runners.InvalidRunnerError, ImportError):
+        return True
+
+
+def _is_cloud_sync_game(_option_key: str, config: "LutrisConfig") -> bool:
+    """Show cloud sync option at system level, or at game level only for GOG games."""
+    if config.level != "game":
+        return True
+
+    return cast(str, config.game_level.get("service")) == "gog"
+
+
+system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     {
         "section": _("Lutris"),
         "option": "game_path",
@@ -104,7 +131,31 @@ system_options = [  # pylint: disable=invalid-name
         "type": "bool",
         "label": _("Prefer system libraries"),
         "default": True,
-        "help": _("When the runtime is enabled, prioritize the system libraries" " over the provided ones."),
+        "help": _("When the runtime is enabled, prioritize the system libraries over the provided ones."),
+    },
+    {
+        "section": _("Lutris"),
+        "option": "use_sniper_runtime",
+        "type": "bool",
+        "label": _("Use Sniper runtime"),
+        "default": False,
+        "condition": lambda: get_sniper_run_command() is not None,
+        "visible": _is_not_wine_runner,
+        "help": _(
+            "Run the game inside the Steam Sniper runtime (pressure-vessel container). "
+            "This replaces the Lutris runtime with Valve's curated library set. "
+            "Requires umu-launcher or Steam to be installed."
+        ),
+    },
+    {
+        "section": _("Lutris"),
+        "option": "cloud_save_sync",
+        "type": "bool",
+        "label": _("Cloud save sync"),
+        "default": True,
+        "scope": ["system", "game"],
+        "visible": _is_cloud_sync_game,
+        "help": _("Automatically synchronize cloud saves for services that support it (currently GOG)."),
     },
     {
         "section": _("Display"),
@@ -113,7 +164,7 @@ system_options = [  # pylint: disable=invalid-name
         "label": _("GPU"),
         "choices": get_gpu_list,
         "default": "",
-        "condition": lambda: len(GPUS) > 1,
+        "condition": lambda: len(get_gpus()) > 1,
         "help": _("GPU to use to run games"),
     },
     {
@@ -148,21 +199,17 @@ system_options = [  # pylint: disable=invalid-name
         "advanced": True,
         "available": is_display_x11,
         "condition": is_compositing_enabled(),
-        "help": _("Disable desktop effects while game is running, " "reducing stuttering and increasing performance"),
+        "help": _("Disable desktop effects while game is running, reducing stuttering and increasing performance"),
     },
     {
         "section": _("Display"),
         "option": "disable_screen_saver",
-        "label": _("Disable screen saver"),
+        "label": _("Prevent sleep"),
         "type": "bool",
         "default": SCREEN_SAVER_INHIBITOR is not None,
         "advanced": True,
         "condition": SCREEN_SAVER_INHIBITOR is not None,
-        "help": _(
-            "Disable the screen saver while a game is running. "
-            "Requires the screen saver's functionality "
-            "to be exposed over DBus."
-        ),
+        "help": _("Prevents the computer from suspending when a game is running."),
     },
     {
         "section": _("Display"),
@@ -213,7 +260,7 @@ system_options = [  # pylint: disable=invalid-name
         "label": _("Enable Gamescope"),
         "default": False,
         "condition": system.can_find_executable("gamescope") and linux.LINUX_SYSTEM.nvidia_gamescope_support(),
-        "help": _("Use gamescope to draw the game window isolated from your desktop.\n" "Toggle fullscreen: Super + F"),
+        "help": _("Use gamescope to draw the game window isolated from your desktop.\nToggle fullscreen: Super + F"),
     },
     {
         "section": _("Gamescope"),
@@ -224,7 +271,7 @@ system_options = [  # pylint: disable=invalid-name
         "default": False,
         "conditional_on": "gamescope",
         "condition": bool(system.can_find_executable("gamescope")),
-        "help": _("Enable HDR for games that support it.\n" "Requires Plasma 6 and VK_hdr_layer."),
+        "help": _("Enable HDR for games that support it.\nRequires Plasma 6 and VK_hdr_layer."),
     },
     {
         "section": _("Gamescope"),
@@ -265,7 +312,7 @@ system_options = [  # pylint: disable=invalid-name
         "choices": DISPLAY_MANAGER.get_resolutions,
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
-        "help": _("Set the maximum resolution used by the game.\n" "\n" "<b>Custom Resolutions:</b> (width)x(height)"),
+        "help": _("Set the maximum resolution used by the game.\n\n<b>Custom Resolutions:</b> (width)x(height)"),
     },
     {
         "section": _("Gamescope"),
@@ -280,7 +327,7 @@ system_options = [  # pylint: disable=invalid-name
         "default": "-f",
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
-        "help": _("Run gamescope in fullscreen, windowed or borderless mode\n" "Toggle fullscreen : Super + F"),
+        "help": _("Run gamescope in fullscreen, windowed or borderless mode\nToggle fullscreen : Super + F"),
     },
     {
         "section": _("Gamescope"),
@@ -291,7 +338,7 @@ system_options = [  # pylint: disable=invalid-name
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
         "help": _(
-            "Use AMD FidelityFX™ Super Resolution 1.0 for upscaling.\n" "Upscaler sharpness from 0 (max) to 20 (min)."
+            "Use AMD FidelityFX™ Super Resolution 1.0 for upscaling.\nUpscaler sharpness from 0 (max) to 20 (min)."
         ),
     },
     {
@@ -313,7 +360,7 @@ system_options = [  # pylint: disable=invalid-name
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
         "help": _(
-            "Set additional flags for gamescope (if available).\n" "See 'gamescope --help' for a full list of options."
+            "Set additional flags for gamescope (if available).\nSee 'gamescope --help' for a full list of options."
         ),
     },
     {
@@ -350,7 +397,7 @@ system_options = [  # pylint: disable=invalid-name
         "default": False,
         "advanced": True,
         "condition": system.can_find_executable("pulseaudio") or system.can_find_executable("pipewire-pulse"),
-        "help": _("Set the environment variable PULSE_LATENCY_MSEC=60 " "to improve audio quality on some games"),
+        "help": _("Set the environment variable PULSE_LATENCY_MSEC=60 to improve audio quality on some games"),
     },
     {
         "section": _("Input"),
@@ -377,8 +424,7 @@ system_options = [  # pylint: disable=invalid-name
         "label": _("SDL2 gamepad mapping"),
         "advanced": True,
         "help": _(
-            "SDL_GAMECONTROLLERCONFIG mapping string or path to a custom "
-            "gamecontrollerdb.txt file containing mappings."
+            "SDL_GAMECONTROLLERCONFIG mapping string or path to a custom gamecontrollerdb.txt file containing mappings."
         ),
     },
     {
@@ -430,7 +476,7 @@ system_options = [  # pylint: disable=invalid-name
         "type": "string",
         "label": _("Command prefix"),
         "advanced": True,
-        "help": _("Command line instructions to add in front of the game's " "execution command."),
+        "help": _("Command line instructions to add in front of the game's execution command."),
     },
     {
         "section": _("Game execution"),
@@ -505,53 +551,16 @@ system_options = [  # pylint: disable=invalid-name
             "unplugging)"
         ),
     },
-    {
-        "section": _("Xephyr (Deprecated, use Gamescope)"),
-        "option": "xephyr",
-        "label": _("Use Xephyr"),
-        "type": "choice",
-        "choices": (
-            (_("Off"), "off"),
-            (_("8BPP (256 colors)"), "8bpp"),
-            (_("16BPP (65536 colors)"), "16bpp"),
-            (_("24BPP (16M colors)"), "24bpp"),
-        ),
-        "default": "off",
-        "available": is_display_x11,
-        "advanced": True,
-        "help": _("Run program in Xephyr to support 8BPP and 16BPP color modes"),
-    },
-    {
-        "section": _("Xephyr (Deprecated, use Gamescope)"),
-        "option": "xephyr_resolution",
-        "type": "string",
-        "label": _("Xephyr resolution"),
-        "available": is_display_x11,
-        "advanced": True,
-        "help": _("Screen resolution of the Xephyr server"),
-    },
-    {
-        "section": _("Xephyr (Deprecated, use Gamescope)"),
-        "option": "xephyr_fullscreen",
-        "type": "bool",
-        "label": _("Xephyr Fullscreen"),
-        "default": True,
-        "available": is_display_x11,
-        "advanced": True,
-        "help": _("Open Xephyr in fullscreen (at the desktop resolution)"),
-    },
 ]
 
 
-def with_runner_overrides(runner_slug):
+def with_runner_overrides(runner_slug: str) -> list[dict[str, Any]]:
     """Return system options updated with overrides from given runner."""
     options = system_options
     try:
-        runner = runners.import_runner(runner_slug)
+        runner = runners.import_runner(runner_slug)()
     except runners.InvalidRunnerError:
         return options
-    if not getattr(runner, "system_options_override"):
-        runner = runner()
     if runner.system_options_override:
         opts_dict = OrderedDict((opt["option"], opt) for opt in options)
         for option in runner.system_options_override:

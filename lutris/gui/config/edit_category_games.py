@@ -1,6 +1,5 @@
 # pylint: disable=no-member
 from gettext import gettext as _
-from typing import Dict, Set
 
 from gi.repository import Gtk
 
@@ -20,7 +19,8 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         self.category = category["name"]
         self.category_id = category["id"]
         self.available_games = sorted(
-            [Game(x["id"]) for x in games_db.get_games()], key=lambda g: (g.is_installed, get_natural_sort_key(g.name))
+            [Game(x["id"]) for x in games_db.get_games()],
+            key=lambda g: (g.is_installed, get_natural_sort_key(g.name)),
         )
         self.category_games = {
             game_id: Game(game_id) for game_id in categories_db.get_game_ids_for_categories([self.category])
@@ -32,7 +32,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         self.vbox.set_homogeneous(False)
         self.vbox.set_spacing(10)
         name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        name_label = Gtk.Label(_("Name"))
+        name_label = Gtk.Label(label=_("Name"))
         self.name_entry = Gtk.Entry()
         self.name_entry.set_text(self.category)
         name_box.pack_start(name_label, False, False, 0)
@@ -89,16 +89,19 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         """Save game info and destroy widget."""
         old_name: str = self.category
         new_name: str = categories_db.strip_category_name(self.name_entry.get_text())
-        category_games_ids: Set[str] = set(self.category_games.keys())
+        category_games_ids: set[str] = set(self.category_games.keys())
 
         # Work out which games hae been added or removed from the category
-        unchecked_game_ids: Set[str] = set()
-        checked_game_ids: Set[str] = set()
-        updated_games: Dict[str, Game] = {}
+        unchecked_game_ids: set[str] = set()
+        checked_game_ids: set[str] = set()
+        updated_games: dict[str, Game] = {}
 
         for game_checkbox in self.grid.get_children():
             label = game_checkbox.get_label()
-            game_id = games_db.get_game_by_field(label, "name")["id"]
+            db_game = games_db.get_game_by_field(label, "name")
+            if not db_game:
+                continue
+            game_id = db_game["id"]
             if game_checkbox.get_active():
                 checked_game_ids.add(game_id)
             else:
@@ -117,7 +120,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
                     {
                         "title": _("Merge the category '%s' into '%s'?") % (old_name, new_name),
                         "question": _(
-                            "If you rename this category, it will be combined with '%s'. " "Do you want to merge them?"
+                            "If you rename this category, it will be combined with '%s'. Do you want to merge them?"
                         )
                         % new_name,
                         "parent": self,
@@ -134,9 +137,11 @@ class EditCategoryGamesDialog(SavableModelessDialog):
                 categories_db.redefine_category(self.category_id, new_name)
                 old_name = new_name
 
-                for game_id, game in self.category_games.items():
-                    if game_id not in added_game_ids and game_id not in removed_game_ids:
-                        updated_games[game_id] = game
+                updated_games = {
+                    game_id: game
+                    for game_id, game in self.category_games.items()
+                    if game_id not in added_game_ids and game_id not in removed_game_ids
+                }
 
         # Apply category changes and fire GAME_UPDATED as needed after everything
         for game_id in added_game_ids:

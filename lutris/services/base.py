@@ -4,7 +4,7 @@ import os
 import shutil
 from gettext import gettext as _
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from gi.repository import Gio
 
@@ -47,6 +47,7 @@ class LutrisIcon(LutrisBanner):
     dest_path = settings.ICON_PATH
     file_patterns = ["lutris_%s.png"]
     api_field = "icon"
+    can_be_fallback = False
 
     @property
     def custom_media_storage_size(self):
@@ -54,6 +55,9 @@ class LutrisIcon(LutrisBanner):
 
     def run_system_update_desktop_icons(self):
         system.update_desktop_icons()
+
+    def get_fallback_media_path(self, services):
+        return None
 
 
 class LutrisCoverart(ServiceMedia):
@@ -111,7 +115,8 @@ class BaseService:
 
     def is_launchable(self):
         if self.client_installer:
-            return bool(get_game_by_field(self.client_installer, "slug"))
+            db_launcher = get_game_by_field(self.client_installer, "slug")
+            return bool(db_launcher and db_launcher.get("installed"))
         return False
 
     def get_launcher(self):
@@ -140,8 +145,15 @@ class BaseService:
             try:
                 self.is_loading = True
 
-                self.wipe_game_cache()
-                self.load()
+                # load() saves games as it goes, so it can't be made all-or-nothing. If it fails,
+                # put back what was there before instead of leaving the library emptied or half-filled.
+                previous_games = ServiceGameCollection.get_for_service(self.id)
+                try:
+                    self.wipe_game_cache()
+                    self.load()
+                except Exception:
+                    self._restore_games(previous_games)
+                    raise
                 self.load_icons()
                 self.add_installed_games()
                 logger.debug("'%s' games reloaded", self.name)
@@ -155,6 +167,13 @@ class BaseService:
 
         SERVICE_GAMES_LOADING.fire(self)
         AsyncCall(do_reload, reload_cb)
+
+    def _restore_games(self, games):
+        """Put back the cached games of this service after a failed reload"""
+        try:
+            ServiceGameCollection.replace_for_service(self.id, games)
+        except Exception:
+            logger.exception("Unable to restore the '%s' games after a failed reload", self.name)
 
     def load(self):
         logger.warning("Load method not implemented")
@@ -183,11 +202,11 @@ class BaseService:
     def get_update_installers(self, db_game):
         return []
 
-    def generate_installer(self, db_game: Dict[str, Any]) -> Dict[str, Any]:
+    def generate_installer(self, db_game: dict[str, Any]) -> dict[str, Any]:
         """Used to generate an installer from the data returned from the services"""
         return {}
 
-    def generate_installers(self, db_game: Dict[str, Any]) -> List[dict]:
+    def generate_installers(self, db_game: dict[str, Any]) -> list[dict]:
         """Used to generate a list of installers to choose from, from the data returned from the services
         By default this is just the installer from generate_installer(), and if overridden to return
         more than one, then generate_installer must be overridden ti pick a default installer."""
@@ -210,13 +229,23 @@ class BaseService:
 
         BusyAsyncCall(self.get_installers_from_api, on_installers_ready, appid)
 
-    def get_installer_files(self, installer, installer_file_id, selected_extras):
-        """Used to obtains the content files from the service, when an 'N/A' file is left in
-        the installer. This handles 'extras', and must return a tuple; first a list of
-        InstallerFile or InstallerFileCollection objects that are for the files themselves,
-        and then a list of such objects for the extras. This separation allows us to generate
-        extra installer script steps to move the extras in."""
-        return [], []
+    def get_installer_files(self, installer, installer_file_id):
+        """Used to obtain the content files from the service, when an 'N/A' file is left in
+        the installer. Returns a list of InstallerFile or InstallerFileCollection objects
+        for the game content files."""
+        return []
+
+    def get_dlc_installers_runner(self, db_game, runner, only_owned=True) -> list[dict[str, Any]]:
+        """Return DLC installers for requested runner
+        only_owned=True only return installers for owned DLC (default)"""
+        return []
+
+    def get_extras_files(self, installer, selected_extras):
+        """Download the selected extras for a game. Returns a list of InstallerFile objects.
+
+        Only services with has_extras=True should override this; the base
+        implementation raises UnavailableGameError."""
+        raise NotImplementedError(_("This service does not support extras"))
 
     def match_game(self, service_game, lutris_game):
         """Match a service game to a lutris game referenced by its slug"""
@@ -382,7 +411,7 @@ class BaseService:
         """Services can implement this method to scan for locally
         installed games and add them to lutris.
 
-        This runs on a worker thread, and must trigger UI actions -
+        This runs on a worker thread, and must no trigger UI actions -
         so no emitting signals here.
         """
 
@@ -390,7 +419,7 @@ class BaseService:
         """Specific services should implement this"""
         return ""
 
-    def get_game_platforms(self, db_game: dict) -> List[str]:
+    def get_game_platforms(self, db_game: dict) -> list[str]:
         """Interprets the database record for this game from this service
         to extract its platform, or returns an empty list if this is not available."""
         return []
@@ -408,6 +437,10 @@ class BaseService:
         if game.service == self.id and game.appid:
             return ServiceGameCollection.get_game(self.id, game.appid)
         return None
+
+    def get_store_url(self, db_game: dict) -> str:
+        """Return a URL to the game's store page on this service, or empty string."""
+        return ""
 
     def get_game_release_date(self, db_game: dict):
         """Services can implement this method so games that are not in the
@@ -434,6 +467,12 @@ class OnlineService(BaseService):
     login_window_height = 500
     login_user_agent = settings.DEFAULT_USER_AGENT
     redirect_uris = NotImplemented
+
+    def is_login_complete(self, url):
+        """Check if the given URL indicates that login is complete.
+        Override this for services where simple startswith matching on
+        redirect_uris is not sufficient."""
+        return any(url.startswith(r) for r in self.redirect_uris)
 
     @property
     def credential_files(self):

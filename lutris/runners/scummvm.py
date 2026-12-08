@@ -1,7 +1,7 @@
 import os
 import subprocess
 from gettext import gettext as _
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from lutris import settings
 from lutris.config import LutrisConfig
@@ -22,7 +22,7 @@ _supported_scale_factors = {
 }
 
 
-def _get_opengl_warning(_option_key: str, config: LutrisConfig) -> Optional[str]:
+def _get_opengl_warning(_option_key: str, config: LutrisConfig) -> str | None:
     runner_config = config.runner_config
     if "scaler" in runner_config and "renderer" in runner_config:
         renderer = runner_config["renderer"]
@@ -34,7 +34,7 @@ def _get_opengl_warning(_option_key: str, config: LutrisConfig) -> Optional[str]
     return None
 
 
-def _get_scale_factor_warning(_option_key: str, config: LutrisConfig) -> Optional[str]:
+def _get_scale_factor_warning(_option_key: str, config: LutrisConfig) -> str | None:
     """Generate a warning message for when the scaler and scale-factor can't be used together."""
     runner_config = config.runner_config
     if "scaler" in runner_config and "scale-factor" in runner_config:
@@ -53,7 +53,7 @@ def _get_scale_factor_warning(_option_key: str, config: LutrisConfig) -> Optiona
 class scummvm(Runner):
     description = _("Engine for point-and-click games.")
     human_name = _("ScummVM")
-    platforms = [_("Linux")]
+    platform_dict = Runner.to_platform_dict([_("Linux")])
     runnable_alone = True
     runner_executable = "scummvm/bin/scummvm"
     flatpak_id = "org.scummvm.ScummVM"
@@ -154,7 +154,7 @@ class scummvm(Runner):
             ],
             "warning": _get_opengl_warning,
             "help": _(
-                "The algorithm used to scale up the game's base " "resolution, resulting in different visual styles. "
+                "The algorithm used to scale up the game's base resolution, resulting in different visual styles. "
             ),
         },
         {
@@ -282,8 +282,7 @@ class scummvm(Runner):
             "type": "string",
             "label": _("Engine speed"),
             "help": _(
-                "Sets frames per second limit (0 - 100) for Grim Fandango "
-                "or Escape from Monkey Island (default: 60)."
+                "Sets frames per second limit (0 - 100) for Grim Fandango or Escape from Monkey Island (default: 60)."
             ),
             "advanced": True,
         },
@@ -361,8 +360,7 @@ class scummvm(Runner):
                 ("rwopl3", "rwopl3"),
             ],
             "help": _(
-                "Chooses which emulator is used by ScummVM when the AdLib emulator "
-                "is chosen as the Preferred device."
+                "Chooses which emulator is used by ScummVM when the AdLib emulator is chosen as the Preferred device."
             ),
             "advanced": True,
         },
@@ -482,7 +480,7 @@ class scummvm(Runner):
     def game_path(self):
         return self.game_config.get("path")
 
-    def get_extra_libs(self) -> List[str]:
+    def get_extra_libs(self) -> list[str]:
         """Scummvm runner ships additional libraries, they may be removed in a future version."""
         try:
             base_runner_path = os.path.join(settings.RUNNER_DIR, "scummvm")
@@ -495,7 +493,7 @@ class scummvm(Runner):
 
         return []
 
-    def get_command(self) -> List[str]:
+    def get_command(self) -> list[str]:
         command = super().get_command()
         if not command:
             return []
@@ -518,7 +516,7 @@ class scummvm(Runner):
 
         return data_dir
 
-    def get_run_data(self) -> Dict[str, Any]:
+    def get_run_data(self) -> dict[str, Any]:
         env = self.get_env()
         lib_paths = filter(None, self.get_extra_libs() + [env.get("LD_LIBRARY_PATH")])
         if lib_paths:
@@ -544,7 +542,8 @@ class scummvm(Runner):
         args = self.game_config.get("args") or ""
         for arg in split_arguments(args):
             command.append(arg)
-        command.append(self.game_config.get("game_id"))
+        if self.game_config.get("game_id"):
+            command.append(self.game_config.get("game_id"))
         output = {"command": command}
 
         extra_libs = self.get_extra_libs()
@@ -553,7 +552,7 @@ class scummvm(Runner):
 
         return output
 
-    def get_game_list(self) -> List[List[str]]:
+    def get_game_list(self) -> list[list[str]]:
         """Return the entire list of games supported by ScummVM."""
         with subprocess.Popen(
             self.get_command() + ["--list-games"], stdout=subprocess.PIPE, encoding="utf-8", universal_newlines=True
