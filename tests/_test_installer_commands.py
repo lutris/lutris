@@ -1,0 +1,277 @@
+import os
+import sys
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import yaml
+
+from lutris.installer.commands import normalize_accepted_return_code
+from lutris.installer.errors import ScriptingError
+from lutris.installer.interpreter import ScriptInterpreter
+from lutris.util.test_config import setup_test_environment
+
+setup_test_environment()
+
+
+class TestExecuteCommand(TestCase):
+    def setUp(self):
+        installer = {
+            "script": {"game": {"exe": "test"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "linux",
+        }
+        self.interpreter = ScriptInterpreter(installer)
+        process_patch = patch("lutris.installer.commands.MonitoredCommand")
+        self.process = process_patch.start()
+        self.addCleanup(process_patch.stop)
+        schedule_patch = patch("lutris.installer.commands.schedule_repeating_at_idle")
+        self.schedule = schedule_patch.start()
+        self.addCleanup(schedule_patch.stop)
+
+    def assert_invalid_command(self, params):
+        step = {"execute": params}
+        command_name, command, command_data = self.interpreter._map_command(step)
+        self.assertEqual(command_name, "execute")
+        with self.assertRaisesRegex(ScriptingError, "command.*string") as error:
+            command(command_data)
+        self.assertIs(error.exception.faulty_data, params)
+        self.process.assert_not_called()
+        self.schedule.assert_not_called()
+
+    def test_nested_list_from_yaml_reports_a_scripting_error(self):
+        step = yaml.safe_load("execute:\n  command:\n  - - 'pwd'\n")
+        self.assert_invalid_command(step["execute"])
+
+    def test_non_string_commands_report_scripting_errors(self):
+        for value in ([], {}, None, False, True, 0, 1, 1.5):
+            with self.subTest(command=value):
+                self.assert_invalid_command({"command": value})
+
+    def test_invalid_command_is_rejected_before_parsing_other_parameters(self):
+        params = {"command": [["pwd"]], "args": "'", "return_code": "7"}
+        self.assert_invalid_command(params)
+        self.assertEqual(params["return_code"], "7")
+
+    def test_string_command_keeps_shell_parsing_and_monitoring(self):
+        result = self.interpreter.execute({"command": "  echo Hello World! | cat  ", "disable_runtime": True})
+
+        self.assertEqual(result, "STOP")
+        self.assertEqual(self.process.call_args.args[0][1:], ["-c", "echo Hello World! | cat"])
+        self.assertEqual(self.process.call_args.kwargs["include_processes"], ["bash"])
+        self.assertEqual(self.process.return_value.accepted_return_code, "0")
+        self.process.return_value.start.assert_called_once_with()
+        self.schedule.assert_called_once_with(
+            self.interpreter._monitor_task, self.process.return_value, interval_seconds=1.0
+        )
+
+    def test_file_command_keeps_arguments_and_return_code(self):
+        params = {
+            "file": sys.executable,
+            "args": '-c "print(123)"',
+            "return_code": "7",
+            "disable_runtime": True,
+        }
+        result = self.interpreter.execute(params)
+
+        self.assertEqual(result, "STOP")
+        self.assertEqual(self.process.call_args.args[0], [sys.executable, "-c", "print(123)"])
+        self.assertEqual(self.process.call_args.kwargs["include_processes"], [])
+        self.assertEqual(self.process.return_value.accepted_return_code, "7")
+        self.process.return_value.start.assert_called_once_with()
+
+    def test_runtime_env_honours_prefer_system_libs(self):
+        for configured, expected in (({}, True), ({"prefer_system_libs": False}, False)):
+            with self.subTest(configured=configured):
+                with (
+                    patch("lutris.installer.commands.LutrisConfig") as config,
+                    patch("lutris.installer.commands.runtime.get_env", return_value={}) as get_env,
+                ):
+                    config.return_value.system_config = configured
+                    self.interpreter.execute({"command": "true"})
+                config.assert_called_once_with(runner_slug="linux")
+                get_env.assert_called_once_with(prefer_system_libs=expected)
+
+    def test_file_and_command_remain_mutually_exclusive(self):
+        with self.assertRaisesRegex(ScriptingError, "file and command can't be used at the same time"):
+            self.interpreter.execute({"file": sys.executable, "command": "echo test"})
+        self.process.assert_not_called()
+
+
+class TestMonitorTaskReturnCode(TestCase):
+    def setUp(self):
+        installer = {
+            "script": {"game": {"exe": "test"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "linux",
+        }
+        self.interpreter = ScriptInterpreter(installer)
+        iter_patch = patch.object(self.interpreter, "_iter_commands")
+        self.iter_commands = iter_patch.start()
+        self.addCleanup(iter_patch.stop)
+
+    def monitor(self, return_code, accepted_return_code):
+        command = Mock(is_running=False, return_code=return_code, accepted_return_code=accepted_return_code)
+        return self.interpreter._monitor_task(command)
+
+    def test_accepts_plain_return_code(self):
+        self.assertFalse(self.monitor("1", 1))
+        self.iter_commands.assert_called_once_with()
+
+    def test_accepts_legacy_raw_status(self):
+        # Scripts on lutris.net use these values, as int or str; each is an exit code * 256
+        for legacy, exit_code in ((256, "1"), ("50944", "199"), (65280, "255")):
+            with self.subTest(legacy=legacy):
+                self.assertFalse(self.monitor(exit_code, legacy))
+
+    def test_always_accepts_zero(self):
+        self.assertFalse(self.monitor("0", "7"))
+
+    def test_rejects_other_return_codes(self):
+        for return_code, accepted in (("2", 1), ("256", 256), ("-9", "0"), ("", "0")):
+            with self.subTest(return_code=return_code, accepted=accepted):
+                with self.assertRaisesRegex(ScriptingError, "Command exited with code"):
+                    self.monitor(return_code, accepted)
+        self.iter_commands.assert_not_called()
+
+
+class TestNormalizeAcceptedReturnCode(TestCase):
+    def test_normalizes(self):
+        cases = [(0, "0"), ("0", "0"), (1, "1"), (255, "255"), (256, "1"), ("768", "3"), (65280, "255"), (-9, "-9")]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                self.assertEqual(normalize_accepted_return_code(value), expected)
+
+    def test_leaves_non_numbers_alone(self):
+        self.assertEqual(normalize_accepted_return_code("abc"), "abc")
+        self.assertEqual(normalize_accepted_return_code(None), "None")
+
+
+class TestGogdlSetupPath(TestCase):
+    """gogdl appends installDirectory to --path for downloads only; update and
+    repair write into --path as given, so they must get the game directory."""
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.game_dir = os.path.join(self.tmp.name, "Some Game")
+        os.makedirs(self.game_dir)
+        os.makedirs(os.path.join(self.tmp.name, "pfx"))
+        open(os.path.join(self.game_dir, "goggame-1.info"), "w", encoding="utf-8").close()
+        installer = {
+            "script": {"game": {"exe": "test"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        self.interpreter = ScriptInterpreter(installer)
+        self.interpreter.target_path = self.tmp.name
+        self.interpreter.interpreter_ui_delegate = Mock()
+        run_patch = patch("lutris.installer.commands.run_gogdl")
+        self.run_gogdl = run_patch.start()
+        self.addCleanup(run_patch.stop)
+        post_patch = patch.object(ScriptInterpreter, "_apply_gogdl_post_install")
+        self.post_install = post_patch.start()
+        self.addCleanup(post_patch.stop)
+
+    def test_download_targets_parent_directory(self):
+        self.interpreter.gogdl_setup({"game_id": "1", "command": "download"})
+        self.assertEqual(self.run_gogdl.call_args.kwargs["path"], self.tmp.name)
+        self.post_install.assert_called_once_with(self.game_dir, "windows")
+
+    def test_update_and_repair_target_game_directory(self):
+        for command in ("update", "repair"):
+            with self.subTest(command=command):
+                self.interpreter.gogdl_setup({"game_id": "1", "command": command})
+                self.assertEqual(self.run_gogdl.call_args.kwargs["path"], self.game_dir)
+                self.post_install.assert_called_with(self.game_dir, "windows")
+
+    def run_repair_or_update(self, command, nothing_to_do=False, broken_files=None):
+        outcome = self.run_gogdl.return_value
+        outcome.nothing_to_do = nothing_to_do
+        outcome.broken_files = broken_files
+        self.interpreter.gogdl_setup({"game_id": "1", "command": command})
+        return self.interpreter.install_complete_text
+
+    def test_completion_text_reports_outcome(self):
+        self.assertIn("nothing needed repairing", self.run_repair_or_update("repair", nothing_to_do=True))
+        self.assertIn("repaired: 3", self.run_repair_or_update("repair", broken_files=3))
+        self.assertIn("were repaired", self.run_repair_or_update("repair"))
+        self.assertIn("already up to date", self.run_repair_or_update("update", nothing_to_do=True))
+
+    def test_completion_text_left_alone_after_real_update(self):
+        self.assertIsNone(self.run_repair_or_update("update"))
+
+
+class TestCheckPathWithinTarget(TestCase):
+    def setUp(self):
+        installer = {
+            "script": {"game": {"exe": "test"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "linux",
+        }
+        self.delegate = Mock()
+        self.delegate.service = None
+        self.delegate.appid = None
+        self.interpreter = ScriptInterpreter(installer, self.delegate)
+        self.interpreter.target_path = "/games/test"
+        steam_patch = patch("lutris.installer.interpreter.steam")
+        steam_patch.start().steam.return_value.steam_data_dir = "/steam"
+        self.addCleanup(steam_patch.stop)
+
+    def check(self, path, **kwargs):
+        self.interpreter._check_path_within_target(path, "test", **kwargs)
+
+    def test_trusted_directories_do_not_prompt(self):
+        for path in (
+            "/games/test",
+            "/games/test/data/file.txt",
+            os.path.join(self.interpreter.cache_path, "patch"),
+            "/steam/steamapps/common/Game/steam_appid.txt",
+        ):
+            with self.subTest(path=path):
+                self.check(path)
+        self.delegate.prompt_for_external_path.assert_not_called()
+
+    def test_parent_reference_out_of_game_directory_prompts(self):
+        self.delegate.prompt_for_external_path.return_value = True
+        self.check("/games/test/../steam/drive_c/file.dll")
+        self.delegate.prompt_for_external_path.assert_called_once_with(
+            "test", "/games/test/../steam/drive_c/file.dll", "/games/test"
+        )
+
+    def test_denied_path_raises(self):
+        self.delegate.prompt_for_external_path.return_value = False
+        with self.assertRaises(ScriptingError):
+            self.check("/home/user/.config/game/settings.ini")
+
+    def test_without_target_path_nothing_is_checked(self):
+        self.interpreter.target_path = None
+        self.check("/anywhere/at/all")
+        self.delegate.prompt_for_external_path.assert_not_called()
+
+    def test_allowed_file_allows_its_siblings(self):
+        self.delegate.prompt_for_external_path.return_value = True
+        self.check("/home/user/.config/game/settings.ini")
+        self.check("/home/user/.config/game/other.ini")
+        self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
+
+    def test_allowed_directory_does_not_allow_its_siblings(self):
+        self.delegate.prompt_for_external_path.return_value = True
+        self.check("/home/user/.local/share/game", is_directory=True)
+        self.check("/home/user/.local/share/game/saves/1.sav")
+        self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
+        self.check("/home/user/.local/share/other-game", is_directory=True)
+        self.assertEqual(self.delegate.prompt_for_external_path.call_count, 2)
