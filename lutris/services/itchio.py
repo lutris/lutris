@@ -20,7 +20,7 @@ from lutris.services.base import SERVICE_LOGIN, OnlineService
 from lutris.services.service_game import ServiceGame
 from lutris.services.service_media import ServiceMedia
 from lutris.util import linux
-from lutris.util.downloader import Downloader
+from lutris.util.downloader import SimpleDownloader
 from lutris.util.http import HTTPError, Request, UnauthorizedAccessError
 from lutris.util.log import logger
 from lutris.util.strings import slugify
@@ -146,7 +146,8 @@ class ItchIoService(OnlineService):
             self.logout()
             return
 
-        api_key = api_key_dialog.user_value
+        # A key copied from a web page can easily pick up a stray space; keys never contain any
+        api_key = api_key_dialog.user_value.strip()
 
         if api_key:
             with open(self.api_key_path, "w") as key_file:
@@ -165,7 +166,7 @@ class ItchIoService(OnlineService):
             return None
 
         with open(self.api_key_path, "r") as key_file:
-            return key_file.read()
+            return key_file.read().strip()
 
     def get_headers(self):
         api_key = self.load_api_key()
@@ -471,7 +472,8 @@ class ItchIoService(OnlineService):
 
         # Reload whole key library to check if a key was added
         library = self.get_owned_games(True)
-        game = next((x for x in library if x["id"] == appid), game)
+        # The API gives IDs as numbers, but Lutris stores them as strings
+        game = next((x for x in library if str(x["id"]) == str(appid)), game)
 
         if "download_key_id" in game:
             return game["download_key_id"]
@@ -684,7 +686,7 @@ class ItchIoService(OnlineService):
                         "itchupload": {
                             "url": patch_url,
                             "filename": "update.zip",
-                            "downloader": lambda f, url=patch_url: Downloader(
+                            "downloader": lambda f, url=patch_url: SimpleDownloader(
                                 url, f.download_file, overwrite=True, headers=self.get_headers()
                             ),
                         }
@@ -721,7 +723,7 @@ class ItchIoService(OnlineService):
         try:
             uploads = self.fetch_uploads(installer.service_appid, key)
         except HTTPError as ex:
-            raise UnavailableGameError from ex
+            raise UnavailableGameError(_("Couldn't load the downloads for this game")) from ex
         filtered = []
         files = []
         link = None
@@ -783,7 +785,7 @@ class ItchIoService(OnlineService):
                     {
                         "url": link,
                         "filename": filename or file.filename or "setup.zip",
-                        "downloader": lambda f, url=link: Downloader(
+                        "downloader": lambda f, url=link: SimpleDownloader(
                             url, f.download_file, overwrite=True, headers=self.get_headers()
                         ),
                     },
@@ -798,7 +800,7 @@ class ItchIoService(OnlineService):
         try:
             uploads = self.fetch_uploads(installer.service_appid, key)
         except HTTPError as ex:
-            raise UnavailableGameError from ex
+            raise UnavailableGameError(_("Couldn't load the downloads for this game")) from ex
 
         selected_extras_ids = set(str(x["id"]) for x in selected_extras)
         extra_files = []
@@ -816,7 +818,7 @@ class ItchIoService(OnlineService):
                     {
                         "url": link,
                         "filename": upload["filename"],
-                        "downloader": lambda f, url=link: Downloader(
+                        "downloader": lambda f, url=link: SimpleDownloader(
                             url, f.download_file, overwrite=True, headers=self.get_headers()
                         ),
                     },

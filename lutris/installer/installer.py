@@ -1,13 +1,17 @@
 """Lutris installer class"""
 
 import json
+import re
 from functools import cached_property
 from gettext import gettext as _
 from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
 
 from lutris.api import get_game_details
 from lutris.config import LutrisConfig, write_game_config
-from lutris.database.games import add_or_update, get_game_by_field
+from lutris.database.games import add_or_update, get_game_by_field, get_games
 from lutris.exceptions import AuthenticationError, UnavailableGameError
 from lutris.installer import AUTO_ELF_EXE, AUTO_WIN32_EXE, ENTRY_POINT_KEYS
 from lutris.installer.errors import ScriptingError
@@ -18,6 +22,9 @@ from lutris.util.game_finder import find_linux_game_executable, find_windows_gam
 from lutris.util.log import logger
 from lutris.util.moddb import ModDB, is_moddb_url
 from lutris.util.system import fix_path_case
+
+# Matches the $GAMEDIR (or ${GAMEDIR}) variable that expands to the install directory
+GAMEDIR_VARIABLE = re.compile(r"\$(GAMEDIR\b|{GAMEDIR})")
 
 
 class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
@@ -38,6 +45,9 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         except KeyError as ex:
             raise ScriptingError(_("The script was missing the '%s' key, which is required.") % ex.args[0]) from ex
 
+        if not self.script:
+            raise ScriptingError(_("This installer doesn't have a 'script' section"))
+
         self.service = self.get_service(initial=service)
         self.service_appid = self.get_appid(installer, initial=appid)
         self.variables = self.script.get("variables", {})
@@ -53,6 +63,12 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         self.game_id = self.get_game_id()
         self.post_install_hooks = []
         self.discord_id = installer.get("discord_id")
+
+    @property
+    def is_local_script(self) -> bool:
+        """True if the script was loaded from a file on the user's disk rather
+        than downloaded from lutris.net."""
+        return bool(self.installer.get("installer_file"))
 
     @cached_property
     def scriptdir(self):
@@ -74,7 +90,7 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
             return SERVICES["humblebundle"]()
         if "gog" in version and "gog" in SERVICES:
             return SERVICES["gog"]()
-        if "itch.io" in version and "itchio" in SERVICES:
+        if ("itch.io" in version or "itchio" in version or "itch io" in version) and "itchio" in SERVICES:
             return SERVICES["itchio"]()
 
     def get_appid(self, installer, initial=None):
@@ -122,6 +138,15 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         if existing_game and (self.extends or not existing_game["installed"]):
             return existing_game["id"]
 
+        # The library entry of a service game may have a different slug than the
+        # one lutris.net now gives that game; install into it rather than adding a
+        # second entry that leaves the library one uninstalled.
+        if self.service and self.service_appid:
+            for service_game in get_games(filters={"service": self.service.id, "service_id": self.service_appid}):
+                if not service_game["installed"]:
+                    return service_game["id"]
+        return None
+
     @property
     def creates_game_folder(self):
         """Determines if an install script should create a game folder for the game"""
@@ -141,7 +166,24 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
             return True
         if "gogdl_setup" in command_names:
             return True
+        if self.uses_gamedir_variable:
+            # The script expects $GAMEDIR to expand to something; without a folder it
+            # would be left unsubstituted and used as a relative path.
+            return True
         return False
+
+    @cached_property
+    def uses_gamedir_variable(self):
+        """True if the script refers to $GAMEDIR anywhere, so that it needs an install directory"""
+
+        def contains_gamedir(value):
+            if isinstance(value, dict):
+                return any(contains_gamedir(v) for v in value.values())
+            if isinstance(value, list):
+                return any(contains_gamedir(v) for v in value)
+            return isinstance(value, str) and bool(GAMEDIR_VARIABLE.search(value))
+
+        return contains_gamedir(self.script)
 
     def get_errors(self):
         """Return potential errors in the script"""
@@ -190,8 +232,24 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         # Run variable substitution on the URLs from the script
         for file in files:
             file.set_url(self.interpreter._substitute(file.url))
+            if urlparse(file.url).scheme == "file" and not self.is_local_script:
+                # Only scripts the user loaded from their own disk may read local
+                # files; a script from lutris.net must not reach into the user's files.
+                raise ScriptingError(
+                    _("The file '%s' is a local path, which only local install scripts may use.") % file.id
+                )
             if is_moddb_url(file.url):
-                file.set_url(ModDB().transform_url(file.url))
+                moddb_url = file.url
+                try:
+                    file.set_url(ModDB().transform_url(moddb_url))
+                except requests.RequestException as ex:
+                    logger.warning("Unable to resolve ModDB URL %s: %s", moddb_url, ex)
+                    file.set_url(
+                        "N/A:"
+                        + _("Download from {url} and select the file here").format(
+                            url=moddb_url,
+                        )
+                    )
 
         if installer_file_id and self.service:
             logger.info("Getting files for %s", installer_file_id)
@@ -242,7 +300,7 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         config = {}
         for key in script_config:
             if not isinstance(key, str):
-                raise ScriptingError(_("Game config key must be a string"), key)
+                raise ScriptingError(_("Game config key must be a string"), faulty_data=key)
             value = script_config[key]
             if str(value).lower() == "true":
                 value = True

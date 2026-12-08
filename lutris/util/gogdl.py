@@ -15,6 +15,7 @@ This module handles:
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -37,6 +38,10 @@ PROGRESS_RE = re.compile(
     r" Running for: (?P<elapsed>\S+), ETA: (?P<eta>\S+)"
 )
 SPEED_RE = re.compile(r"\+ Download\t- (?P<raw_speed>[\d.]+) MiB/s \(raw\)")
+# Outcome lines from the game download managers; the REDIST manager also says
+# "Nothing to do", about redistributables only, so match on the logger name.
+NOTHING_TO_DO_RE = re.compile(r"^\[(V1|V2|LINUX)\] INFO: (Nothing to do|All files look good)$")
+BROKEN_FILES_RE = re.compile(r"^\[(V1|V2)\] INFO: Found (?P<count>\d+) broken files")
 
 
 def _get_gogdl_binary():
@@ -138,7 +143,9 @@ def _build_command(command, game_id, path, platform="windows", lang=None, dlcs=N
     elif dlcs is False:
         cmd.append("--skip-dlcs")
     elif isinstance(dlcs, str) and dlcs:
-        cmd.extend(["--dlcs", dlcs])
+        # `--dlcs <ids>` only filters which DLCs to include; gogdl still gates
+        # on `--with-dlcs` before consulting ownership, so both must be passed.
+        cmd.extend(["--with-dlcs", "--dlcs", dlcs])
 
     return cmd
 
@@ -152,9 +159,22 @@ class GogdlProgress:
         self.total = 0
         self.speed_mib = 0.0
         self.eta = ""
+        # True if gogdl found every file already correct, so it changed nothing
+        self.nothing_to_do = False
+        # How many files a repair found damaged or missing, if gogdl said
+        self.broken_files = None
 
     def parse_line(self, line):
         """Parse a single line of gogdl output. Returns True if progress was updated."""
+        if NOTHING_TO_DO_RE.search(line):
+            self.nothing_to_do = True
+            return False
+
+        match = BROKEN_FILES_RE.search(line)
+        if match:
+            self.broken_files = int(match.group("count"))
+            return False
+
         match = PROGRESS_RE.search(line)
         if match:
             self.percent = float(match.group("percent"))
@@ -171,7 +191,9 @@ class GogdlProgress:
         return False
 
 
-def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None):
+def run_gogdl(
+    command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None, on_started=None
+):
     """Run a gogdl command as a subprocess.
 
     Args:
@@ -182,9 +204,11 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
         lang: Language code
         dlcs: True (all), False (none), or comma-separated DLC ID string
         progress_callback: Called with (GogdlProgress) on progress updates
+        on_started: Called with a function that stops gogdl, once it is running;
+            not used for "info"
     Returns:
         For "info": parsed JSON dict
-        For other commands: None on success
+        For other commands: the GogdlProgress, which records the outcome
     Raises:
         FileNotFoundError: if gogdl runtime component is not installed
         RuntimeError: if gogdl fails (with gogdl's error output as the message)
@@ -210,28 +234,58 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     # For download/update/repair, stream stderr for progress
     progress = GogdlProgress()
     error_lines = []
+    tracebacks = []
 
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    # gogdl gets a process group of its own, so that stopping it stops any
+    # processes it started too.
+    process = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True
+    )
+
+    def stop():
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
 
     def read_stderr():
+        traceback_lines = []
         for line in process.stderr:
             line = line.rstrip()
             if not line:
                 continue
-            logger.debug("[gogdl] %s", line)
+            logger.debug("[gogdl stderr] %s", line)
             if progress.parse_line(line) and progress_callback:
                 progress_callback(progress)
-            if "ERROR" in line:
+            # On a crash the cause is in the traceback before PyInstaller's "[PYI-...:ERROR]"
+            # line; its frames are indented, so the first unindented line is the exception.
+            # gogdl's own "[name] LEVEL: ..." records can come from its progress thread mid-traceback.
+            if line.startswith("Traceback (most recent call last):"):
+                traceback_lines = [line]
+            elif traceback_lines and not line.startswith("["):
+                traceback_lines.append(line)
+                if not line[0].isspace():
+                    tracebacks.extend(traceback_lines)
+                    error_lines.append(line)
+                    traceback_lines = []
+            elif "ERROR" in line:
                 error_lines.append(line)
 
     def read_stdout():
-        for _line in process.stdout:
-            pass
+        for line in process.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            logger.debug("[gogdl stdout] %s", line)
+            if progress.parse_line(line) and progress_callback:
+                progress_callback(progress)
 
     stderr_thread = threading.Thread(target=read_stderr, daemon=True)
     stdout_thread = threading.Thread(target=read_stdout, daemon=True)
     stderr_thread.start()
     stdout_thread.start()
+    if on_started:
+        on_started(stop)
 
     process.wait()
     stderr_thread.join(timeout=5)
@@ -240,6 +294,8 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     _read_back_token()
 
     if process.returncode != 0:
+        if tracebacks:
+            logger.error("gogdl crashed:\n%s", "\n".join(tracebacks))
         if error_lines:
             error_msg = "\n".join(error_lines)
         else:
@@ -247,8 +303,47 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
         logger.error("gogdl %s failed: %s", command, error_msg)
         raise RuntimeError(error_msg)
 
+    return progress
 
-def is_depot_installed(game_id):
-    """Check if a game was installed via gogdl depot by looking for its manifest."""
-    config_path = os.path.join(settings.CACHE_DIR, "gogdl", "heroic_gogdl", "manifests", str(game_id))
-    return os.path.exists(config_path)
+
+LINUX_MANIFEST_FILENAME = ".gogdl-linux-manifest"
+
+
+def _find_manifest(game_id, install_dir, runner):
+    """Return the on-disk path to the gogdl manifest for this install, or None.
+
+    The Linux native download manager writes `.gogdl-linux-manifest` inside
+    the install directory (nested one level under an installDirectory
+    subfolder named after the game's display name), while the v2 (Windows)
+    manager writes to a shared cache dir keyed by game id alone."""
+    if runner == "linux":
+        if not install_dir or not os.path.isdir(install_dir):
+            return None
+        direct = os.path.join(install_dir, LINUX_MANIFEST_FILENAME)
+        if os.path.exists(direct):
+            return direct
+        for entry in os.listdir(install_dir):
+            candidate = os.path.join(install_dir, entry, LINUX_MANIFEST_FILENAME)
+            if os.path.exists(candidate):
+                return candidate
+        return None
+    win_manifest = os.path.join(settings.CACHE_DIR, "gogdl", "heroic_gogdl", "manifests", str(game_id))
+    return win_manifest if os.path.exists(win_manifest) else None
+
+
+def is_depot_installed(game_id, install_dir, runner):
+    """Check if a game was installed via gogdl depot. Both install_dir and
+    runner are required: Linux native installs can only be detected from the
+    install directory, while Windows installs are tracked by game id."""
+    return _find_manifest(game_id, install_dir, runner) is not None
+
+
+def clear_stale_manifest(game_id, install_dir, runner):
+    """Remove any gogdl manifest associated with this install.
+
+    Used before a fresh `download` to ensure gogdl doesn't skip work because
+    a previous interrupted install left a manifest behind."""
+    manifest = _find_manifest(game_id, install_dir, runner)
+    if manifest:
+        os.remove(manifest)
+        logger.debug("Cleared stale gogdl manifest at %s", manifest)

@@ -8,7 +8,7 @@ from lutris.cache import get_url_cache_path, has_valid_custom_cache_path, save_t
 from lutris.gui.widgets.download_progress_box import DownloadProgressBox
 from lutris.installer.errors import ScriptingError
 from lutris.util import system
-from lutris.util.downloader import Downloader
+from lutris.util.downloader import BaseDownloader
 from lutris.util.log import logger
 from lutris.util.strings import gtk_safe_urls
 
@@ -86,7 +86,7 @@ class InstallerFile:
             return self._file_meta.get("referer")
 
     @property
-    def downloader(self) -> Downloader | None:
+    def downloader(self) -> BaseDownloader | None:
         """Return custom downloader instance, if one was provided."""
         if callable(self._downloader):
             self._downloader = self._downloader(self)
@@ -99,7 +99,7 @@ class InstallerFile:
 
         Services can specify a 'downloader_class' in _file_meta to use
         a specialized downloader (e.g., GOGDownloader for parallel downloads)
-        instead of the default Downloader.
+        instead of the default SimpleDownloader.
         """
         if isinstance(self._file_meta, dict):
             return self._file_meta.get("downloader_class")
@@ -252,12 +252,13 @@ class InstallerFile:
         )
 
     def check_hash(self):
-        """Checks the checksum of `file` and compare it to `value`
+        """Check the checksum of `self.dest_file` against `self.checksum`
 
-        Args:
-            checksum (str): The checksum to look for (type:hash)
-            dest_file (str): The path to the destination file
-            dest_file_uri (str): The uri for the destination file
+        `self.checksum` has the format `type:hash`. Nothing is checked if the file has no
+        checksum or no destination file.
+
+        Raises:
+            ScriptingError: if the checksum is not in the `type:hash` format or does not match
         """
         if not self.checksum or not self.dest_file:
             return

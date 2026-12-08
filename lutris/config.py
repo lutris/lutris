@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections.abc import Iterable
 from shutil import copyfile
 from typing import Any, TypeAlias
 
@@ -51,6 +52,28 @@ def rename_config(old_config_id: str, new_slug: str) -> str | None:
     if os.path.exists(src_path):
         os.rename(src_path, dest_path)
     return new_config_id
+
+
+def find_option(options: Iterable[dict[str, Any]], option_name: str) -> dict[str, Any] | None:
+    """Retrieve an option dict from a list of options, like a runner's 'game_options' or
+    'runner_options'; returns None if the option is not in the list."""
+    for option in options:
+        if option["option"] == option_name:
+            return option
+    return None
+
+
+def is_option_visible(options: Iterable[dict[str, Any]], option_name: str, config: "LutrisConfig") -> bool:
+    """True if an option is visible to the user in the configuration dialogs. An option the
+    user can't even see must not do anything, so this gates applying such settings; an option
+    that merely carries a 'warning' is still visible, and still applies.
+
+    Options missing from 'options' count as visible, as do options with no 'visible' entry."""
+    option = find_option(options, option_name)
+    visible = option.get("visible", True) if option else True
+    if callable(visible):
+        visible = visible(option_name, config)
+    return bool(visible)
 
 
 class LutrisConfig:
@@ -175,8 +198,8 @@ class LutrisConfig:
 
     def initialize_config(self) -> None:
         """Init and load config files"""
-        self.game_level = {"system": {}, self.runner_slug: {}, "game": {}}
-        self.runner_level = {"system": {}, self.runner_slug: {}}
+        self.game_level: dict[str, Any] = {"system": {}, self.runner_slug: {}, "game": {}}
+        self.runner_level: dict[str, Any] = {"system": {}, self.runner_slug: {}}
         self.system_level = {"system": {}}
         if self.game_config_path:
             self.game_level.update(read_yaml_from_file(self.game_config_path))
@@ -231,11 +254,13 @@ class LutrisConfig:
         if config:
             existing_env = None
             if self.system_config.get("env") and "env" in config:
-                existing_env = self.system_config["env"]
+                # Copy this; it belongs to the config level we cascaded it from, and
+                # merging the next level's variables into it would alter that level.
+                existing_env = dict(self.system_config["env"])
             self.system_config.update(config)
             if existing_env:
+                existing_env.update(config["env"])
                 self.system_config["env"] = existing_env
-                self.system_config["env"].update(config["env"])
 
         # Don't save env items where the key is empty; this would crash when used.
         if "env" in self.system_config:

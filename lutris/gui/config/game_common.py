@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from gi.repository import Gtk
 
 from lutris import settings
-from lutris.config import LutrisConfig, make_game_config_id, rename_config
+from lutris.config import LutrisConfig, find_option, make_game_config_id, rename_config
 from lutris.game import Game
 from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import GameBox, RunnerBox, SystemConfigBox
@@ -331,7 +331,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if new_runner_index == 0:
             logger.info("No runner selected, resetting configuration")
             self.runner_name = None
-            self.lutris_config = None
+            # Like AddGameDialog with no runner: the system options still need a config.
+            self.lutris_config = LutrisConfig(level="game")
         else:
             runner_name = widget.get_model()[new_runner_index][1]
             if runner_name == self.runner_name:
@@ -354,7 +355,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self._build_system_tab()
         self.show_all()
 
-    def on_response(self, _widget: Gtk.Widget, response: Gtk.ResponseType) -> None:
+    def on_response(self, _widget: Gtk.Dialog, response: Gtk.ResponseType) -> None:
         if response in (Gtk.ResponseType.CANCEL, Gtk.ResponseType.DELETE_EVENT):
             # Reload the config to clean out any changes we may have made
             if self.game:
@@ -383,9 +384,12 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         invalid_fields = []
         runner_class = import_runner(self.runner_name)
         runner_instance = runner_class()
-        for config in ["game", "runner"]:
-            for k, v in getattr(self.lutris_config, config + "_config").items():
-                option = runner_instance.find_option(config + "_options", k)
+        for config_values, options in [
+            (self.lutris_config.game_config, runner_instance.game_options),
+            (self.lutris_config.runner_config, runner_instance.runner_options),
+        ]:
+            for k, v in config_values.items():
+                option = find_option(options, k)
                 if option is None:
                     continue
                 validator = option.get("validator")
@@ -425,6 +429,9 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if playtime_text and playtime_text != self.game.formatted_playtime:
             playtime = parse_playtime(playtime_text)
 
+        notes_buffer = game_info_box.notes_textview.get_buffer()
+        notes = notes_buffer.get_text(notes_buffer.get_start_iter(), notes_buffer.get_end_iter(), True)
+
         if not self.lutris_config.game_config_id:
             self.lutris_config.game_config_id = make_game_config_id(game_info_box.slug)
 
@@ -432,6 +439,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self.game.sortname = sortname
         self.game.slug = game_info_box.slug
         self.game.year = year
+        self.game.notes = notes
         if playtime:
             self.game.playtime = playtime
         self.game.is_installed = True

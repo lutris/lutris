@@ -5,46 +5,51 @@ import os
 import time
 
 
-def _get_last_content_log(steam_data_dir):
+def _get_last_content_log(steam_data_dir: str) -> list[str]:
     """Return the last block from content_log.txt"""
     if not steam_data_dir:
         return []
     path = os.path.join(steam_data_dir, "logs/content_log.txt")
-    log = []
+    blocks: list[list[str]] = [[]]
+    blank_lines = 0
     try:
         with open(path, "r", encoding="utf-8") as logfile:
-            line = logfile.readline()
-            while line:
-                # Strip old logs
-                if line == "\r\n" and logfile.readline() == "\r\n":
-                    log = []
-                    line = logfile.readline()
-                else:
-                    log.append(line)
-                    line = logfile.readline()
+            for line in logfile:
+                # Strip old logs: Steam separates each run from the previous one
+                # with an empty line, and a second empty line in a row starts a new
+                # block. We can't compare against "\r\n" here, since reading the
+                # file in text mode has already turned those into "\n".
+                if not line.strip():
+                    blank_lines += 1
+                    if blank_lines > 1 and blocks[-1]:
+                        blocks.append([])
+                    continue
+                blank_lines = 0
+                blocks[-1].append(line)
     except IOError:
         return []
-    return log
+    # Return the latest run, ignoring any separator left at the end of the file.
+    return next((block for block in reversed(blocks) if block), [])
 
 
-def get_app_log(steam_data_dir, appid, start_time=None):
+def get_app_log(steam_data_dir: str, appid: str, start_time: time.struct_time | None = None) -> list[str]:
     """Return all log entries related to appid from the latest Steam run.
 
     :param start_time: Time tuple, log entries older than this are dumped.
     """
     if start_time:
-        start_time = time.strftime("%Y-%m-%d %T", start_time)
+        start_time_str = time.strftime("%Y-%m-%d %T", start_time)
 
     app_log = []
     for line in _get_last_content_log(steam_data_dir):
-        if start_time and line[1:20] < start_time:
+        if start_time and line[1:20] < start_time_str:
             continue
         if " %s " % appid in line[22:]:
             app_log.append(line)
     return app_log
 
 
-def get_app_state_log(steam_data_dir, appid, start_time=None):
+def get_app_state_log(steam_data_dir: str, appid: str, start_time: time.struct_time | None = None) -> list[str]:
     """Return state entries for appid from latest block in content_log.txt.
 
     "Fully Installed, Running" means running.

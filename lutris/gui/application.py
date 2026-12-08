@@ -23,9 +23,10 @@ import signal
 import sys
 import tempfile
 import types
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from gettext import gettext as _
-from typing import TYPE_CHECKING, Any, Callable, Type, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Type, TypeVar, cast
 
 from gi.repository import Gio, GLib, Gtk
 
@@ -49,6 +50,7 @@ from lutris.services import get_enabled_services
 from lutris.startup import init_lutris, run_all_checks
 from lutris.style_manager import StyleManager
 from lutris.util import datapath, log, resources, system
+from lutris.util.download_cache import sweep_installer_cache
 from lutris.util.http import HTTPError, Request
 from lutris.util.log import file_handler, logger
 from lutris.util.savesync import save_check, show_save_stats, upload_save
@@ -94,8 +96,6 @@ class LutrisApplication(Gtk.Application):
         self.force_updates = False
         self.css_provider = Gtk.CssProvider.new()
         self.window: LutrisWindow | None = None
-        self.launch_ui_delegate = LaunchUIDelegate()
-        self.install_ui_delegate = InstallUIDelegate()
 
         self._running_games = []
         self.app_windows: dict[str, Gtk.Window] = {}
@@ -536,7 +536,7 @@ class LutrisApplication(Gtk.Application):
         init_lutris()
         migrate()
 
-        run_all_checks()
+        run_all_checks(async_ops=not argc)
         if option := options.lookup_value("dest"):
             dest_dir = option.get_string()
         else:
@@ -699,8 +699,7 @@ class LutrisApplication(Gtk.Application):
         # Execute command in Lutris context
         if option := options.lookup_value("exec"):
             command = option.get_string()
-            self.execute_command(command)
-            return 0
+            return self.execute_command(command)
 
         if options.contains("submit-issue"):
             IssueReportWindow(application=self)
@@ -782,15 +781,18 @@ class LutrisApplication(Gtk.Application):
         if game_slug and not service:
             if action == "rungameid":
                 # Force db_game to use game id
-                self.quit_on_game_exit = True
+                if not self.has_tray_icon() and (not self.window or not self.window.is_visible()):
+                    self.quit_on_game_exit = True
                 db_game = games_db.get_game_by_field(game_slug, "id")
             elif action == "rungame":
                 # Force db_game to use game slug
-                self.quit_on_game_exit = True
+                if not self.has_tray_icon() and (not self.window or not self.window.is_visible()):
+                    self.quit_on_game_exit = True
                 db_game = games_db.get_game_by_field(game_slug, "slug")
             elif action == "install":
                 # Installers can use game or installer slugs
-                self.quit_on_game_exit = True
+                if not self.has_tray_icon() and (not self.window or not self.window.is_visible()):
+                    self.quit_on_game_exit = True
                 db_game = games_db.get_game_by_field(game_slug, "slug") or games_db.get_game_by_field(
                     game_slug, "installer_slug"
                 )
@@ -813,7 +815,7 @@ class LutrisApplication(Gtk.Application):
         if not action:
             if db_game and db_game["installed"]:
                 # Game found but no action provided, ask what to do
-                dlg = InstallOrPlayDialog(db_game["name"])
+                dlg = InstallOrPlayDialog(str(db_game["name"]))
                 if not dlg.action:
                     action = "cancel"
                 elif dlg.action == "play":
@@ -857,7 +859,7 @@ class LutrisApplication(Gtk.Application):
 
             game = Game(str(db_game["id"]))
             game.game_error.register(on_error)
-            game.launch(self.launch_ui_delegate)
+            game.launch(CommandLineUIDelegate(launch_config_name))
 
             if game.state == game.STATE_STOPPED and self.window and not self.window.is_visible():
                 self.quit()
@@ -871,10 +873,6 @@ class LutrisApplication(Gtk.Application):
                 signal.signal(signal.SIGTERM, game_stop_signal_handler)
                 signal.signal(signal.SIGINT, game_stop_signal_handler)
         elif self.window:
-            # If we're showing the window, it will handle the delegated UI
-            # from here on out, no matter what command line we got.
-            self.launch_ui_delegate = self.window
-            self.install_ui_delegate = self.window
             self.window.present()
             self.start_runtime_updates()
             # If the Lutris GUI is started by itself, don't quit it when a game stops
@@ -935,8 +933,13 @@ class LutrisApplication(Gtk.Application):
             return not self.window.is_download_queue_empty
         return False
 
-    def get_launch_ui_delegate(self) -> LaunchUIDelegate:
-        return self.launch_ui_delegate
+    @property
+    def launch_ui_delegate(self) -> LaunchUIDelegate:
+        """The delegate for launches that have no window of their own to use.
+        This is the main window once it exists, whatever command line we got;
+        choices made on the command line are passed to the launch they apply to
+        instead. Before that, it provides no UI."""
+        return self.window or LaunchUIDelegate()
 
     def get_running_games(self) -> list[Game]:
         # This method reflects games that have stopped even if the 'game-stopped' signal
@@ -1144,16 +1147,35 @@ class LutrisApplication(Gtk.Application):
                 )
 
     @staticmethod
-    def execute_command(command: str) -> None:
+    def execute_command(command: str) -> int:
         """Execute an arbitrary command in a Lutris context
-        with the runtime enabled and monitored by a MonitoredCommand
+        with the runtime enabled and monitored by a MonitoredCommand;
+        returns its exit code, 128 + the signal number if it was killed,
+        or 1 if it could not be run.
         """
         logger.info("Running command '%s'", command)
         monitored_command = exec_command(command)
+        if not monitored_command.game_process:
+            return 1
+
+        loop = GLib.MainLoop()
+
+        def on_stop() -> bool:
+            loop.quit()
+            return True
+
+        # The child watch can't fire until the loop runs, so this can't miss the exit.
+        monitored_command.stop_func = on_stop
         try:
-            GLib.MainLoop().run()
+            loop.run()
         except KeyboardInterrupt:
             monitored_command.stop()
+        if not monitored_command.return_code:
+            return 1  # the wrapper wrote no return code, so the command never ran
+        return_code = int(monitored_command.return_code)
+        if return_code < 0:  # killed by signal -return_code; exit with 128 + it, as a shell does
+            return 128 - return_code
+        return return_code
 
     def print_steam_folders(self, command_line: Gio.ApplicationCommandLine) -> None:
         steamapps_paths = get_steamapps_dirs()
@@ -1204,7 +1226,7 @@ class LutrisApplication(Gtk.Application):
         else:
             try:
                 runner = import_runner("wine")
-                runner().install(self.install_ui_delegate, version=version)
+                runner().install(InstallUIDelegate(), version=version)
                 print(f"Wine version '{version}' has been installed.")
             except (InvalidRunnerError, RunnerInstallationError) as ex:
                 print(ex.message)
@@ -1232,10 +1254,10 @@ Also, check that the version specified is in the correct format.
 
         try:
             runner = import_runner(runner_name)()
-            if runner.is_installed():
+            if runner.is_installed(suppress_allowed=False):
                 print(f"'{runner_name}' is already installed.")
             else:
-                runner.install(self.install_ui_delegate, version=None, callback=None)
+                runner.install(InstallUIDelegate(), version=None, callback=None)
                 print(f"'{runner_name}' has been installed")
         except (InvalidRunnerError, RunnerInstallationError) as ex:
             print(ex.message)
@@ -1251,7 +1273,7 @@ Also, check that the version specified is in the correct format.
         except InvalidRunnerError:
             logger.error("Failed to import Runner: %s", runner_name)
             return
-        if not runner.is_installed():
+        if not runner.is_installed(suppress_allowed=False):
             print(f"Runner '{runner_name}' is not installed.")
             return
         if runner.can_uninstall():
@@ -1266,6 +1288,10 @@ Also, check that the version specified is in the correct format.
             selected_category = "%s:%s" % self.window.selected_category
             settings.write_setting("selected_category", selected_category)
             self.window.destroy()
+        try:
+            sweep_installer_cache()
+        except Exception as ex:
+            logger.exception("Failed to clean up the installer cache: %s", ex)
         Gtk.Application.do_shutdown(self)
 
     def set_tray_icon(self) -> None:

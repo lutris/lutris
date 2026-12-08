@@ -18,6 +18,128 @@ from lutris.util.retroarch.firmware import get_firmware, scan_firmware_directory
 
 RETROARCH_DIR = os.path.join(settings.RUNNER_DIR, "retroarch")
 
+RETROARCH_TO_LUTRIS_PLATFORM_MAP = {
+    "2048 Game Clone": "",
+    "3D Engine": "",
+    "3DO": "",
+    "3DS": "Nintendo 3DS",
+    "Advanced Test Core": "",
+    "Amiga": "",
+    "Arcade (various)": "Arcade",
+    "Atari 2600": "Atari 2600",
+    "Atari 5200": "",
+    "Atari 7800": "",
+    "Atari ST/STE/TT/Falcon": "",
+    "BK-0010/BK-0011(M)": "",
+    "C128": "",
+    "C64": "",
+    "C64 SuperCPU": "",
+    "Cave Story Game Engine": "",
+    "CBM-5x0": "",
+    "CBM-II": "",
+    "ChaiLove": "",
+    "CHIP-8": "",
+    "Classic Tomb Raider engine": "",
+    "ColecoVision": "",
+    "Commodore Amiga": "",
+    "CPC": "",
+    "CP System I": "",
+    "CP System II": "",
+    "CP System III": "",
+    "Cruzes": "",
+    "Dinothawr Game Engine": "",
+    "Doom 3 Game Engine": "",
+    "Doom 3 XP Game Engine": "",
+    "DOOM Game Engine": "",
+    "DOS": "",
+    "DS": "",
+    "FFmpeg": "",
+    "Flashback Game Engine": "",
+    "FreeChaF": "",
+    "Game Boy Advance": "Nintendo Game Boy Advance",
+    "Game Boy/Game Boy Color": "Nintendo Game Boy (Color)",
+    "Game Boy/Game Boy Color/Game Boy Advance": "Nintendo Game Boy Advance",
+    "GameCube / Wii": "Nintendo Wii",
+    "Game engine": "",
+    "Handheld Electronic": "",
+    "Intellivision": "",
+    "J2ME": "",
+    "Jaguar": "",
+    "Java ME": "",
+    "LowRes NX": "",
+    "Lutro": "",
+    "Lynx": "",
+    "Magnavox Odyssey2 / Phillips Videopac+": "",
+    "Mega Duck": "",
+    "Minecraft Game Clone": "",
+    "Moonlight": "",
+    "MPV": "",
+    "Mr.Boom": "",
+    "MSX": "Microsoft MSX",
+    "MSX/SVI/ColecoVision/SG-1000": "",
+    "Multi (various)": "",
+    "Music": "",
+    "Neo Geo": "",
+    "Neo Geo Pocket (Color)": "SNK Neo Geo Pocket (Color)",
+    "Nintendo 64": "Nintendo 64",
+    "Nintendo DS": "Nintendo DS",
+    "Nintendo Entertainment System": "Nintendo NES",
+    "Oberon RISC machine": "",
+    "Outrun Game Engine": "",
+    "Palm OS": "",
+    "PC": "",
+    "PC-8000 / PC-8800 series": "",
+    "PC-98": "",
+    "PC Engine/PCE-CD": "",
+    "PC Engine SuperGrafx": "",
+    "PC Engine/SuperGrafx/CD": "",
+    "PC-FX": "",
+    "PET": "",
+    "Physics Toy": "",
+    "PICO8": "",
+    "PlayStation": "Sony PlayStation",
+    "PLUS/4": "",
+    "Pokemon Mini": "",
+    "Pong Game Clone": "",
+    "PSP": "Sony Playstation Portable",
+    "Quake 3 Game Engine": "",
+    "Quake Game Engine": "",
+    "Quake II Game Engine": "",
+    "Redbook": "",
+    "Rick Dangerous Game Engine": "",
+    "RPG Maker 2000/2003 Game Engine": "",
+    "SAM coupe": "",
+    "Saturn": "Sega Saturn",
+    "Sega 8/16-bit + 32X (Various)": "",
+    "Sega 8/16-bit (Various)": "",
+    "Sega 8-bit": "",
+    "Sega 8-bit (MS/GG/SG-1000)": "",
+    "Sega Dreamcast": "Sega Dreamcast",
+    "Sega Genesis": "Sega Genesis/Mega Drive",
+    "Sega Master System": "Sega Master System",
+    "SEGA Visual Memory Unit": "",
+    "Sharp X1": "",
+    "Sharp X68000": "",
+    "SNK Neo Geo CD": "",
+    "Sony PlayStation 2": "",
+    "Super Nintendo Entertainment System": "Nintendo SNES",
+    "Super Nintendo Entertainment System / Game Boy / Game Boy Color": "",
+    "Supervision": "",
+    "Test for netplay": "",
+    "Thomson MO/TO": "",
+    "TIC-80": "",
+    "Tyrian Game Engine": "",
+    "Uzebox": "",
+    "Vectrex": "",
+    "VIC-20": "",
+    "Virtual Boy": "Nintendo Virtual Boy",
+    "Wolfenstein 3D Game Engine": "",
+    "WonderSwan/Color": "Bandai WonderSwan Color",
+    "Xbox": "",
+    "ZX81": "",
+    "ZX Spectrum (various)": "",
+}
+
 
 def get_default_config_path(path):
     return os.path.join(RETROARCH_DIR, path)
@@ -28,6 +150,7 @@ def _download_libretro_info():
     info_path = os.path.join(RETROARCH_DIR, "info")
     req = requests.get("http://buildbot.libretro.com/assets/frontend/info.zip", allow_redirects=True, timeout=5)
     if req.status_code == requests.codes.ok:  # pylint: disable=no-member
+        os.makedirs(RETROARCH_DIR, exist_ok=True)
         with open(os.path.join(RETROARCH_DIR, "info.zip"), "wb") as info_zip:
             info_zip.write(req.content)
         with ZipFile(os.path.join(RETROARCH_DIR, "info.zip"), "r") as info_zip:
@@ -86,6 +209,8 @@ class libretro(Runner):
     runnable_alone = True
     runner_executable = "retroarch/retroarch"
     flatpak_id = "org.libretro.RetroArch"
+    # Only get_platform() needs the platforms, and it reads them from the core info itself.
+    platform_dict = NotImplemented
 
     game_options = [
         {"option": "main_file", "type": "file", "label": _("ROM file")},
@@ -122,10 +247,6 @@ class libretro(Runner):
     def directory(self):
         return os.path.join(settings.RUNNER_DIR, "retroarch")
 
-    @property
-    def platforms(self):
-        return [core[2] for core in get_libretro_cores()]
-
     def get_platform(self):
         game_core = self.game_config.get("core")
         if not game_core:
@@ -133,31 +254,49 @@ class libretro(Runner):
             return
         for core in get_libretro_cores():
             if core[1] == game_core:
-                return core[2]
+                return RETROARCH_TO_LUTRIS_PLATFORM_MAP.get(core[2]) or core[2]
         logger.warning("'%s' not found in Libretro cores", game_core)
         return ""
 
-    def get_core_path(self, core):
-        """Return the path of a core from libretro's runner only"""
+    def get_cores_directory(self):
+        """Return the directory RetroArch loads cores from.
+
+        Honors the 'libretro_directory' setting in the effective RetroArch config file, so a
+        custom RetroArch executable/config that keeps its cores elsewhere (e.g.
+        ~/.config/retroarch/cores) works. Falls back to Lutris's own managed cores folder when the
+        config file is missing or doesn't specify a directory.
+        """
         lutris_cores_folder = get_default_config_path("cores")
+        config_file = self.get_config_file()
+        if system.path_exists(config_file):
+            libretro_directory = RetroConfig(config_file).get("libretro_directory")
+            if libretro_directory and libretro_directory != "default":
+                # RetroArch expands a leading ':' to the directory containing the config file.
+                if libretro_directory.startswith(":"):
+                    config_dir = os.path.dirname(config_file)
+                    libretro_directory = os.path.join(config_dir, libretro_directory[1:].lstrip("/\\"))
+                return os.path.expanduser(libretro_directory)
+        return lutris_cores_folder
+
+    def get_core_path(self, core):
+        """Return the path of a core within the configured cores directory."""
         core_filename = "{}_libretro.so".format(core)
-        lutris_core = os.path.join(lutris_cores_folder, core_filename)
-        return lutris_core
+        return os.path.join(self.get_cores_directory(), core_filename)
 
     def get_version(self, use_default=True):
         return self.game_config["core"]
 
-    def is_installed(self, flatpak_allowed: bool = True, core=None) -> bool:
+    def check_installed(self, core=None, **kwargs) -> bool:
         if not core and self.has_explicit_config and self.game_config.get("core"):
             core = self.game_config["core"]
         if not core or self.runner_config.get("runner_executable"):
-            return super().is_installed(flatpak_allowed=flatpak_allowed)
+            return super().check_installed(**kwargs)
         is_core_installed = system.path_exists(self.get_core_path(core))
-        return super().is_installed(flatpak_allowed=flatpak_allowed) and is_core_installed
+        return super().check_installed(**kwargs) and is_core_installed
 
     def is_installed_for(self, interpreter):
         core = interpreter.installer.script["game"].get("core")
-        return self.is_installed(core=core)
+        return self.is_installed(core=core, suppress_allowed=False)
 
     def get_installer_runner_version(self, installer, use_runner_config: bool = True) -> str:
         version = installer.script["game"].get("core")
@@ -179,7 +318,7 @@ class libretro(Runner):
             else:
                 captured_super.install(install_ui_delegate, version, on_installed)
 
-        if not super().is_installed():
+        if not super().is_installed(suppress_allowed=False):
             captured_super.install(install_ui_delegate, version=None, callback=install_core)
         else:
             captured_super.install(install_ui_delegate, version, on_installed)

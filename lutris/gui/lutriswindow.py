@@ -27,7 +27,14 @@ from lutris.database.categories import CATEGORIES_UPDATED
 from lutris.database.saved_searches import SAVED_SEARCHES_UPDATED
 from lutris.database.services import ServiceGameCollection
 from lutris.exceptions import EsyncLimitError, InvalidSearchTermError
-from lutris.game import GAME_INSTALLED, GAME_STOPPED, GAME_UNHANDLED_ERROR, GAME_UPDATED, Game
+from lutris.game import (
+    GAME_INSTALLED,
+    GAME_LAUNCH_STATUS,
+    GAME_STOPPED,
+    GAME_UNHANDLED_ERROR,
+    GAME_UPDATED,
+    Game,
+)
 from lutris.gui import dialogs
 from lutris.gui.addgameswindow import AddGamesWindow
 from lutris.gui.config.edit_saved_search import SearchFiltersBox
@@ -52,8 +59,10 @@ from lutris.gui.views.list import GameListView
 from lutris.gui.views.store import GameStore
 from lutris.gui.widgets.game_bar import GameBar
 from lutris.gui.widgets.gi_composites import GtkTemplate
+from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
-from lutris.gui.widgets.utils import load_icon_theme, open_uri, pick_stock_icon
+from lutris.gui.widgets.stock_icon_image import StockIconImage
+from lutris.gui.widgets.utils import load_icon_theme, open_uri, set_cursor_by_name
 from lutris.runtime import ComponentUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
@@ -67,7 +76,7 @@ from lutris.util.library_sync import LOCAL_LIBRARY_UPDATED, LibrarySyncer
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.path_cache import MISSING_GAMES, add_to_path_cache
-from lutris.util.strings import get_natural_sort_key
+from lutris.util.strings import get_natural_sort_key, gtk_safe
 from lutris.util.system import update_desktop_icons
 from lutris.util.wine.wine import clear_wine_version_cache
 
@@ -130,6 +139,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self._game_store_generation = 0
         self.current_view = Gtk.Box()
         self.views = {}
+        self._is_busy = False
 
         self.dynamic_categories_game_factories: dict[str, Callable[[], list]] = {
             "recent": self.get_recent_games,
@@ -152,12 +162,21 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.init_template()
         self._init_actions()
 
+        # Per-game progress functions for launch-status (e.g. umu runtime
+        # downloads). Keyed by game id so we can retrieve the same function
+        # across multiple status updates — DownloadQueue uses the function
+        # object itself as the progress box key.
+        self._launch_progress_functions: dict[str, ProgressBox.ProgressFunction] = {}
+
         # Since system-search-symbolic is already *right there* we'll try to pick some
         # other icon for the button that shows the search popover.
-        fallback_filter_icons_names = ["filter-symbolic", "edit-find-replace-symbolic"]
-        icon_name = pick_stock_icon(fallback_filter_icons_names, fallback_name="system-search-symbolic")
-        filter_button_image: Gtk.Image = self.search_filters_button.get_child()
-        filter_button_image.set_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+        filter_button_image = StockIconImage(
+            ["filter-symbolic", "edit-find-replace-symbolic"],
+            fallback_name="system-search-symbolic",
+            icon_size=Gtk.IconSize.BUTTON,
+        )
+        filter_button_image.show()
+        self.search_filters_button.set_image(filter_button_image)
         self.filter_box_search_name = ""
 
         # Setup Drag and drop
@@ -199,6 +218,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         GAME_STOPPED.register(self.on_game_stopped)
         GAME_INSTALLED.register(self.on_game_installed)
         GAME_UNHANDLED_ERROR.register(self.on_game_unhandled_error)
+        GAME_LAUNCH_STATUS.register(self.on_game_launch_status)
         settings.SETTINGS_CHANGED.register(self.on_settings_changed)
         MISSING_GAMES.updated.register(self.update_missing_games_sidebar_row)
         LUTRIS_ACCOUNT_CONNECTED.register(self.on_lutris_account_connected)
@@ -213,11 +233,18 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         schedule_at_idle(self.sync_library, delay_seconds=1.0)
 
     def on_busy_started(self):
-        display = Gdk.Display.get_default()
-        self.get_window().set_cursor(Gdk.Cursor.new_from_name(display, "progress"))
+        self._is_busy = True
+        self.update_busy_cursor()
 
     def on_busy_stopped(self):
-        self.get_window().set_cursor(None)
+        self._is_busy = False
+        self.update_busy_cursor()
+
+    def update_busy_cursor(self):
+        """Applies the 'progress' cursor to this window if Lutris is busy. This does nothing
+        if the window has not been realized; it can be created but never shown when Lutris is
+        started to install or run a game, and it has no GdkWindow to set a cursor on then."""
+        set_cursor_by_name(self, "progress" if self._is_busy else None)
 
     def _init_actions(self):
         Action = namedtuple("Action", ("callback", "type", "enabled", "default", "accel"))
@@ -238,7 +265,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             "toggle-badges": Action(
                 self.on_toggle_badges,
                 type="b",
-                default=settings.read_setting("hide_badges_on_icons"),
+                default=settings.read_bool_setting("hide_badges_on_icons"),
                 accel="<Primary>p",
             ),
             "icon-type": Action(self.on_icontype_state_change, type="s", default=self.icon_type),
@@ -273,8 +300,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             ),
             "open-search-filters": Action(self.on_open_search_filters),
             "open-forums": Action(lambda *x: open_uri("https://forums.lutris.net/")),
+            "open-bug-tracker": Action(lambda *x: open_uri(settings.BUG_TRACKER_URL)),
             "open-discord": Action(lambda *x: open_uri("https://discord.gg/Pnt5CuY")),
             "donate": Action(lambda *x: open_uri("https://lutris.net/donate")),
+            "kill-wine": Action(self.on_kill_wine),
         }
 
         self.actions = {}
@@ -333,6 +362,8 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         """Finish initializing the view"""
         self._bind_zoom_adjustment()
         self.current_view.grab_focus()
+        # We could have become busy before we had a GdkWindow to set a cursor on
+        self.update_busy_cursor()
 
     def on_sidebar_realize(self, widget, data=None):
         """Grab the initial focus after the sidebar is initialized - so the view is ready."""
@@ -667,7 +698,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         service_id = self.filters.get("service")
         if service_id in services.SERVICES:
             if self.service.online and not self.service.is_authenticated():
-                self.show_empty_label()
                 return []
             return self.get_service_games(service_id)
         if self.filters.get("dynamic_category") in self.dynamic_categories_game_factories:
@@ -738,6 +768,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 self.game_bar.destroy()
             if len(games) == 1 and games[0]:
                 self.game_bar = GameBar(games[0], self.application, self)
+                self.game_bar.connect("category-selected", self.on_game_bar_category_selected)
                 self.revealer_box.pack_start(self.game_bar, True, True, 0)
             else:
                 self.game_bar = None
@@ -751,6 +782,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             self.game_revealer.set_reveal_child(True)
         else:
             self.game_revealer.set_reveal_child(False)
+
+    def on_game_bar_category_selected(self, _game_bar, category_name):
+        self.sidebar.selected_category = ("user_category", category_name)
 
     def show_empty_label(self):
         """Display a label when the view is empty"""
@@ -815,7 +849,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             # Since get_games_from_filters() seems to be much faster than making a GameStore,
             # we defer the spinner to here, when we know how many games we will show. If there
             # are "many" we show a spinner while the store is built.
-            if len(games) > 512:
+            if not games:
+                self.show_empty_label()
+            elif len(games) > 512:
                 self.show_spinner()
 
             AsyncCall(make_game_store, apply_store, games)
@@ -899,7 +935,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def show_label(self, message):
         """Display a label in the middle of the UI"""
-        self.show_overlay(Gtk.Label(message, visible=True))
+        self.show_overlay(Gtk.Label(label=message, visible=True))
 
     def show_splash(self):
         theme = "dark" if self.application.style_manager.is_dark else "light"
@@ -1075,7 +1111,11 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.filters["installed"] = filter_installed
 
     def update_notification(self):
-        show_notification = self.is_showing_splash() and not read_api_key()
+        show_notification = (
+            self.is_showing_splash()
+            and not read_api_key()
+            and not settings.read_bool_setting("dismissed_login_notification")
+        )
         if show_notification:
             self.lutris_log_in_label.show()
         self.login_notification_revealer.set_reveal_child(show_notification)
@@ -1088,6 +1128,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.login_notification_revealer.set_reveal_child(False)
         login_dialog = ClientLoginDialog(parent=self)
         login_dialog.connect("connected", on_connect_success)
+
+    def on_login_notification_close_button_clicked(self, _button):
+        settings.write_setting("dismissed_login_notification", True)
+        self.login_notification_revealer.set_reveal_child(False)
 
     def on_version_notification_close_button_clicked(self, _button):
         dialog = QuestionDialog(
@@ -1110,8 +1154,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def on_service_games_loaded(self, service):
         """Request a view update when service games are loaded"""
-        if self.service and service.id == self.service.id:
-            self.update_store()
+        self.update_store()
 
     def on_categories_updated(self):
         self.update_store()
@@ -1248,6 +1291,24 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             self.current_view.set_cursor(Gtk.TreePath("0"), None, False)  # needed for both view types
             self.current_view.grab_focus()
 
+    def on_kill_wine(self, *_args):
+        """Callback to kill all Wine processes after confirmation."""
+        dlg = dialogs.QuestionDialog(
+            {
+                "title": _("Kill all Wine processes"),
+                "question": _(
+                    "This will kill <b>all</b> Wine processes on the system, "
+                    "including any not launched by Lutris.\n\n"
+                    "Are you sure you want to continue?"
+                ),
+                "parent": self,
+            }
+        )
+        if dlg.result == dlg.YES:
+            from lutris.util.wine.wine import kill_all_wine_processes  # noqa: PLC0415
+
+            kill_all_wine_processes()
+
     @GtkTemplate.Callback
     def on_about_clicked(self, *_args):
         """Open the about dialog."""
@@ -1275,7 +1336,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def on_icontype_state_change(self, action, value):
         action.set_state(value)
-        self._set_icon_type(value.get_string())
+        self.save_icon_type(value.get_string())
 
     def on_view_sorting_state_change(self, action, value):
         self.actions["view-sorting"].set_state(value)
@@ -1417,6 +1478,33 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         # but on the running page this is okay.
         if isinstance(selected_row, SidebarRow) and selected_row.id == "running":
             self.game_store.remove_game(game.id)
+        self._launch_progress_functions.pop(game.id, None)
+
+    def on_game_launch_status(self, game: Game) -> None:
+        """Mirror a game's launch_status into the download queue as a pulsing
+        progress box — used for umu runtime setup (GE-Proton downloads, etc.)
+        so the user has feedback while the game appears stuck in 'Launching'."""
+        if not game.launch_status:
+            # The progress function will return ProgressInfo.ended() on its
+            # next poll, which removes the box; nothing to do here beyond
+            # dropping our reference so we don't hang on to stopped games.
+            self._launch_progress_functions.pop(game.id, None)
+            return
+
+        progress_function = self._launch_progress_functions.get(game.id)
+        if progress_function is None:
+
+            def progress_function() -> ProgressInfo:
+                if not game.launch_status:
+                    return ProgressInfo.ended()
+                return ProgressInfo(progress=None, label_markup=gtk_safe(game.launch_status))
+
+            self._launch_progress_functions[game.id] = progress_function
+
+        box = self.download_queue.add_progress_box(progress_function)
+        # Force an immediate repaint so the user sees the latest umu message
+        # instead of waiting up to 0.5s for the next poll.
+        box.update_progress()
 
     def on_game_installed(self, game):
         self.sync_library()
@@ -1518,10 +1606,18 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             # better safe than sorry - there are Proton builds outside our control
             clear_wine_version_cache()
 
+        def on_complete(result):
+            # Downloaded icons may have just landed in the icon theme search path;
+            # force a rescan so StockIconImage's "changed" handler re-runs and
+            # widgets showing fallbacks pick up the real icons.
+            Gtk.IconTheme.get_default().rescan_if_needed()
+            if completion_function is not None:
+                completion_function(result)
+
         return queue.start_multiple(
             install_updates,
             (u.get_progress for u in updaters),
-            completion_function=completion_function,
+            completion_function=on_complete,
             error_function=error_function,
             operation_names=operation_names,
         )

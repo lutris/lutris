@@ -3,6 +3,7 @@
 # pylint: disable=too-many-public-methods disable=too-many-lines
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -55,6 +56,9 @@ GAME_STOPPED = NotificationSource()
 GAME_UPDATED = NotificationSource()
 GAME_INSTALLED = NotificationSource()
 GAME_UNHANDLED_ERROR = NotificationSource()
+# Fired when a Game's launch_status changes (e.g., a runner is downloading a
+# runtime component before the game actually starts). The payload is the Game.
+GAME_LAUNCH_STATUS = NotificationSource()
 
 _categories_generation: int = 0
 
@@ -125,6 +129,8 @@ class Game:
             self._load_profile_stats()
 
         self.discord_id = game_data.get("discord_id")  # Discord App ID for RPC
+        self._notes: str = game_data.get("notes") or ""
+        self.notes_updated_at: int = game_data.get("notes_updated_at") or 0
 
         self._runner = None
 
@@ -136,6 +142,7 @@ class Game:
         self.heartbeat = None
         self.killswitch = None
         self.state = self.STATE_STOPPED
+        self._launch_status = ""
         self.game_runtime_config = {}
         self.resolution_changed = False
         self.compositor_disabled = False
@@ -512,6 +519,17 @@ class Game:
         if not self.platform:
             logger.warning("The %s runner didn't provide a platform for %s", self.runner, self)
 
+    @property
+    def notes(self) -> str:
+        return self._notes
+
+    @notes.setter
+    def notes(self, value: str) -> None:
+        """Set the user's notes, and record when they last changed."""
+        if value != self._notes:
+            self._notes = value
+            self.notes_updated_at = int(time.time())
+
     def save(self, no_signal: bool = False) -> None:
         """
         Save the game's config and metadata.
@@ -541,6 +559,8 @@ class Game:
             "service": self.service,
             "service_id": self.appid,
             "discord_id": self.discord_id,
+            "notes": self.notes,
+            "notes_updated_at": self.notes_updated_at,
             "has_custom_banner": "banner" in self.custom_images,
             "has_custom_icon": "icon" in self.custom_images,
             "has_custom_coverart_big": "coverart_big" in self.custom_images,
@@ -843,20 +863,22 @@ class Game:
         if not launch_ui_delegate.check_game_launchable(self):
             return False
 
-        self.reload_config()  # Reload the config before launching it.
+        @watch_game_errors(game_stop_result=False, game=self)
+        def proceed() -> None:
+            self.reload_config()  # Reload the config before launching it.
 
-        if self.id in LOG_BUFFERS:  # Reset game logs on each launch
-            log_buffer = LOG_BUFFERS[self.id]
-            log_buffer.delete(log_buffer.get_start_iter(), log_buffer.get_end_iter())
+            if self.id in LOG_BUFFERS:  # Reset game logs on each launch
+                log_buffer = LOG_BUFFERS[self.id]
+                log_buffer.delete(log_buffer.get_start_iter(), log_buffer.get_end_iter())
 
-        self.state = self.STATE_LAUNCHING
-        self.prelaunch_pids = system.get_running_pid_list()
+            self.state = self.STATE_LAUNCHING
+            self.prelaunch_pids = system.get_running_pid_list()
 
-        if not self.prelaunch_pids:
-            logger.error("No prelaunch PIDs could be obtained. Game stop may be ineffective.")
-            self.prelaunch_pids = None
+            if not self.prelaunch_pids:
+                logger.error("No prelaunch PIDs could be obtained. Game stop may be ineffective.")
+                self.prelaunch_pids = None
 
-        GAME_START.fire(self)
+            GAME_START.fire(self)
 
         # Clone Wine prefix for new profile if needed (before prelaunch so the
         # background thread sees an already-initialised prefix).
@@ -872,7 +894,9 @@ class Game:
                 raise error
             self.configure_game(launch_ui_delegate)
 
-        jobs.AsyncCall(self.runner.prelaunch, configure_game)
+            jobs.AsyncCall(self.runner.prelaunch, configure_game)
+
+        launch_ui_delegate.wait_for_component_updates(self, proceed)
         return True
 
     def start_game(self) -> None:
@@ -894,6 +918,10 @@ class Game:
 
         if self.game_thread:
             self.game_uuid = self.game_thread.env["LUTRIS_GAME_UUID"]
+            # Let the runner install any launch-status log handlers it wants
+            # (e.g. the wine runner parses umu's output for runtime download
+            # progress) before the process actually starts.
+            self.runner.attach_log_handlers(self.game_thread, self)
             self.game_thread.start()
 
         self.timer.start()
@@ -910,6 +938,21 @@ class Game:
         self.heartbeat = GLib.timeout_add(HEARTBEAT_DELAY, self.beat)
         with open(self.now_playing_path, "w", encoding="utf-8") as np_file:
             np_file.write(self.name)
+
+    @property
+    def launch_status(self) -> str:
+        """Short human-readable description of what the game is doing while
+        it starts up (e.g. 'Downloading GE-Proton10-34.tar.gz...'). Runners
+        update this from their log handlers to surface runtime setup progress
+        to the UI; assigning to it fires GAME_LAUNCH_STATUS."""
+        return self._launch_status
+
+    @launch_status.setter
+    def launch_status(self, status: str) -> None:
+        if status == self._launch_status:
+            return
+        self._launch_status = status
+        GAME_LAUNCH_STATUS.fire(self)
 
     def force_stop(self) -> None:
         # If force_stop_game fails, wait a few seconds and try SIGKILL on any survivors
@@ -987,6 +1030,7 @@ class Game:
             # Inspect why it could have crashed
 
         self.state = self.STATE_STOPPED
+        self.launch_status = ""
         GAME_STOPPED.fire(self)
         if os.path.exists(self.now_playing_path):
             os.unlink(self.now_playing_path)
@@ -1016,6 +1060,16 @@ class Game:
         runs_only_prelaunch = False
         if self.prelaunch_executor and self.prelaunch_executor.is_running and self.prelaunch_executor.game_process:
             runs_only_prelaunch = game_pids == {self.prelaunch_executor.game_process.pid}
+
+        # Some runners (e.g. Steam) launch the game out-of-process via a
+        # non-blocking handoff: game_thread exits within seconds and there is a
+        # brief window before the game's own process tree appears. Let the
+        # runner keep the monitor alive across that window and for the whole
+        # game lifetime, so beat() doesn't quit (or kill the game as "orphans")
+        # prematurely. Returns False for normal runners (unchanged behaviour).
+        if not runs_only_prelaunch and self.runner.keep_game_alive(game_pids, self.game_thread.is_running):
+            return True
+
         if runs_only_prelaunch or (not self.game_thread.is_running and not game_pids):
             logger.debug("Game thread stopped")
             self.on_game_quit()
@@ -1115,7 +1169,8 @@ class Game:
         if self.compositor_disabled:
             self.set_desktop_compositing(True)
 
-        if self.runner.system_config.get("use_us_layout"):
+        # The layout is only changed on X11 (see configure_game), so only reset it there
+        if self.runner.system_config.get("use_us_layout") and is_display_x11():
             with subprocess.Popen(["setxkbmap"], env=os.environ) as setxkbmap:
                 setxkbmap.communicate()
 
@@ -1156,7 +1211,6 @@ class Game:
 
     def move(self, new_location: str, no_signal: bool = False) -> str:
         logger.info("Moving %s to %s", self, new_location)
-        new_config = ""
         old_location = self.directory
         target_directory = self._get_move_target_directory(new_location)
 
@@ -1165,13 +1219,12 @@ class Game:
                 _("Lutris can't move '%s' to a location inside of itself, '%s'.") % (old_location, new_location)
             )
 
-        self.directory = target_directory
-        self.save(no_signal=no_signal)
-
         if not old_location:
             # We can't move or update the config without an initial
-            # location, but no-one expects us to. We've just updated
-            # the game directory, and that will do.
+            # location, but no-one expects us to. Updating the game
+            # directory will do.
+            self.directory = target_directory
+            self.save(no_signal=no_signal)
             return target_directory
 
         if not self.config:
@@ -1181,28 +1234,32 @@ class Game:
         if not config_path:
             raise RuntimeError(f"Game configuration path not found for {self.name}.")
 
+        # Move the files before recording the new location, so that if the move fails
+        # the game still points at its files, and the error reaches the user.
+        if system.path_exists(old_location):
+            if system.path_exists(target_directory):
+                raise InvalidGameMoveError(
+                    _("Lutris can't move the game, because '%s' already exists.") % target_directory
+                )
+            shutil.move(old_location, new_location)
+        else:
+            logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
+
+        self.directory = target_directory
+        self.save(no_signal=no_signal)
+
+        # Only replace the old location as a whole path, not where it is just the
+        # start of a longer name ('/games/doom' must not match '/games/doom2').
+        old_path = re.compile(re.escape(old_location) + r"(?=/|$|[\s'\"])")
         with open(config_path, encoding="utf-8") as config_file:
+            new_config = ""
             for line in config_file.readlines():
                 if target_directory in line:
                     new_config += line
                 else:
-                    new_config += line.replace(old_location, target_directory)
+                    new_config += old_path.sub(lambda _match: target_directory, line)
         with open(config_path, "w", encoding="utf-8") as config_file:
             config_file.write(new_config)
-
-        if not system.path_exists(old_location):
-            logger.warning("Initial location %s does not exist, files may have already been moved.")
-            return target_directory
-
-        try:
-            shutil.move(old_location, new_location)
-        except OSError as ex:
-            logger.error(
-                "Failed to move %s to %s, you may have to move files manually (Exception: %s)",
-                old_location,
-                new_location,
-                ex,
-            )
         return target_directory
 
     def set_location(self, new_location: str) -> str:

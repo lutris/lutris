@@ -14,7 +14,7 @@ from lutris.config import LutrisConfig
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnavailableLibrariesError
 from lutris.monitored_command import MonitoredCommand
-from lutris.runners import RunnerInstallationError
+from lutris.runners import NonInstallableRunnerError, RunnerInstallationError
 from lutris.util import flatpak, strings, system
 from lutris.util.extract import ExtractError, extract_archive
 from lutris.util.graphics.gpu import get_gpus
@@ -52,7 +52,7 @@ class Runner:  # pylint: disable=too-many-public-methods
     """Generic runner (base class for other runners)."""
 
     multiple_versions = False
-    platforms: list[str] = []
+    platform_dict: dict[str, str] = {}
     runnable_alone = False
     game_options = []
     runner_options = []
@@ -64,7 +64,9 @@ class Runner:  # pylint: disable=too-many-public-methods
     download_url = None
     arch = None  # If the runner is only available for an architecture that isn't x86_64
     flatpak_id = None
+    runner_name: str = ""
     human_name = ""
+    description = ""
     use_sniper_runtime = False
 
     def __init__(self, config: LutrisConfig | None = None):
@@ -83,7 +85,13 @@ class Runner:  # pylint: disable=too-many-public-methods
 
     @property
     def name(self) -> str:
-        return self.__class__.__name__
+        return self.runner_name or self.__class__.__name__
+
+    @property
+    def runner_executable_path(self) -> str:
+        if not self.runner_executable:
+            return ""
+        return os.path.join(self.runner_name, self.runner_executable) if self.runner_name else self.runner_executable
 
     @property
     def directory(self) -> str:
@@ -172,8 +180,37 @@ class Runner:  # pylint: disable=too-many-public-methods
             return cast(str, self.game_data.get("discord_client_id"))
         return None
 
+    @staticmethod
+    def to_platform_dict(platform_list: list[str]) -> dict[str, str]:
+        """
+        Convert a platform list to a dictionary
+        """
+        return {platform: platform for platform in platform_list}
+
     def get_platform(self) -> str:
-        return self.platforms[0]
+        """
+        Retrieve the Lutris Platform name from the keys of the platform dictionary
+        """
+        if not self.platform_dict:
+            return ""
+        selected_runner_platform = self.game_config.get("platform")
+        for lutris_platform, runner_platform in self.platform_dict.items():
+            if selected_runner_platform == runner_platform:
+                return lutris_platform
+        return next(iter(self.platform_dict.keys()))
+
+    @property
+    def are_options_loaded(self) -> bool:
+        """True if the runner's options can be shown without waiting for anything slow,
+        like searching the disk. If this is false, call reload_options() on a worker
+        thread before showing them."""
+        return True
+
+    def reload_options(self) -> bool:
+        """Reloads whatever the runner's options are built from that can change outside
+        of Lutris, and returns True if that changed anything. This may be slow, so it
+        should be called on a worker thread."""
+        return False
 
     def get_runner_options(self) -> list[RunnerOptionDict]:
         runner_options = self.runner_options[:]
@@ -187,18 +224,6 @@ class Runner:  # pylint: disable=too-many-public-methods
                 }
             )
 
-        runner_options.append(
-            {
-                "section": _("Side Panel"),
-                "option": "visible_in_side_panel",
-                "type": "bool",
-                "label": _("Visible in Side Panel"),
-                "default": True,
-                "advanced": True,
-                "scope": ["runner"],
-                "help": _("Show this runner in the side panel if it is installed or available through Flatpak."),
-            }
-        )
         return runner_options
 
     def play(self) -> dict[str, Any]:
@@ -211,10 +236,10 @@ class Runner:  # pylint: disable=too-many-public-methods
             runner_executable: str = self.runner_config["runner_executable"]
             if os.path.isfile(runner_executable):
                 return runner_executable
-        if not self.runner_executable:
+        if not self.runner_executable_path:
             raise MisconfigurationError("runner_executable not set for {}".format(self.name))
 
-        exe = os.path.join(settings.RUNNER_DIR, self.runner_executable)
+        exe = os.path.join(settings.RUNNER_DIR, self.runner_executable_path)
         if not os.path.isfile(exe):
             raise MissingExecutableError(_("The executable '%s' could not be found.") % exe)
         return exe
@@ -323,9 +348,12 @@ class Runner:  # pylint: disable=too-many-public-methods
 
         return env
 
-    def finish_env(self, env: dict[str, str], game: Game) -> None:
+    def finish_env(self, env: dict[str, str], game: Game | None = None) -> None:
         """This is called by the Game after setting up the environment to allow the runner
-        to make final adjustments, which may be based on the environment so far."""
+        to make final adjustments, which may be based on the environment so far.
+
+        'game' is None when the runner is launched standalone (get_run_data), in which
+        case there is no game context to derive settings from."""
         return None
 
     def get_runtime_env(self) -> dict[str, str]:
@@ -428,6 +456,13 @@ class Runner:  # pylint: disable=too-many-public-methods
 
         return path
 
+    def attach_log_handlers(self, monitored_command: MonitoredCommand, game: "Game") -> None:
+        """Hook for runners to install extra log handlers on the game's
+        MonitoredCommand just before it starts. The default implementation
+        does nothing; subclasses may append callables to
+        monitored_command.log_handlers (e.g. to parse runner-specific output
+        and update game.launch_status)."""
+
     def prelaunch(self) -> None:
         """Run actions before running the game, override this method in runners; raise an
         exception if prelaunch fails, and it will be reported to the user, and
@@ -457,13 +492,13 @@ class Runner:  # pylint: disable=too-many-public-methods
         """Run the runner alone."""
         if not self.runnable_alone:
             return
-        if not self.is_installed():
+        if not self.is_installed(suppress_allowed=False):
             if not self.install_dialog(ui_delegate):
                 logger.info("Runner install cancelled")
                 return
 
         command_data = self.get_run_data()
-        command = command_data.get("command")
+        command: list[str] = command_data.get("command")
         env = (command_data.get("env") or {}).copy()
 
         self.prelaunch()
@@ -528,25 +563,46 @@ class Runner:  # pylint: disable=too-many-public-methods
         ):
             version = self.get_version(use_default=False)
             self.install(ui_delegate, version=version)
-            return self.is_installed()
+            return self.is_installed(suppress_allowed=False)
         return False
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
-        """Return whether the runner is installed"""
-        try:
-            # Don't care where the exe is, only if we can find it.
-            exe = self.get_executable()
-            if system.path_exists(exe):
-                return True
-        except MisconfigurationError:
-            pass  # We can still try flatpak even if 'which' fails us!
+    def is_installed(self, flatpak_allowed: bool = True, suppress_allowed: bool = True, **kwargs) -> bool:
+        """Return whether the runner is installed.
 
+        If flatpak_allowed is True (the default), a runner that provides a flatpak_id will
+        fall back to checking whether that Flatpak app is installed when check_installed()
+        returns False.
+
+        If suppress_allowed is True (the default), a runner that has been suppressed by the user
+        is treated as not installed. Pass suppress_allowed=False to check only whether the runner
+        is physically present on the system.
+
+        Subclasses should override check_installed() for runner-specific detection logic
+        rather than overriding this method directly. Any extra keyword arguments are forwarded
+        to check_installed()."""
+        if suppress_allowed and self.is_suppressed():
+            return False
+        if self.check_installed(**kwargs):
+            return True
         return bool(flatpak_allowed and self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
+
+    def check_installed(self, **kwargs) -> bool:
+        """Return whether the runner is physically present on the system.
+
+        Some runners are not installed by Lutris but are provided by the system or installed
+        externally (e.g. the Flatpak runner, the Linux runner, or Wine from system packages).
+        Subclasses should override this method to detect such installations. This is called by
+        is_installed() which handles the suppress_allowed and flatpak_allowed flags."""
+        try:
+            exe = self.get_executable()
+            return system.path_exists(exe)
+        except MisconfigurationError:
+            return False
 
     def is_installed_for(self, interpreter: ScriptInterpreter) -> bool:
         """Returns whether the runner is installed. Specific runners can extract additional
         script settings, to determine more precisely what must be installed."""
-        return self.is_installed()
+        return self.is_installed(suppress_allowed=False)
 
     def get_installer_runner_version(self, installer: LutrisInstaller, use_runner_config: bool = True) -> str | None:
         return None
@@ -574,6 +630,8 @@ class Runner:  # pylint: disable=too-many-public-methods
             version,
             callback,
         )
+        if not self.can_install():
+            raise NonInstallableRunnerError(_("%s installation is not handled by Lutris.") % self.human_name)
         opts = {"install_ui_delegate": install_ui_delegate, "callback": callback}
         if self.download_url:
             opts["dest"] = self.directory
@@ -639,8 +697,8 @@ class Runner:  # pylint: disable=too-many-public-methods
 
             clear_wine_version_cache()
 
-        if self.runner_executable:
-            runner_executable = os.path.join(settings.RUNNER_DIR, self.runner_executable)
+        if self.runner_executable_path:
+            runner_executable = os.path.join(settings.RUNNER_DIR, self.runner_executable_path)
             if os.path.isfile(runner_executable):
                 system.make_executable(runner_executable)
 
@@ -650,6 +708,52 @@ class Runner:  # pylint: disable=too-many-public-methods
     def remove_game_data(self, app_id: str | None = None, game_path: str | None = None) -> None:
         if game_path:
             system.remove_folder(game_path)
+
+    @property
+    def suppressed_by_default(self) -> bool:
+        """Whether an externally-installed runner is hidden until the user reveals it.
+        Runners that should be visible by default whenever they are present override this."""
+        return True
+
+    def can_suppress(self) -> bool:
+        """Return True if this runner is installed outside of Lutris, and not managed by it;
+        only such a runner can be suppressed. A runner Lutris installed itself never is,
+        whatever its configuration says."""
+        if self.can_uninstall():
+            return False
+        return self.check_installed() or bool(self.flatpak_id and flatpak.is_app_installed(self.flatpak_id))
+
+    def is_suppressed(self) -> bool:
+        """Return True if this runner should be treated as uninstalled even though
+        it is installed outside of Lutris. Externally-installed runners are suppressed
+        by default; the user can unsuppress them to make them visible."""
+        if not self.can_suppress():
+            return False
+        setting = self.runner_config.get("suppressed")
+        if setting is not None:
+            return bool(setting)
+        return self.suppressed_by_default
+
+    def suppress(self) -> None:
+        """Mark this externally-installed runner as suppressed so Lutris treats it as not installed."""
+        config = LutrisConfig(runner_slug=self.name)
+        config.raw_runner_config["suppressed"] = True
+        config.save()
+        if not self.has_explicit_config:
+            self._config = None  # force re-read from disk on next access
+
+    def unsuppress(self) -> None:
+        """Remove the suppressed mark so Lutris treats this runner as installed again."""
+        config = LutrisConfig(runner_slug=self.name)
+        config.raw_runner_config["suppressed"] = False
+        config.save()
+        if not self.has_explicit_config:
+            self._config = None  # force re-read from disk on next access
+
+    def can_install(self) -> bool:
+        """Return False for runners Lutris never installs itself; their install()
+        raises NonInstallableRunnerError."""
+        return True
 
     def can_uninstall(self) -> bool:
         return os.path.isdir(self.directory)
@@ -661,21 +765,23 @@ class Runner:  # pylint: disable=too-many-public-methods
         elif uninstall_callback:
             uninstall_callback()
 
-    def find_option(self, options_group: str, option_name: str) -> Any:
-        """Retrieve an option dict if it exists in the group"""
-        if options_group not in ["game_options", "runner_options"]:
-            return None
-        output = None
-        for item in getattr(self, options_group):
-            if item["option"] == option_name:
-                output = item
-                break
-        return output
-
     def force_stop_game(self, game_pids: Iterable[int]) -> None:
         """Stop the running game. If this leaves any game processes running,
         the caller will SIGKILL them (after a delay)."""
         kill_processes(signal.SIGTERM, game_pids)
+
+    def keep_game_alive(self, game_pids: Iterable[int], game_thread_running: bool) -> bool:
+        """Whether beat() should keep monitoring even though Lutris's own launch
+        process (game_thread) may have exited.
+
+        Most runners keep the game under game_thread, so this returns False and
+        beat() uses its normal logic. Runners that launch the game out-of-process
+        (e.g. Steam, which hands off to a Steam-managed process tree via a
+        non-blocking URI) override this to (a) bridge the brief window between
+        the launcher exiting and the game's process tree appearing, and (b) keep
+        monitoring for the whole game lifetime.
+        """
+        return False
 
     def extract_icon(self, game_slug: str) -> bool | None:
         """The config UI calls this to extract the game icon. Most runners do not
