@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 from gettext import gettext as _
-from typing import Any, Dict, Optional
+from typing import Any
 from urllib.parse import unquote
 
 from gi.repository import Gio
@@ -15,11 +15,10 @@ from lutris.config import LutrisConfig, write_game_config
 from lutris.database.games import add_game, get_game_by_field, update_existing
 from lutris.database.services import ServiceGameCollection
 from lutris.game import Game
-from lutris.services.base import SERVICE_LOGIN, SERVICE_LOGOUT, OnlineService
+from lutris.services.base import SERVICE_LOGIN, SERVICE_LOGOUT, AuthTokenExpiredError, OnlineService
 from lutris.services.lutris import sync_media
 from lutris.services.service_game import ServiceGame
 from lutris.services.service_media import ServiceMedia
-from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
 from lutris.util.strings import slugify
 from lutris.util.ubisoft import consts
@@ -39,7 +38,7 @@ class UbisoftCover(ServiceMedia):
     api_field = "thumbImage"
     url_pattern = "https://static3.cdn.ubi.com/orbit/uplay_launcher_3_0/assets/%s"
 
-    def get_media_url(self, details: Dict[str, Any]) -> Optional[str]:
+    def get_media_url(self, details: dict[str, Any]) -> str | None:
         # First try coverUrl from the API (available for games fetched via GraphQL)
         if details.get("coverUrl"):
             return details["coverUrl"]
@@ -181,9 +180,8 @@ class UbisoftConnectService(OnlineService):
         try:
             self.client.authorise_with_stored_credentials(self.load_credentials())
         except RuntimeError as ex:
-            logger.error("Failed to authorize with API: %s. Re-login required." % ex)
-            AsyncCall(self.logout, lambda _result, _error: self.login())
-            return
+            # The sidebar logs out and back in when it sees this error
+            raise AuthTokenExpiredError(str(ex)) from ex
         response = self.client.get_club_titles()
         games = response["data"]["viewer"]["ownedGames"].get("nodes", [])
         ubi_games = []

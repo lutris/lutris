@@ -4,7 +4,7 @@ import os
 import shutil
 from gettext import gettext as _
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from gi.repository import Gio
 
@@ -145,8 +145,15 @@ class BaseService:
             try:
                 self.is_loading = True
 
-                self.wipe_game_cache()
-                self.load()
+                # load() saves games as it goes, so it can't be made all-or-nothing. If it fails,
+                # put back what was there before instead of leaving the library emptied or half-filled.
+                previous_games = ServiceGameCollection.get_for_service(self.id)
+                try:
+                    self.wipe_game_cache()
+                    self.load()
+                except Exception:
+                    self._restore_games(previous_games)
+                    raise
                 self.load_icons()
                 self.add_installed_games()
                 logger.debug("'%s' games reloaded", self.name)
@@ -160,6 +167,13 @@ class BaseService:
 
         SERVICE_GAMES_LOADING.fire(self)
         AsyncCall(do_reload, reload_cb)
+
+    def _restore_games(self, games):
+        """Put back the cached games of this service after a failed reload"""
+        try:
+            ServiceGameCollection.replace_for_service(self.id, games)
+        except Exception:
+            logger.exception("Unable to restore the '%s' games after a failed reload", self.name)
 
     def load(self):
         logger.warning("Load method not implemented")
@@ -188,11 +202,11 @@ class BaseService:
     def get_update_installers(self, db_game):
         return []
 
-    def generate_installer(self, db_game: Dict[str, Any]) -> Dict[str, Any]:
+    def generate_installer(self, db_game: dict[str, Any]) -> dict[str, Any]:
         """Used to generate an installer from the data returned from the services"""
         return {}
 
-    def generate_installers(self, db_game: Dict[str, Any]) -> List[dict]:
+    def generate_installers(self, db_game: dict[str, Any]) -> list[dict]:
         """Used to generate a list of installers to choose from, from the data returned from the services
         By default this is just the installer from generate_installer(), and if overridden to return
         more than one, then generate_installer must be overridden ti pick a default installer."""
@@ -219,6 +233,11 @@ class BaseService:
         """Used to obtain the content files from the service, when an 'N/A' file is left in
         the installer. Returns a list of InstallerFile or InstallerFileCollection objects
         for the game content files."""
+        return []
+
+    def get_dlc_installers_runner(self, db_game, runner, only_owned=True) -> list[dict[str, Any]]:
+        """Return DLC installers for requested runner
+        only_owned=True only return installers for owned DLC (default)"""
         return []
 
     def get_extras_files(self, installer, selected_extras):
@@ -400,7 +419,7 @@ class BaseService:
         """Specific services should implement this"""
         return ""
 
-    def get_game_platforms(self, db_game: dict) -> List[str]:
+    def get_game_platforms(self, db_game: dict) -> list[str]:
         """Interprets the database record for this game from this service
         to extract its platform, or returns an empty list if this is not available."""
         return []

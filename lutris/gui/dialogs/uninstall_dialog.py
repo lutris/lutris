@@ -1,8 +1,8 @@
 # pylint: disable=no-member
 import os
+from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from gettext import ngettext
-from typing import Callable, Iterable, List
 
 from gi.repository import GObject, Gtk
 
@@ -18,7 +18,17 @@ from lutris.util.library_sync import LibrarySyncer
 from lutris.util.log import logger
 from lutris.util.path_cache import remove_from_path_cache
 from lutris.util.strings import get_natural_sort_key, gtk_safe, human_size
-from lutris.util.system import get_disk_size, is_removeable
+from lutris.util.system import get_disk_size, is_removeable, path_contains
+
+
+def get_installed_games_in_directory(directory: str) -> set[str]:
+    """Return the IDs of the installed games whose directory is 'directory' or anywhere
+    under it; all of these would go if 'directory' were deleted."""
+    return {
+        game["id"]
+        for game in get_games(filters={"installed": 1})
+        if game["directory"] and path_contains(directory, game["directory"])
+    }
 
 
 @GtkTemplate(ui=os.path.join(datapath.get(), "ui", "uninstall-dialog.ui"))
@@ -40,13 +50,13 @@ class UninstallDialog(Gtk.Dialog):
         super().__init__(parent=parent, **kwargs)
         self.parent = parent
         self._setting_all_checkboxes = False
-        self.games: List[Game] = []
+        self.games: list[Game] = []
         self.any_shared = False
         self.any_protected = False
         self.init_template()
         self.show_all()
 
-    def get_game_removal_rows(self) -> List["GameRemovalRow"]:
+    def get_game_removal_rows(self) -> list["GameRemovalRow"]:
         return get_widget_children(self.uninstall_game_list, GameRemovalRow)
 
     def add_games(self, game_ids: Iterable[str]) -> None:
@@ -81,7 +91,7 @@ class UninstallDialog(Gtk.Dialog):
         self.any_protected = False
 
         def is_shared(directory: str) -> bool:
-            dir_users = set(g["id"] for g in get_games(filters={"directory": directory, "installed": 1}))
+            dir_users = get_installed_games_in_directory(directory)
             for g in self.games:
                 dir_users.discard(g.id)
             return bool(dir_users)
@@ -99,7 +109,7 @@ class UninstallDialog(Gtk.Dialog):
             else:
                 row.can_delete_files = False
 
-    def update_folder_sizes(self, new_games: List[Game]) -> None:
+    def update_folder_sizes(self, new_games: list[Game]) -> None:
         """Starts fetching folder sizes for new games added to the dialog; we only
         do this for the games given in 'new_games', however."""
         folders_to_size = []
@@ -358,9 +368,9 @@ class GameRemovalRow(Gtk.ListBoxRow):
         super().__init__(activatable=False)
         self.game = game
         self._can_delete_files = False
-        self.delete_files_checkbox: Gtk.CheckButton = None
-        self.folder_size_spinner: Gtk.Spinner = None
-        self.directory_label: Gtk.Label = None
+        self.delete_files_checkbox: Gtk.CheckButton | None = None
+        self.folder_size_spinner: Gtk.Spinner | None = None
+        self.directory_label: Gtk.Label | None = None
 
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -400,7 +410,7 @@ class GameRemovalRow(Gtk.ListBoxRow):
             vbox.pack_start(dir_box, False, False, 0)
         self.add(vbox)
 
-    def _get_directory_markup(self, folder_size: int = None):
+    def _get_directory_markup(self, folder_size: int | None = None):
         if not self.game.directory or not self.game.is_installed:
             return ""
 
@@ -438,7 +448,8 @@ class GameRemovalRow(Gtk.ListBoxRow):
 
     @delete_files.setter
     def delete_files(self, active: bool) -> None:
-        self.delete_files_checkbox.set_active(active)
+        if self.delete_files_checkbox:
+            self.delete_files_checkbox.set_active(active)
 
     @property
     def can_delete_files(self):

@@ -1,11 +1,12 @@
 """Service package"""
 
 import os
-from typing import TYPE_CHECKING, Dict, Type
+from typing import TYPE_CHECKING
 
 from lutris import settings
 from lutris.services.amazon import AmazonService
 from lutris.services.battlenet import BattleNetService
+from lutris.services.dlsite import DlsiteService
 from lutris.services.dolphin import DolphinService
 from lutris.services.ea_app import EAAppService
 from lutris.services.egs import EpicGamesStoreService
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 DEFAULT_SERVICES = ["gog", "egs", "ea_app", "ubisoft", "steam"]
 
 
-def get_services() -> Dict[str, Type["BaseService"]]:
+def get_services() -> dict[str, "type[BaseService]"]:
     """Return a mapping of available services"""
     _services = {
         "gog": GOGService,
@@ -46,6 +47,7 @@ def get_services() -> Dict[str, Type["BaseService"]]:
         "ubisoft": UbisoftConnectService,
         "amazon": AmazonService,
         "flathub": FlathubService,
+        "dlsite": DlsiteService,
     }
     _services["battlenet"] = BattleNetService
     if not LINUX_SYSTEM.is_flatpak():
@@ -67,9 +69,11 @@ SERVICES = get_services()
 
 
 # Those services are not yet ready to be used
-WIP_SERVICES = {
-    "mame": MAMEService,
-}
+def get_wip_services() -> dict[str, "type[BaseService]"]:
+    return {"mame": MAMEService}
+
+
+WIP_SERVICES = get_wip_services()
 
 if os.environ.get("LUTRIS_ENABLE_ALL_SERVICES"):
     SERVICES.update(WIP_SERVICES)

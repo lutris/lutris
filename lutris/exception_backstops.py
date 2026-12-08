@@ -1,5 +1,6 @@
+from collections.abc import Callable, Iterable
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from gi.repository import GLib, GObject, Gtk
 
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 AnyCallable = Callable[..., Any]
 
 
-def watch_game_errors(game_stop_result: Any, game: "Game" = None) -> Callable[[AnyCallable], AnyCallable]:
+def watch_game_errors(game_stop_result: Any, game: "Game | None" = None) -> Callable[[AnyCallable], AnyCallable]:
     """Decorator used to catch exceptions and send events instead of propagating them normally.
     If 'game_stop_result' is not None, and the decorated function returns that, this will
     send game-stop and make the game stopped as well. This simplifies handling cancellation.
@@ -48,7 +49,7 @@ def watch_game_errors(game_stop_result: Any, game: "Game" = None) -> Callable[[A
     return inner_decorator
 
 
-def _get_error_parent(error_objects: Iterable[Optional[GObject.Object]]) -> Gtk.Window:
+def _get_error_parent(error_objects: Iterable[GObject.Object | None]) -> Gtk.Window:
     """Obtains a top-level window to use as the parent of an
     error, by examining s list of objects. Any that are None
     are skipped; we call get_toplevel() on each object that has
@@ -161,7 +162,7 @@ def init_exception_backstops() -> None:
     GObject.Object.connect = _error_handling_connect
 
     _original_add_emission_hook: Callable[[GObject.Object, str, AnyCallable], Any] = GObject.add_emission_hook
-    GObject.add_emission_hook = _error_handling_add_emission_hook
+    GObject.add_emission_hook = _error_handling_add_emission_hook  # type: ignore[misc]
 
     _original_idle_add = GLib.idle_add
     GLib.idle_add = _error_handling_idle_add

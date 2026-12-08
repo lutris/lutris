@@ -6,7 +6,7 @@ import time
 import typing
 from collections import defaultdict
 from gettext import gettext as _
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
 from lxml import etree
@@ -28,6 +28,9 @@ from lutris.util.strings import human_size, slugify
 
 if typing.TYPE_CHECKING:
     from lutris.installer.installer import LutrisInstaller
+
+### GOG Api limits requests to 50 comma-separated ids: https://gogapidocs.readthedocs.io/en/latest/galaxy.html#get--products
+MAX_PRODUCT_IDS_PER_REQUEST = 50
 
 
 class GogSmallBanner(ServiceMedia):
@@ -123,7 +126,7 @@ class GOGService(OnlineService):
         return "https://auth.gog.com/auth?" + urlencode(params)
 
     @property
-    def credential_files(self) -> List[str]:
+    def credential_files(self) -> list[str]:
         return [self.cookies_path, self.token_path]
 
     def is_connected(self) -> bool:
@@ -142,7 +145,7 @@ class GOGService(OnlineService):
             return False
         return bool(user_data and "username" in user_data)
 
-    def load(self) -> List[GOGGame]:
+    def load(self) -> list[GOGGame]:
         """Load the user game library from the GOG API"""
         if not self.is_connected():
             logger.error("User not connected to GOG")
@@ -245,7 +248,7 @@ class GOGService(OnlineService):
         url = "https://embed.gog.com/userData.json"
         return self.make_api_request(url)
 
-    def get_library(self) -> List[dict]:
+    def get_library(self) -> list[dict]:
         """Return the user's library of GOG games"""
         if system.path_exists(self.cache_path):
             logger.debug("Returning cached GOG library")
@@ -267,7 +270,7 @@ class GOGService(OnlineService):
     def get_service_game(self, gog_game: dict) -> GOGGame:
         return GOGGame.new_from_gog_game(gog_game)
 
-    def get_products_page(self, page: int = 1, search: str = None) -> Any:
+    def get_products_page(self, page: int = 1, search: str | None = None) -> Any:
         """Return a single page of games"""
         if not self.is_authenticated():
             raise AuthenticationError("User is not logged in")
@@ -277,15 +280,79 @@ class GOGService(OnlineService):
         if search:
             params["search"] = search
         url = self.embed_url + "/account/getFilteredProducts?" + urlencode(params)
-        return self.make_request(url)
+        result = self.make_request(url)
+        # HACK:
+        # All of this works around the fact that the worksOn tag in the product
+        # JSON is currently broken, where a game apparently "worksOn" nothing. So
+        # we fall back to GOG's API for the games on sales.
+        #
+        # Retrieving this info may fail for games that are in your inventory,
+        # but no longer available from the store. In that case we fake it.
+        for product in result["products"]:
+            worksOn = product["worksOn"]
+            if worksOn.get("Windows") or worksOn.get("Linux") or worksOn.get("Mac"):
+                continue  # If the game works on any platform, that'll do.
 
-    def get_game_dlcs(self, product_id: str) -> List[dict]:
+            try:
+                info = self.make_request("https://api.gog.com/v2/games/" + str(product["id"]))
+                supported_os = info["_embedded"]["supportedOperatingSystems"]
+            except Exception as ex:
+                logger.exception(
+                    "Unable to retreive corrected OS support from GOG, falling back to 'Windows only': %s", ex
+                )
+                supported_os = [{"operatingSystem": {"name": "windows"}}]
+
+            for cur_os in supported_os:
+                os_name = cur_os["operatingSystem"].get("name")
+                match os_name:
+                    case "windows":
+                        worksOn["Windows"] = True
+                    case "linux":
+                        worksOn["Linux"] = True
+                    case "osx":
+                        worksOn["Mac"] = True
+        # end hack
+        return result
+
+    def get_game_dlcs(self, product_id: str) -> list[dict]:
         """Return the list of DLC products for a game"""
         game_details = self.get_game_details(product_id)
-        if not game_details["dlcs"]:
+        unified_json = []
+        if not game_details.get("dlcs") or game_details.get("dlcs") == []:
             return []
-        all_products_url = game_details["dlcs"]["expanded_all_products_url"]
-        return self.make_api_request(all_products_url)
+        # If ids greater than 50 split request
+        dlc_products = game_details["dlcs"].get("products")
+        if not dlc_products:
+            return []
+        if len(dlc_products) > MAX_PRODUCT_IDS_PER_REQUEST:
+            # Get product ids only form json
+            product_ids = []
+            for product in game_details["dlcs"]["products"]:
+                product_ids.append(product.get("id"))
+            # Get number of requests by batches of 50
+            for start_index in range(0, len(product_ids), MAX_PRODUCT_IDS_PER_REQUEST):
+                # Get last index of product list to query
+                end_index = start_index + MAX_PRODUCT_IDS_PER_REQUEST
+                if end_index > len(product_ids):
+                    end_index = len(product_ids)
+                # Build string of product ids
+                product_ids_subset = product_ids[start_index:end_index]
+                product_ids_string = ",".join(str(pid) for pid in product_ids_subset)
+                print("{} through {}".format(product_ids_subset[0], product_ids_subset[-1]))
+                # Send batched request
+                request_json = self.make_api_request(
+                    "{}/products/?ids={}&expand=downloads".format(self.api_url, product_ids_string)
+                )
+                # Append products from response to unified JSON
+                for product in request_json:
+                    unified_json.append(product)
+        else:
+            # Default logic
+            all_products_url = game_details["dlcs"]["expanded_all_products_url"]
+            unified_json = self.make_api_request(all_products_url)
+
+        # Return unified JSON object
+        return unified_json
 
     def get_game_details(self, product_id: str) -> dict:
         """Return game information for a given game"""
@@ -295,7 +362,7 @@ class GOGService(OnlineService):
         url = "{}/products/{}?expand=downloads&locale={}".format(self.api_url, product_id, self.locale)
         return self.make_api_request(url)
 
-    def get_download_info(self, downlink: str) -> List[dict]:
+    def get_download_info(self, downlink: str) -> list[dict]:
         """Return file download information, a list of dict containing the 'url' and
         'filename' for each file."""
         logger.info("Getting download info for %s", downlink)
@@ -340,7 +407,7 @@ class GOGService(OnlineService):
             return {}
         return gog_data["downloads"]
 
-    def get_extras(self, gogid: str) -> Dict[str, List[dict]]:
+    def get_extras(self, gogid: str) -> dict[str, list[dict]]:
         """Return a list of bonus content available for a GOG ID and its DLCs"""
         logger.debug("Download extras for GOG ID %s and its DLCs", gogid)
         game = self.get_game_details(gogid)
@@ -369,7 +436,7 @@ class GOGService(OnlineService):
                         "type": download.get("type", "").strip(),
                         "total_size": download.get("total_size", 0),
                         "id": str(download["id"]),
-                        "downlinks": [f.get("downlink") for f in download.get("files") or []],
+                        "downlinks": [f["downlink"] for f in download.get("files") or [] if f.get("downlink")],
                     }
                     for download in product["downloads"].get("bonus_content") or []
                 ]
@@ -378,20 +445,23 @@ class GOGService(OnlineService):
         return all_extras
 
     def get_installers(
-        self, downloads: Dict[str, List[dict]], runner_name: Optional[str], language: str = "en"
-    ) -> List[dict]:
+        self, downloads: dict[str, list[dict]], runner_name: str | None, language: str = "en"
+    ) -> list[dict]:
         """Return available installers for a GOG game"""
-        if runner_name:
-            allowed_os = {self.runner_to_os_dict[self._normalize_runner_name(runner_name)]}
-        else:
-            allowed_os = {"linux", "windows"}
-        all_installers = downloads.get("installers", [])
-        # Prefer native Linux installers if available, otherwise fall back to Windows
-        # (scripts may need Windows installers for data extraction, engine reimplementations, etc.)
-        selected_installers = sorted(
-            [installer for installer in all_installers if installer["os"] in allowed_os],
+        # Mac installers are never usable; Linux ones are preferred over Windows ones.
+        all_installers = sorted(
+            [installer for installer in downloads.get("installers", []) if installer["os"] in ("linux", "windows")],
             key=lambda i: i["os"] != "linux",
         )
+        selected_installers = []
+        if runner_name:
+            preferred_os = self.runner_to_os_dict[self._normalize_runner_name(runner_name)]
+            selected_installers = [installer for installer in all_installers if installer["os"] == preferred_os]
+        if not selected_installers:
+            # Fall back to the installers for the other OS; scripts may deliberately want
+            # those (data extraction, engine reimplementations), and plenty of games have
+            # no native Linux build to offer a Linux runner.
+            selected_installers = all_installers
         selected_language = self.determine_language_installer(selected_installers, language)
         return [installer for installer in selected_installers if installer["language"] == selected_language]
 
@@ -399,15 +469,17 @@ class GOGService(OnlineService):
         """Normalize a runner name to either 'linux' or 'wine'."""
         return "linux" if runner == "linux" else "wine"
 
-    def get_update_versions(self, gog_id: str, runner_name: Optional[str]) -> Dict[str, list]:
-        """Return updates available for a game, keyed by patch version"""
+    def get_update_versions(self, gog_id: str, runner_name: str | None) -> dict[str, list]:
+        """Return updates available for a game, keyed by patch name. GOG lists each part of a
+        multi-part patch separately, under the same name; their versions are not unique, and
+        may be blank."""
 
-        filter_os = self.runner_to_os_dict.get(runner_name) if runner_name else None
+        filter_os = self.runner_to_os_dict[self._normalize_runner_name(runner_name)] if runner_name else None
 
         games_detail = self.get_game_details(gog_id)
-        patches = games_detail["downloads"]["patches"]
+        patches = (games_detail or {}).get("downloads", {}).get("patches")
         if not patches:
-            logger.info("No patches for %s", games_detail)
+            logger.info("No patches for %s", gog_id)
             return {}
         patch_versions = defaultdict(list)
         for patch in patches:
@@ -416,9 +488,14 @@ class GOGService(OnlineService):
                 if patch_os and filter_os != patch_os.casefold():
                     continue
             patch_versions[patch["name"]].append(patch)
+
+        # Some patches are offered in several languages; we want just one of them.
+        for name, parts in patch_versions.items():
+            language = self.determine_language_installer(parts)
+            patch_versions[name] = [part for part in parts if part.get("language") == language] or parts
         return patch_versions
 
-    def determine_language_installer(self, gog_installers: List[dict], default_language: str = "en") -> str:
+    def determine_language_installer(self, gog_installers: list[dict], default_language: str = "en") -> str:
         """Return locale language string if available in gog_installers"""
         language = i18n.get_lang()
         gog_installers = [installer for installer in gog_installers if installer["language"] == language]
@@ -426,7 +503,7 @@ class GOGService(OnlineService):
             language = default_language
         return language
 
-    def query_download_links(self, download: Dict[str, List[dict]]) -> List[dict]:
+    def query_download_links(self, download: dict[str, list[dict]]) -> list[dict]:
         """Convert files from the GOG API to a format compatible with lutris installers"""
         download_links = []
         for game_file in download.get("files", []):
@@ -449,16 +526,11 @@ class GOGService(OnlineService):
                 )
         return download_links
 
-    def get_extras_files(self, installer: "LutrisInstaller", selected_extras: List[dict]) -> List[InstallerFile]:
+    def get_extras_files(self, installer: "LutrisInstaller", selected_extras: list[dict]) -> list[InstallerFile]:
         extra_files = []
         for extra in selected_extras:
-            downlinks = extra.get("downlinks")
-            if downlinks:
-                links = [info for link in downlinks for info in self.get_download_info(link)]
-            elif str(extra["id"]) in selected_extras:
-                links = self.query_download_links(extra)
-            else:
-                links = []
+            downlinks = extra.get("downlinks") or []
+            links = [info for link in downlinks for info in self.get_download_info(link)]
 
             if not links:
                 logger.error("No download link for bonus content '%s' could be obtained.", extra.get("name"))
@@ -481,7 +553,7 @@ class GOGService(OnlineService):
                 )
         return extra_files
 
-    def _get_installer_links(self, installer: "LutrisInstaller", downloads: dict) -> List[dict]:
+    def _get_installer_links(self, installer: "LutrisInstaller", downloads: dict) -> list[dict]:
         """Return links to downloadable files from a list of downloads"""
         try:
             gog_installers = self.get_installers(downloads, installer.runner)
@@ -494,18 +566,17 @@ class GOGService(OnlineService):
         except HTTPError as err:
             raise UnavailableGameError(_("Couldn't load the download links for this game")) from err
 
-    def get_patch_files(self, installer: "LutrisInstaller", installer_file_id: str) -> List[InstallerFile]:
+    def get_patch_files(self, installer: "LutrisInstaller", installer_file_id: str) -> list[InstallerFile]:
         logger.debug("Getting patches for %s", installer.version)
-        downloads = self.get_downloads(installer.service_appid)
-        links = []
-        for patch_file in downloads["patches"]:
-            if "GOG " + patch_file["version"] == installer.version:
-                links += self.query_download_links(patch_file)
+        # get_update_installers() names the installer after the patch it applies
+        patch_name = installer.version.removeprefix("GOG ")
+        patch = self.get_update_versions(installer.service_appid, installer.runner).get(patch_name, [])
+        links = [link for part in patch for link in self.query_download_links(part)]
         return self._format_links(installer, installer_file_id, links)
 
     def _format_links(
-        self, installer: "LutrisInstaller", installer_file_id: str, links: List[dict]
-    ) -> List[InstallerFile]:
+        self, installer: "LutrisInstaller", installer_file_id: str, links: list[dict]
+    ) -> list[InstallerFile]:
         _installer_files = defaultdict(dict)  # keyed by filename
         for link in links:
             try:
@@ -555,7 +626,7 @@ class GOGService(OnlineService):
 
     def get_installer_files(
         self, installer: "LutrisInstaller", installer_file_id: str
-    ) -> List[InstallerFileCollection]:
+    ) -> list[InstallerFileCollection]:
         try:
             downloads = self.get_downloads(installer.service_appid)
         except HTTPError as err:
@@ -566,7 +637,7 @@ class GOGService(OnlineService):
             return [InstallerFileCollection(installer.game_slug, installer_file_id, formatted)]
         return []
 
-    def read_file_checksum(self, file_path: str) -> Tuple[str, str]:
+    def read_file_checksum(self, file_path: str) -> tuple[str, str]:
         """Return the MD5 checksum for a GOG file
         Requires a GOG XML file as input
         This has yet to be used.
@@ -576,9 +647,9 @@ class GOGService(OnlineService):
         with open(file_path, encoding="utf-8") as checksum_file:
             checksum_content = checksum_file.read()
         root_elem = etree.fromstring(checksum_content)
-        return root_elem.attrib["name"], root_elem.attrib["md5"]
+        return str(root_elem.attrib["name"]), str(root_elem.attrib["md5"])
 
-    def generate_installer(self, db_game: Dict[str, Any]) -> Dict[str, Any]:
+    def generate_installer(self, db_game: dict[str, Any]) -> dict[str, Any]:
         details = json.loads(db_game["details"])
         slug = details["slug"]
         platforms = [platform.casefold() for platform, is_supported in details["worksOn"].items() if is_supported]
@@ -587,7 +658,7 @@ class GOGService(OnlineService):
         else:
             return self._generate_depot_installer(slug, "wine", db_game)
 
-    def generate_installers(self, db_game: Dict[str, Any]) -> List[dict]:
+    def generate_installers(self, db_game: dict[str, Any]) -> list[dict]:
         details = json.loads(db_game["details"])
         slug = details["slug"]
         platforms = [platform.casefold() for platform, is_supported in details["worksOn"].items() if is_supported]
@@ -613,7 +684,7 @@ class GOGService(OnlineService):
         return installers
 
     @staticmethod
-    def _get_runners(platforms: List[str]) -> List[str]:
+    def _get_runners(platforms: list[str]) -> list[str]:
         """Return the list of runner names for the given platforms."""
         runners = []
         if "linux" in platforms:
@@ -622,7 +693,7 @@ class GOGService(OnlineService):
             runners.append("wine")
         return runners
 
-    def _generate_depot_installer(self, slug: str, runner: str, db_game: Dict[str, Any]) -> Dict[str, Any]:
+    def _generate_depot_installer(self, slug: str, runner: str, db_game: dict[str, Any]) -> dict[str, Any]:
         """Generate an installer that uses gogdl depot downloads.
         The exe is not set here — gogdl_setup reads it from goggame-*.info
         after the download completes."""
@@ -650,7 +721,7 @@ class GOGService(OnlineService):
             },
         }
 
-    def _generate_installer(self, slug: str, runner: str, db_game: Dict[str, Any]) -> Dict[str, Any]:
+    def _generate_installer(self, slug: str, runner: str, db_game: dict[str, Any]) -> dict[str, Any]:
         system_config = {}
         if runner == "linux":
             game_config = {"exe": AUTO_ELF_EXE}
@@ -687,21 +758,31 @@ class GOGService(OnlineService):
         url = "{}/user/data/games".format(self.embed_url)
         return self.make_api_request(url)
 
-    def get_dlc_installers(self, db_game: dict) -> List[dict]:
+    def get_dlc_installers(self, db_game: dict) -> list[dict]:
         """Return all available DLC installers for game"""
         appid = db_game["service_id"]
         runner_name = db_game.get("runner")
+        install_dir = db_game.get("directory")
 
         filter_os = self.runner_to_os_dict.get(runner_name) if runner_name else None
 
         dlcs = self.get_game_dlcs(appid)
+
+        # For depot-installed games, delegate DLC installation to gogdl.
+        # The offline-installer path below assumes the base game's goginstaller
+        # files exist and registry state was set up by the offline installer,
+        # neither of which is true for depot installs.
+        from lutris.util.gogdl import is_depot_installed
+
+        if is_depot_installed(appid, install_dir=install_dir, runner=runner_name):
+            return self._get_depot_dlc_installers(db_game, dlcs, runner_name)
 
         installers = []
 
         for dlc in dlcs:
             dlc_id = "gogdlc-%s" % dlc["slug"]
 
-            # remove mac installers for now
+            # remove Mac installers for now
             installfiles = [
                 installer for installer in dlc["downloads"].get("installers", []) if installer["os"] != "mac"
             ]
@@ -744,7 +825,45 @@ class GOGService(OnlineService):
 
         return installers
 
-    def get_dlc_installers_owned(self, db_game: dict) -> List[dict]:
+    def _get_depot_dlc_installers(self, db_game: dict, dlcs: list[dict], runner_name: str | None) -> list[dict]:
+        """Generate depot-based DLC installers that delegate to gogdl.
+        gogdl operates on the base game's manifest and pulls in just the
+        requested DLC's files into the existing install directory."""
+        appid = db_game["service_id"]
+        runner = runner_name or "wine"
+        platform = "linux" if runner == "linux" else "windows"
+        installers = []
+        for dlc in dlcs:
+            installers.append(
+                {
+                    "name": db_game["name"],
+                    "version": f"{dlc['title']} (depot)",
+                    "slug": dlc["slug"],
+                    "description": _("DLC for %s (via GOG depot)") % db_game["name"],
+                    "game_slug": self.get_installed_slug(db_game),
+                    "runner": runner,
+                    "is_dlc": True,
+                    "dlcid": dlc["id"],
+                    "gogid": dlc["id"],
+                    "script": {
+                        "extends": db_game["installer_slug"],
+                        "installer": [
+                            {
+                                "gogdl_setup": {
+                                    "game_id": appid,
+                                    "platform": platform,
+                                    "command": "download",
+                                    "dlcs": str(dlc["id"]),
+                                    "preserve_manifest": True,
+                                }
+                            },
+                        ],
+                    },
+                }
+            )
+        return installers
+
+    def get_dlc_installers_owned(self, db_game: dict) -> list[dict]:
         """Return DLC installers for owned DLC"""
 
         owned = self.get_games_owned()
@@ -754,7 +873,7 @@ class GOGService(OnlineService):
 
         return installers
 
-    def get_dlc_installers_runner(self, db_game: dict, runner: str, only_owned: bool = True) -> List[dict]:
+    def get_dlc_installers_runner(self, db_game: dict, runner: str, only_owned: bool = True) -> list[dict]:
         """Return DLC installers for requested runner
         only_owned=True only return installers for owned DLC (default)"""
         if only_owned:
@@ -770,56 +889,83 @@ class GOGService(OnlineService):
 
         return installers
 
-    def get_update_installers(self, db_game: dict) -> List[dict]:
+    def get_update_installers(self, db_game: dict) -> list[dict]:
         appid = db_game["service_id"]
         runner = db_game.get("runner")
+        install_dir = db_game.get("directory")
 
         # For depot-installed games, generate a depot update installer
         from lutris.util.gogdl import is_depot_installed
 
-        if is_depot_installed(appid):
+        if is_depot_installed(appid, install_dir=install_dir, runner=runner):
             platform = "linux" if runner == "linux" else "windows"
-            return [
-                {
+            # Include currently-installed DLCs so they get updated alongside
+            # the base game. Without this gogdl only refreshes base files;
+            # passing "all" would surprise the user by installing every DLC
+            # they own but hadn't chosen to install.
+            from lutris.util.gog import find_installed_product_ids
+
+            installed_dlc_ids = find_installed_product_ids(install_dir) - {str(appid)}
+
+            def depot_installer(command: str, version: str, description: str) -> dict:
+                gogdl_setup = {
+                    "game_id": appid,
+                    "platform": platform,
+                    "command": command,
+                }
+                if installed_dlc_ids:
+                    gogdl_setup["dlcs"] = ",".join(sorted(installed_dlc_ids))
+                return {
                     "name": db_game["name"],
-                    "description": _("Update via GOG depot (incremental)"),
+                    "description": description,
                     "slug": db_game["installer_slug"],
                     "game_slug": db_game["slug"],
-                    "version": "GOG depot update",
+                    "version": version,
                     "runner": runner or "wine",
                     "script": {
                         "extends": db_game["installer_slug"],
-                        "installer": [
-                            {
-                                "gogdl_setup": {
-                                    "game_id": appid,
-                                    "platform": platform,
-                                    "command": "update",
-                                }
-                            },
-                        ],
+                        "installer": [{"gogdl_setup": gogdl_setup}],
                     },
                 }
+
+            # Repair rides along with updates: it's rarely needed, and it is the
+            # way out when an update left files missing or damaged.
+            return [
+                depot_installer("update", "GOG depot update", _("Update via GOG depot (incremental)")),
+                depot_installer(
+                    "repair", "GOG depot repair", _("Verify game files and re-download any that are damaged")
+                ),
             ]
 
         # Fallback: offline installer patch-based updates
         patch_versions = self.get_update_versions(appid, runner)
         patch_installers = []
-        for version in patch_versions:
-            patch = patch_versions[version]
+        for patch_name, patch in patch_versions.items():
             size = human_size(sum(part["total_size"] for part in patch))
-            patch_id = "gogpatch-%s" % slugify(patch[0]["version"])
+            patch_id = "gogpatch-%s" % slugify(patch_name)
+            if runner == "linux":
+                # Linux patches are MojoSetup archives, like the Linux installers and DLC
+                patch_runner = "linux"
+                patch_script = [
+                    {"extract": {"file": patch_id, "format": "zip", "dst": "$CACHE/GOG"}},
+                    {"merge": {"src": "$CACHE/GOG/data/noarch/", "dst": "$GAMEDIR"}},
+                ]
+            else:
+                patch_runner = "wine"
+                patch_script = [{"task": {"name": "wineexec", "executable": patch_id}}]
             installer = {
                 "name": db_game["name"],
-                "description": patch[0]["name"] + " " + size,
+                "description": patch_name + " " + size,
                 "slug": db_game["installer_slug"],
                 "game_slug": db_game["slug"],
-                "version": "GOG " + patch[0]["version"],
-                "runner": "wine",
+                # This must be unique, as the installer window picks the script by version;
+                # get_patch_files() also uses it to find the patch.
+                "version": "GOG " + patch_name,
+                "runner": patch_runner,
                 "script": {
                     "extends": db_game["installer_slug"],
                     "files": [{patch_id: "N/A:Select the patch from GOG"}],
-                    "installer": [{"task": {"name": "wineexec", "executable": patch_id}}],
+                    "installer": patch_script,
                 },
             }
             patch_installers.append(installer)
@@ -833,7 +979,7 @@ class GOGService(OnlineService):
                 return f"https://www.gog.com/game/{slug}"
         return ""
 
-    def get_game_platforms(self, db_game: dict) -> List[str]:
+    def get_game_platforms(self, db_game: dict) -> list[str]:
         details = db_game.get("details")
         if details:
             worksOn = json.loads(details).get("worksOn")

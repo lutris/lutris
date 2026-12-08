@@ -39,16 +39,18 @@ __all__ = [
     "zdoom",
 ]
 
+from collections.abc import Callable
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Type, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from lutris.exceptions import LutrisError, MisconfigurationError
+from lutris.util.log import logger
 
 if TYPE_CHECKING:
     from lutris.runners.runner import Runner
 
-ADDON_RUNNERS: Dict[str, Type["Runner"]] = {}
-_cached_runner_human_names = {}
+ADDON_RUNNERS: dict[str, type["Runner"]] = {}
+_cached_runner_human_names: dict[str, str] = {}
 
 
 class InvalidRunnerError(MisconfigurationError):
@@ -74,32 +76,52 @@ def get_runner_module(runner_name: str) -> ModuleType:
     return module
 
 
-def import_runner(runner_name: str) -> Type["Runner"]:
+def get_runner_command_module(runner_name: str) -> ModuleType:
+    if not is_valid_runner_name(runner_name):
+        raise InvalidRunnerError("Invalid runner name '%s'" % runner_name)
+    module = __import__("lutris.runners.commands.%s" % runner_name, globals(), locals(), [runner_name], 0)
+    if not module:
+        raise InvalidRunnerError("No runner commands exist for '%s'." % runner_name)
+    return module
+
+
+def import_runner(runner_name: str) -> type["Runner"]:
     """Dynamically import a runner class."""
     if runner_name in ADDON_RUNNERS:
         return ADDON_RUNNERS[runner_name]
 
     runner_module = get_runner_module(runner_name)
-    return cast(Type["Runner"], getattr(runner_module, runner_name))
+    return cast(type["Runner"], getattr(runner_module, runner_name))
 
 
-def import_task(runner: str, task: str) -> Callable[..., Any]:
-    """Return a runner task."""
-    runner_module = get_runner_module(runner)
-    return cast(Callable[..., Any], getattr(runner_module, task))
+def import_task(runner: str, task: str) -> Callable[..., Any] | None:
+    """Return a runner command task, and verifies that it is defined exactly by
+    the command module, not something it imports."""
+    try:
+        runner_module = get_runner_command_module(runner)
+        func = getattr(runner_module, task)
+        if func.__module__ == runner_module.__name__:
+            return cast(Callable[..., Any], func)
+        return None
+    except (AttributeError, InvalidRunnerError):
+        return None
 
 
-def get_installed(sort: bool = True) -> List["Runner"]:
-    """Return a list of installed runners (class instances)."""
+def get_installed(sort: bool = True) -> list["Runner"]:
+    """Return a list of installed runners (class instances). A runner that fails
+    to load is logged and left out, so one broken runner can't break the whole list."""
     installed = []
     for runner_name in __all__:
-        runner = import_runner(runner_name)()
-        if runner.is_installed():
-            installed.append(runner)
+        try:
+            runner = import_runner(runner_name)()
+            if runner.is_installed():
+                installed.append(runner)
+        except Exception as ex:
+            logger.exception("Runner '%s' could not be loaded: %s", runner_name, ex)
     return sorted(installed) if sort else installed
 
 
-def inject_runners(runners: Dict[str, Type["Runner"]]) -> None:
+def inject_runners(runners: dict[str, type["Runner"]]) -> None:
     for runner_name in runners:
         if runner_name not in __all__:
             ADDON_RUNNERS[runner_name] = runners[runner_name]
@@ -107,7 +129,7 @@ def inject_runners(runners: Dict[str, Type["Runner"]]) -> None:
     _cached_runner_human_names.clear()
 
 
-def get_runner_names() -> List[str]:
+def get_runner_names() -> list[str]:
     return __all__
 
 

@@ -34,6 +34,7 @@ Requires:       python3-evdev
 Requires:       python3-distro
 Requires:       python3-pillow
 Requires:       cabextract
+Requires:       glib-networking
 Requires:       mesa-vulkan-drivers
 Requires:       vulkan-loader
 Recommends:     wine-core
@@ -58,7 +59,7 @@ BuildRequires:  update-desktop-files
 BuildRequires:  hicolor-icon-theme
 Requires:       typelib-1_0-Gtk-3_0
 Requires:       typelib-1_0-GnomeDesktop-3_0
-Requires:       typelib-1_0-WebKit2-4_0
+Requires:       (typelib-1_0-WebKit2-4_0 or typelib-1_0-WebKit2-4_1)
 Requires:       typelib-1_0-Notify-0_7
 %endif
 
@@ -139,7 +140,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}1.desktop
 %{_datadir}/locale/
 
 %changelog
-* Sat Mar 15 2026 Mathieu Comandon <mathieucomandon@gmail.com> 0.5.23
+* Mon Nov 16 2026 Mathieu Comandon <mathieucomandon@gmail.com> 0.5.23
 - Release 0.5.23
 
 * Mon Feb 24 2026 Mathieu Comandon <mathieucomandon@gmail.com> 0.5.22

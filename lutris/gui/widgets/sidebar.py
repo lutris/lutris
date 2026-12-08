@@ -1,13 +1,12 @@
 """Sidebar for the main window"""
 
 import locale
+from collections.abc import Callable
 from gettext import gettext as _
-from typing import Callable, List, Optional, Set, Tuple, Union
 
 from gi.repository import Gdk, GObject, Gtk, Pango
 
 from lutris import runners, services, settings
-from lutris.config import LutrisConfig
 from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import saved_searches as saved_search_db
@@ -21,7 +20,8 @@ from lutris.gui.config.runner_box import RunnerBox
 from lutris.gui.config.services_box import ServicesBox
 from lutris.gui.dialogs import display_error
 from lutris.gui.dialogs.runner_install import RunnerInstallDialog
-from lutris.gui.widgets.utils import get_widget_children, pick_stock_icon
+from lutris.gui.widgets.stock_icon_image import StockIconImage
+from lutris.gui.widgets.utils import get_widget_children, set_cursor_by_name
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.runners import InvalidRunnerError
 from lutris.services import SERVICES
@@ -91,7 +91,7 @@ class SidebarRow(Gtk.ListBoxRow):
         self.box.pack_end(self.spinner, False, False, 0)
 
     @property
-    def sort_key(self) -> Union[int, str]:
+    def sort_key(self) -> int | str:
         """An index indicate the place this row has within its type. The id is used
         as a tie-breaker. Can be int or str depending on row type."""
         return 0
@@ -128,9 +128,8 @@ class SidebarRow(Gtk.ListBoxRow):
         for child in self.btn_box.get_children():
             child.destroy()
         for icon_name, text, clicked, key in self.get_actions():
-            icon_name = pick_stock_icon(icon_name, fallback_name="preferences-system-symbolic")
             btn = Gtk.Button(tooltip_text=text, relief=Gtk.ReliefStyle.NONE, visible=True)
-            image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+            image = StockIconImage([icon_name], fallback_name="preferences-system-symbolic")
             image.show()
             btn.add(image)
             btn.connect("clicked", clicked)
@@ -198,7 +197,12 @@ class OnlineServiceSidebarRow(ServiceSidebarRow):
         displayed_buttons = []
         if self.service.is_launchable():
             displayed_buttons.append(buttons["run"])
-        if self.service.is_authenticated():
+        try:
+            authenticated = self.service.is_authenticated()
+        except Exception as ex:
+            logger.exception("Could not determine whether '%s' is authenticated: %s", self.service.id, ex)
+            authenticated = False
+        if authenticated:
             displayed_buttons += [buttons["refresh"], buttons["disconnect"]]
         else:
             displayed_buttons += [buttons["connect"]]
@@ -345,7 +349,7 @@ class SidebarHeader(Gtk.ListBoxRow):
         header_index: int,
         section_id: str,
         collapsible: bool = True,
-        on_toggle: Optional[Callable[[str, bool], None]] = None,
+        on_toggle: Callable[[str, bool], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_selectable(False)
@@ -355,7 +359,7 @@ class SidebarHeader(Gtk.ListBoxRow):
         self.type: str = "header"
         self.id: str = section_id
         self.collapsible: bool = collapsible
-        self.on_toggle: Optional[Callable[[str, bool], None]] = on_toggle
+        self.on_toggle: Callable[[str, bool], None] | None = on_toggle
         self._collapsed: bool = False
 
         outer_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -408,17 +412,13 @@ class SidebarHeader(Gtk.ListBoxRow):
         return True
 
     def _on_enter(self, widget: Gtk.EventBox, event: Gdk.EventCrossing) -> None:
-        window = widget.get_window()
-        if window:
-            window.set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), "pointer"))
+        set_cursor_by_name(widget, "pointer")
 
     def _on_leave(self, widget: Gtk.EventBox, event: Gdk.EventCrossing) -> None:
-        window = widget.get_window()
-        if window:
-            window.set_cursor(None)
+        set_cursor_by_name(widget, None)
 
     @property
-    def sort_key(self) -> Union[int, str]:
+    def sort_key(self) -> int | str:
         # Headers sort before all rows in their section (not used directly in sorting)
         return 0
 
@@ -438,7 +438,7 @@ class LutrisSidebar(Gtk.ListBox):
 
     def __init__(self, application):
         super().__init__()
-        self.set_size_request(200, -1)
+        self.set_size_request(220, -1)
         self.application = application
         self.previous_category = None
         self.get_style_context().add_class("lutris-sidebar")
@@ -446,7 +446,6 @@ class LutrisSidebar(Gtk.ListBox):
         # Empty values until LutrisWindow explicitly initializes the rows
         # at the right time.
         self.installed_runners = []
-        self.runner_visibility_cache = {}
         self.used_categories = set()
         self.saved_searches = set()
         self.active_services = {}
@@ -491,7 +490,7 @@ class LutrisSidebar(Gtk.ListBox):
                 header.collapsed = True
         GObject.add_emission_hook(RunnerBox, "runner-installed", self.update_rows)
         GObject.add_emission_hook(RunnerBox, "runner-removed", self.update_rows)
-        GObject.add_emission_hook(RunnerConfigDialog, "runner-updated", self.update_runner_rows)
+        GObject.add_emission_hook(RunnerConfigDialog, "runner-updated", self.update_rows)
         GObject.add_emission_hook(ScriptInterpreter, "runners-installed", self.update_rows)
         GObject.add_emission_hook(ServicesBox, "services-changed", self.update_rows)
         GAME_START.register(self.on_game_start)
@@ -509,20 +508,11 @@ class LutrisSidebar(Gtk.ListBox):
         self.show_all()
 
     @staticmethod
-    def get_sidebar_icon(icon_name: str, fallback_icon_names: List[str] = None) -> Gtk.Image:
+    def get_sidebar_icon(icon_name: str, fallback_icon_names: list[str] | None = None) -> Gtk.Image:
         candidate_names = [icon_name] + (fallback_icon_names or [])
-        icon_name = pick_stock_icon(candidate_names, fallback_name="package-x-generic-symbolic")
-        icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        return StockIconImage(candidate_names)
 
-        # We can wind up with an icon of the wrong size, if that's what is
-        # available. So we'll fix that.
-        icon_size = Gtk.IconSize.lookup(Gtk.IconSize.MENU)
-        if icon_size[0]:
-            icon.set_pixel_size(icon_size[2])
-
-        return icon
-
-    def _load_collapsed_sections(self) -> Set[str]:
+    def _load_collapsed_sections(self) -> set[str]:
         """Load collapsed sections state from settings."""
         collapsed_str = settings.read_setting("sidebar_collapsed_sections", default="")
         if collapsed_str:
@@ -654,14 +644,6 @@ class LutrisSidebar(Gtk.ListBox):
                 return
 
     def _filter_func(self, row):
-        def is_runner_visible(runner_name):
-            if runner_name not in self.runner_visibility_cache:
-                runner_config = LutrisConfig(runner_slug=row.id, options_supported={"visible_in_side_panel"})
-                self.runner_visibility_cache[runner_name] = runner_config.runner_config.get(
-                    "visible_in_side_panel", True
-                )
-            return self.runner_visibility_cache[runner_name]
-
         # Header rows: show if their section has content
         if row.type == "header":
             section_id = row.section_id
@@ -689,7 +671,7 @@ class LutrisSidebar(Gtk.ListBox):
         if row.type == "runner":
             if row.id is None:
                 return True  # 'All'
-            return row.id in self.installed_runners and is_runner_visible(row.id)
+            return row.id in self.installed_runners
 
         if row.type == "user_category":
             allowed_ids = self.used_categories
@@ -702,18 +684,13 @@ class LutrisSidebar(Gtk.ListBox):
 
         return row.id in allowed_ids
 
-    def update_runner_rows(self, *_args):
-        self.runner_visibility_cache.clear()
-        self.update_rows()
-        return True
-
     def update_rows(self, *_args):
         """Generates any missing rows that are now needed, and re-evaluate the filter to hide
         any no longer needed. GTK has a lot of trouble dynamically updating and re-arranging
         rows, so this will have to do. This keeps the total row count down reasonably well."""
 
         # Type alias for sort key: (header_index, is_header, sort_key, id)
-        SortKey = Tuple[int, bool, Union[int, str], str]
+        SortKey = tuple[int, bool, int | str, str]
 
         def get_sort_key(row: Gtk.ListBoxRow) -> SortKey:
             """Returns a key used to sort the rows. This keeps rows for a header
@@ -784,7 +761,7 @@ class LutrisSidebar(Gtk.ListBox):
                     insert_row(runner_row)
                     self.runner_rows[runner_name] = runner_row
                 except Exception as ex:
-                    logger.exception("Sidebar row for '%s' could not be loaded: %s", service_name, ex)
+                    logger.exception("Sidebar row for '%s' could not be loaded: %s", runner_name, ex)
 
         for platform in self.active_platforms:
             if platform not in self.platform_rows:

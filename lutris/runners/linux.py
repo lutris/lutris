@@ -3,8 +3,8 @@
 # Standard Library
 import os
 import stat
+from collections.abc import Callable
 from gettext import gettext as _
-from typing import Callable
 
 # Lutris Modules
 from lutris.exceptions import GameConfigError, MissingGameExecutableError
@@ -16,8 +16,9 @@ from lutris.util.strings import split_arguments
 class linux(Runner):
     human_name = _("Linux")
     description = _("Runs native games")
-    platforms = [_("Linux")]
+    platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "exe"
+    suppressed_by_default = False
 
     game_options = [
         {
@@ -115,14 +116,17 @@ class linux(Runner):
         """Linux programs should get individual shader caches if possible."""
         return self.game_path or self.shader_cache_dir
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         """Well of course Linux is installed, you're using Linux right ?"""
         return True
+
+    def can_install(self):
+        return False
 
     def can_uninstall(self):
         return False
 
-    def uninstall(self, uninstall_callback: Callable[[], None]) -> None:
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None) -> None:
         raise RuntimeError("Linux shouldn't be installed.")
 
     def get_launch_config_command(self, gameplay_info, launch_config):
