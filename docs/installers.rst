@@ -281,7 +281,9 @@ Example: ``version: staging-2.21-x86_64``
 
 ``dxvk``: Use this to disable DXVK if needed. (``dxvk: false``)
 
-``dxvk_version``: Use this to define a specific DXVK version. (``dxvk_version: 1.10.3``)
+``dxvk_version``: Use this to define a specific DXVK version. Version values
+must be quoted because YAML can parse numeric-looking versions as numbers.
+(``dxvk_version: "1.10.3"``)
 
 ``esync``: Use this to disable esync. (``esync: false``)
 
@@ -363,6 +365,15 @@ Examples::
         referer: www.mywebsite.com
 
 
+A value can also be a local file: either an absolute path, or a path relative to
+the installer script using ``$SCRIPTDIR`` (see `Variable substitution`_). Lutris
+copies the file into its cache like any download, leaving your own copy
+untouched, so the ``installer`` section can move or extract it freely::
+
+    files:
+    - setup: $SCRIPTDIR/setup.exe
+    - patch: /srv/games/my-game/patch.zip
+
 If the game makes use of Steam data, the value should be
 ``$STEAM:appid:path/to/data``. This will check that the data is available
 or install it otherwise.
@@ -429,7 +440,7 @@ Displaying an 'Insert disc' dialog
 ----------------------------------
 
 The ``insert-disc`` command will display a message box to the user requesting
-him to insert the game's disc into the optical drive.
+them to insert the game's disc into the optical drive.
 
 Ensure a correct disc detection by specifying a file or folder present on the
 disc with the ``requires`` parameter.
@@ -489,6 +500,12 @@ actions accordingly.
 If the source is a ``file ID``, it will be updated with the new destination
 path. It can then be used in following commands to access the copied file.
 
+Set the optional ``remove_source`` parameter to ``true`` to delete the source
+directory once its contents have been merged. This is useful when the source is
+throwaway scaffolding (for instance the install-directory subfolder a
+``gogdl_setup`` depot download creates) that would otherwise duplicate the
+merged data.
+
 Example::
 
     - merge:
@@ -506,6 +523,10 @@ should be extracted in some other location than the ``$GAMEDIR``, you can specif
 You can optionally specify the archive's type with the ``format`` option.
 This is useful if the archive's file extension does not match what it should
 be. Accepted values for ``format`` are: tgz, tar, zip, 7z, rar, txz, bz2, gzip, deb, exe and gog(innoextract), as well as all other formats supported by 7zip.
+
+If the archive contains nothing but another archive (for example a zip wrapped
+in a tar.gz), set ``nested: true`` to extract the inner archive in the same step.
+By default the inner archive is left as-is so a later ``extract`` can handle it.
 
 Example::
 
@@ -632,7 +653,14 @@ possible to call functions from other runners by prefixing the task name with
 the runner's name (e.g., from a dosbox installer you can use the wineexec task
 with ``wine.wineexec`` as the task's ``name``)
 If the command you will run in the task doesn't exit with a return code of 0,
-you can specify an accepted return code like ``return_code: 256``
+you can specify an accepted return code like ``return_code: 1``
+
+Before Lutris 0.5.23, return codes were reported multiplied by 256, so older
+scripts use values like ``return_code: 256`` to accept a return code of 1. Lutris
+still understands these: any non-zero multiple of 256 is divided by 256. Lutris
+0.5.23 and later accept the plain return code, which is what they show when a
+command fails; a script that must also work with older versions of Lutris should
+keep using the multiplied value. A return code of 0 is always accepted.
 
 Currently, the following tasks are implemented:
 
@@ -712,6 +740,9 @@ Currently, the following tasks are implemented:
     ``type`` (optional value type, default is REG_SZ (string)), ``prefix``
     (optional WINEPREFIX), ``arch``
     (optional architecture of the prefix).
+    REG_BINARY, REG_EXPAND_SZ and REG_MULTI_SZ values are given as hex bytes,
+    as in a file exported by regedit; the text of REG_EXPAND_SZ and REG_MULTI_SZ
+    is UTF-16, so ``%A%`` is ``25,00,41,00,25,00,00,00``.
 
     Example::
 
@@ -1005,6 +1036,57 @@ Example gog linux game, alternative::
       - merge:
           dst: $GAMEDIR
           src: $CACHE/GOG/data/noarch/
+
+
+Downloading GOG games from the depot (gogdl)
+--------------------------------------------
+
+The ``gogdl_setup`` directive downloads a GOG game's files directly from GOG's
+CDN using ``gogdl`` (the depot downloader from the Heroic Games Launcher),
+instead of requiring the user to provide an offline installer. This requires
+the user to be connected to GOG in Lutris.
+
+Parameters:
+
+- ``game_id``: the GOG product ID. Defaults to the installer's ``gogid``, so
+  you normally only set it once; an explicit value still wins (for instance to
+  download a DLC). Product IDs can be looked up on
+  https://www.gogdb.org/products
+- ``platform``: ``windows`` or ``linux`` (defaults to the installer's runner).
+- ``lang``: language code (defaults to the system locale).
+- ``dlcs``: ``all``, ``none``, or comma-separated DLC IDs.
+- ``command``: ``download`` (default), ``update`` or ``repair``.
+
+``gogdl`` downloads into a subfolder of the destination named after the game's
+install directory, so a following ``merge`` is typically used to lift the data
+up into ``$GAMEDIR``.
+
+Example of a native source port (Quake3e) running over the GOG data of Quake
+III Arena::
+
+    name: Quake III Arena
+    game_slug: quake-iii-arena
+    version: GOG depot + Quake3e
+    slug: quake-iii-arena-gog-depot-quake3e
+    runner: linux
+    gogid: 1441704920
+
+    script:
+      files:
+      - engine: https://github.com/ec-/Quake3e/releases/download/latest/quake3e-linux-x86_64.zip
+      game:
+        exe: quake3e-vulkan.x64
+      installer:
+      - gogdl_setup:
+          platform: windows
+      - merge:
+          src: $GAMEDIR/Quake III
+          dst: $GAMEDIR
+          remove_source: true
+      - extract:
+          dst: $GAMEDIR
+          file: engine
+      - chmodx: $GAMEDIR/quake3e-vulkan.x64
 
 
 Example steam Linux game::

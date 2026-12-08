@@ -3,7 +3,6 @@ import os
 import shutil
 import subprocess
 from gettext import gettext as _
-from pathlib import Path
 from typing import Any
 
 import requests
@@ -63,7 +62,6 @@ class FlathubService(BaseService):
     branch = "stable"
     arch = "x86_64"
     install_type = "user"  # Should default to user. Lutris has no business installing system packages
-    install_locations = {"system": "var/lib/flatpak/app/", "user": f"{Path.home()}/.local/share/flatpak/app/"}
     runner = "flatpak"
     game_class = FlathubGame
 
@@ -192,12 +190,6 @@ class FlathubService(BaseService):
 
     def get_installed_runner_name(self, db_game):
         return self.runner
-
-    def get_game_directory(self, _installer):
-        install_type, application, arch, branch = (
-            _installer["script"]["game"][key] for key in ("install_type", "application", "arch", "branch")
-        )
-        return os.path.join(self.install_locations[install_type], application, arch, branch)
 
     def get_store_url(self, db_game: dict) -> str:
         appid = db_game.get("appid", "")
