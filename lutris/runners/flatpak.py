@@ -9,6 +9,7 @@ from lutris.runners.runner import Runner
 from lutris.util import flatpak as _flatpak
 from lutris.util import system
 from lutris.util.flatpak_install import uninstall_user
+from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
 
@@ -98,7 +99,10 @@ class flatpak(Runner):
 
     def install(self, install_ui_delegate, version=None, callback=None):
         raise NonInstallableRunnerError(
-            _("Flatpak installation is not handled by Lutris. Install Flatpak with your distribution's package manager.")
+            _(
+                "Flatpak installation is not handled by Lutris. "
+                "Install Flatpak with your distribution's package manager."
+            )
         )
 
     def can_install(self):

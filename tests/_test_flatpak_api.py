@@ -1,9 +1,9 @@
-import unittest
+from unittest import TestCase
 from unittest.mock import patch
 
 from lutris import api
 
-class TestFlatpakInstallerAPI(unittest.TestCase):
+class TestFlatpakInstallerAPI(TestCase):
     """Verify the published website payload is consumable by Lutris."""
 
     @patch("lutris.api.http.Request")

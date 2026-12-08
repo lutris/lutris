@@ -41,14 +41,15 @@ class TestFlatpakGameDirectory(TestCase):
         command = self.command(self.runner(install_type="system"))
         self.assertEqual(command, ["flatpak", "run", "--system", "technology.haniwa.ai5-sdl2"])
 
-    def test_host_spawn_preserves_data_arguments(self):
+    def test_host_spawn_preserves_game_directory_permission(self):
         with patch(
             "lutris.util.flatpak.get_command",
             return_value=["flatpak-spawn", "--host", "flatpak"],
         ):
             command = self.runner("/home/test/Games/yuno").play()["command"]
         self.assertEqual(command[:4], ["flatpak-spawn", "--host", "flatpak", "run"])
-        self.assertIn("--cwd=/home/test/Games/yuno", command)
+        self.assertIn("--filesystem=/home/test/Games/yuno:rw", command)
+        self.assertNotIn("--cwd=/home/test/Games/yuno", command)
 
     def test_never_exposes_root_or_interprets_permission_suffixes(self):
         for directory in ("/", "/home/test/Games/yuno:ro"):

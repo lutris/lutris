@@ -12,15 +12,22 @@ def is_sandboxed() -> bool:
     return os.path.exists("/.flatpak-info") or bool(os.environ.get("FLATPAK_ID"))
 
 
+def _flatpak_storage_roots() -> tuple[str, ...]:
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    return (os.path.join(data_home, "flatpak"), os.path.join(home, ".var", "app"), "/var/lib/flatpak")
+
+
 def is_flatpak_owned_path(path: str) -> bool:
     """Return whether Flatpak manages this deployment or per-app data path."""
     if not path:
         return False
-    home = os.path.expanduser("~")
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
     resolved = os.path.realpath(os.path.expanduser(path))
-    roots = (os.path.join(data_home, "flatpak"), os.path.join(home, ".var", "app"), "/var/lib/flatpak")
-    return any(os.path.commonpath((resolved, os.path.realpath(root))) == os.path.realpath(root) for root in roots)
+    for root in _flatpak_storage_roots():
+        root = os.path.realpath(root)
+        if os.path.commonpath((resolved, root)) == root:
+            return True
+    return False
 
 
 def is_game_data_directory(path: str, system_config: dict[str, str]) -> bool:
@@ -31,6 +38,12 @@ def is_game_data_directory(path: str, system_config: dict[str, str]) -> bool:
         return False
     directory = os.path.abspath(os.path.expanduser(path))
     resolved = os.path.realpath(directory)
+    # Protect parent directories too: trashing /var/lib or ~/.local/share
+    # would also remove Flatpak-managed data below them.
+    for root in _flatpak_storage_roots():
+        root = os.path.realpath(root)
+        if os.path.commonpath((resolved, root)) == resolved:
+            return False
     return is_removeable(directory, system_config) and is_removeable(resolved, system_config)
 
 
