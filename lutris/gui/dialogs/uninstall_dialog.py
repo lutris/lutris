@@ -71,6 +71,7 @@ class UninstallDialog(Gtk.Dialog):
             self.uninstall_game_list.add(row)
             new_rows.append(row)
 
+        self.update_flatpak_checkboxes()
         self.update_deletability()
         self.update_folder_sizes(new_games)
         self.update_subtitle()
@@ -82,6 +83,30 @@ class UninstallDialog(Gtk.Dialog):
         # Defer the connection until all checkboxes are updated
         for row in new_rows:
             row.connect("row-updated", self.on_row_updated)
+
+    def update_flatpak_checkboxes(self) -> None:
+        """Only offer to uninstall apps no installed game outside this dialog uses."""
+        rows = [row for row in self.get_game_removal_rows() if row.uninstall_flatpak_checkbox is not None]
+        if not rows:
+            return
+
+        selected_ids = {game.id for game in self.games}
+        shared_apps = set()
+        for db_game in get_games(filters={"runner": "flatpak", "installed": 1}):
+            if db_game["id"] not in selected_ids:
+                config = Game(db_game["id"]).config
+                if config:
+                    shared_apps.add(config.game_config.get("appid"))
+
+        for row in rows:
+            checkbox = row.uninstall_flatpak_checkbox
+            config = row.game.config
+            if checkbox is not None and config:
+                appid = config.game_config.get("appid")
+                visible = bool(appid and appid not in shared_apps)
+                if not visible:
+                    checkbox.set_active(False)
+                checkbox.set_visible(visible)
 
     def update_deletability(self) -> None:
         """Updates the can_delete_files property on each row; adding new rows can set this on existing rows
@@ -443,6 +468,7 @@ class GameRemovalRow(Gtk.ListBoxRow):
             config = game_config.game_config if game_config else {}
             if config.get("install_type") == "user":
                 self.uninstall_flatpak_checkbox = Gtk.CheckButton(label=_("Uninstall Flatpak application"))
+                self.uninstall_flatpak_checkbox.set_no_show_all(True)
                 self.uninstall_flatpak_checkbox.set_active(False)
                 self.uninstall_flatpak_checkbox.connect("toggled", self.on_checkbox_toggled)
                 hbox.pack_end(self.uninstall_flatpak_checkbox, False, False, 0)
