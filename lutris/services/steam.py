@@ -140,6 +140,13 @@ class SteamService(BaseService):
                 return
             lutris_game_id = "%s-%s" % (self.id, appid)
             existing_games = get_games(filters={"installer_slug": lutris_game_id})
+            # Games installed with a Lutris installer have that installer's slug
+            existing_ids = {game["id"] for game in existing_games}
+            existing_games += [
+                game
+                for game in get_games(filters={"service": self.id, "service_id": appid})
+                if game["id"] not in existing_ids
+            ]
             if any(game["installed"] for game in existing_games):
                 return
             game_config = LutrisConfig().game_level
