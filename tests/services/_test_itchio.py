@@ -11,8 +11,8 @@ PAID_GAME = {"id": 1234, "title": "Paid Game", "traits": ["can_be_bought", "p_li
 DOWNLOAD_KEY_ID = 98765
 
 
-class TestGetKey(unittest.TestCase):
-    """A game bought after the library was last loaded has no download key in the cache."""
+class ItchIoServiceTestCase(unittest.TestCase):
+    """Keep all itch.io caches in a temporary directory."""
 
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()
@@ -21,11 +21,17 @@ class TestGetKey(unittest.TestCase):
             ItchIoService,
             cache_path=temp_dir.name,
             games_cache_path=os.path.join(temp_dir.name, "games/"),
+            collection_cache_path=os.path.join(temp_dir.name, "collections/"),
             key_cache_file=os.path.join(temp_dir.name, "profile/owned-keys.json"),
+            collection_list_cache_file=os.path.join(temp_dir.name, "profile/collections.json"),
         )
         cache_patch.start()
         self.addCleanup(cache_patch.stop)
         self.service = ItchIoService()
+
+
+class TestGetKey(ItchIoServiceTestCase):
+    """A game bought after the library was last loaded has no download key in the cache."""
 
     def test_newly_bought_game_finds_its_key(self):
         owned_keys = {"owned_keys": [{"id": DOWNLOAD_KEY_ID, "game": dict(PAID_GAME)}], "per_page": 50}
@@ -46,3 +52,63 @@ class TestApiKey(unittest.TestCase):
             key_file.write(" abc123\n")
         with patch.object(ItchIoService, "api_key_path", key_path):
             self.assertEqual(ItchIoService().get_headers(), {"Authorization": "Bearer abc123"})
+
+
+class TestPagination(ItchIoServiceTestCase):
+    def test_collection_short_page_does_not_end_pagination(self):
+        """A short page is not necessarily the last one."""
+        # Page 1 has only 3 rows because two games were removed from the collection.
+        pages = {
+            1: [{"game": {"id": i, "title": f"Game {i}"}} for i in (8, 7, 6)],
+            2: [{"game": {"id": i, "title": f"Game {i}"}} for i in (5, 4, 3, 2, 1)],
+            3: {},
+        }
+
+        requested_pages = []
+
+        def fetch_collection_games(collection_id, query):
+            requested_pages.append(query["page"])
+            self.assertEqual(collection_id, 1234)
+            return {"collection_games": pages[query["page"]], "per_page": 5, "page": query["page"]}
+
+        with patch.object(self.service, "fetch_collection_games", side_effect=fetch_collection_games):
+            games = self.service.get_games_in_collections([{"id": 1234, "title": "Lutris"}], force_load=True)
+
+        self.assertEqual([game["id"] for game in games], [8, 7, 6, 5, 4, 3, 2, 1])
+        self.assertEqual(requested_pages, [1, 2, 3])
+
+    def test_owned_keys_short_page_does_not_end_pagination(self):
+        pages = {
+            1: [{"id": 1, "game": {"id": 100, "title": "First"}}],
+            2: [{"id": 2, "game": {"id": 200, "title": "Second"}}],
+            3: {},
+        }
+
+        requested_pages = []
+
+        def fetch_owned_keys(query):
+            requested_pages.append(query["page"])
+            return {"owned_keys": pages[query["page"]], "per_page": 2, "page": query["page"]}
+
+        with patch.object(self.service, "fetch_owned_keys", side_effect=fetch_owned_keys):
+            games = self.service.get_owned_games(force_load=True)
+
+        self.assertEqual([game["id"] for game in games], [100, 200])
+        self.assertEqual(requested_pages, [1, 2, 3])
+
+    def test_malformed_pages_are_not_treated_as_end(self):
+        """A malformed response must fail without being cached."""
+        bad_responses = (
+            {"page": 1, "per_page": 2},  # e.g. an empty HTTP body: no owned_keys field
+            {"owned_keys": {"errors": ["oops"]}, "page": 1, "per_page": 2},
+            [],  # not a JSON object at all
+        )
+        for bad_response in bad_responses:
+            with self.subTest(response=bad_response):
+                with (
+                    patch.object(self.service, "fetch_owned_keys", return_value=bad_response) as fetch_owned_keys,
+                    self.assertRaisesRegex(ValueError, "owned_keys"),
+                ):
+                    self.service.get_owned_games(force_load=True)
+                self.assertEqual(fetch_owned_keys.call_count, 1)
+                self.assertFalse(os.path.exists(ItchIoService.key_cache_file))

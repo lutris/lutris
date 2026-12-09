@@ -258,10 +258,11 @@ class BaseService:
             {"lutris_slug": lutris_game["slug"]},
             conditions={"appid": service_game["appid"], "service": self.id},
         )
+        # Only claim games no service owns yet: the installer slug of a game from another
+        # store can contain this service's name, like a GOG install of SteamWorld Dig.
         unmatched_lutris_games = get_games(
             searches={"installer_slug": self.matcher},
-            filters={"slug": lutris_game["slug"]},
-            excludes={"service": self.id},
+            filters={"slug": lutris_game["slug"], "service": [None, ""]},
         )
         for game in unmatched_lutris_games:
             logger.debug("Updating unmatched game %s", game)
