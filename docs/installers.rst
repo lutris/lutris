@@ -1089,14 +1089,23 @@ The task uses ``game.appid`` unless an explicit ``appid`` is supplied in the tas
 remote; it must already be configured for the user. When the task installs the
 game application, Lutris records the user scope unless explicitly configured.
 
+Save this complete installer as ``brief-flathub-test.yml`` and run
+``lutris -i brief-flathub-test.yml`` from the same directory.
+
 .. code-block:: yaml
 
+   name: Brief
+   game_slug: brief
+   version: Flathub
+   slug: brief-flathub-test
    runner: flatpak
-   game:
-     appid: io.github.shonebinu.Brief
-   installer:
-     - task:
-         name: install_flatpak
+
+   script:
+     game:
+       appid: io.github.shonebinu.Brief
+     installer:
+       - task:
+           name: install_flatpak
 
 A remote, architecture, and branch can optionally be passed to the task.
 
