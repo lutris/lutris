@@ -1089,20 +1089,21 @@ The task uses ``game.appid`` unless an explicit ``appid`` is supplied in the tas
 remote; it must already be configured for the user. When the task installs the
 game application, Lutris records the user scope unless explicitly configured.
 
-Save this complete installer as ``brief-flathub-test.yml`` and run
-``lutris -i brief-flathub-test.yml`` from the same directory.
+Replace the example name, slugs, and application ID with those for your game.
+Save the file as ``installer.yml`` and run ``lutris -i installer.yml`` from the
+same directory.
 
 .. code-block:: yaml
 
-   name: Brief
-   game_slug: brief
+   name: Example Game
+   game_slug: example-game
    version: Flathub
-   slug: brief-flathub-test
+   slug: example-game-flathub
    runner: flatpak
 
    script:
      game:
-       appid: io.github.shonebinu.Brief
+       appid: org.example.Game
      installer:
        - task:
            name: install_flatpak
@@ -1120,10 +1121,10 @@ can read it.
 .. code-block:: yaml
 
    game:
-     appid: io.github.author.Application
+     appid: org.example.Game
      working_dir: $GAMEDIR
    files:
-     - package: https://github.com/author/project/releases/download/v1/application.flatpak
+     - package: https://example.org/releases/game.flatpak
    installer:
      - task:
          name: install_flatpak
@@ -1136,7 +1137,7 @@ Lutris uses ``flatpak-spawn --host flatpak`` when sandboxed. The sandbox must
 provide ``flatpak-spawn`` and allow access to ``org.freedesktop.Flatpak``; the host
 must provide ``flatpak``.
 
-Game files remain in Lutris' selected game directory, such as ``~/Games/yuno``;
+Game files remain in Lutris' selected game directory, such as ``~/Games/example-game``;
 they are separate from the Flatpak deployment. At launch Lutris grants the
 application access to that game directory. ``working_dir`` retains its existing
 meaning: it is a directory inside the application sandbox.
