@@ -1,3 +1,5 @@
+import os
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -51,6 +53,11 @@ class TestScriptInterpreter(TestCase):
         self.assertEqual(interpreter.installer.game_name, "Doom")
         self.assertFalse(interpreter.installer.get_errors())
 
+    def test_installer_without_script_section_is_a_scripting_error(self):
+        installer = {key: value for key, value in TEST_INSTALLER.items() if key != "script"}
+        with self.assertRaises(ScriptingError):
+            ScriptInterpreter(installer, None)
+
     def test_move_requires_src_and_dst(self):
         script = {
             "foo": "bar",
@@ -63,7 +70,7 @@ class TestScriptInterpreter(TestCase):
         }
         with self.assertRaises(ScriptingError):
             interpreter = ScriptInterpreter(script, None)
-            interpreter._get_move_paths({})
+            interpreter._get_move_paths({}, "move")
 
     def test_get_command_returns_a_method(self):
         interpreter = MockInterpreter(TEST_INSTALLER, None)
@@ -116,6 +123,47 @@ class TestScriptInterpreter(TestCase):
         with patch("lutris.installer.installer.ModDB.transform_url", side_effect=RuntimeError("Invalid ModDB URL")):
             with self.assertRaises(RuntimeError):
                 interpreter.installer.prepare_game_files([])
+
+    def test_execute_accepts_a_command_string(self):
+        interpreter = ScriptInterpreter(TEST_INSTALLER, None)
+        interpreter.target_path = "/tmp"
+        with (
+            patch("lutris.installer.commands.MonitoredCommand") as monitored_command,
+            patch("lutris.installer.commands.schedule_repeating_at_idle"),
+        ):
+            self.assertEqual(interpreter.execute("echo hello"), "STOP")
+        self.assertEqual(monitored_command.return_value.accepted_return_code, "0")
+
+    def test_scripting_errors_keep_faulty_data_out_of_the_markup(self):
+        interpreter = ScriptInterpreter(TEST_INSTALLER, None)
+        params = {"src": "/nonexistent/lutris-test-source", "dst": "/tmp"}
+        with self.assertRaises(ScriptingError) as context:
+            interpreter.merge(params)
+        self.assertIsNone(context.exception.message_markup)
+        self.assertEqual(context.exception.faulty_data, params)
+
+
+class TestAlternativeDependencies(TestCase):
+    def setUp(self):
+        self.game_id = add_game(
+            name="Quake (GOG)",
+            slug="quake",
+            installer_slug="quake-gog",
+            runner="linux",
+            directory="/tmp",
+            installed=1,
+            configpath="quake-gog",
+        )
+
+    def tearDown(self):
+        delete_game(self.game_id)
+
+    def test_installs_into_whichever_alternative_is_installed(self):
+        script = {"requires": "quake-steam | quake-gog", "game": {"exe": "quake-mod"}}
+        interpreter = ScriptInterpreter({**TEST_INSTALLER, "script": script}, None)
+        self.assertEqual(interpreter.target_path, "/tmp")
+        self.assertEqual(interpreter.installer.requires, "quake-gog")
+        self.assertEqual(interpreter.installer.get_game_config()["requires"], "quake-gog")
 
 
 class TestCreatesGameFolder(TestCase):
@@ -214,3 +262,44 @@ class TestReusesServiceLibraryEntry(TestCase):
     def test_installed_library_entry_is_not_reused(self):
         update_existing(id=self.library_game_id, installed=1)
         self.assertIsNone(self.get_installer().game_id)
+
+
+class TestLocalFiles(TestCase):
+    """Local paths in a script's files are only allowed for local scripts."""
+
+    def get_installer(self, file_url, installer_file=None):
+        installer = {
+            **TEST_INSTALLER,
+            "script": {"files": [{"setup": file_url}], "game": {"exe": "test"}},
+        }
+        if installer_file:
+            installer["installer_file"] = installer_file
+        return MockInterpreter(installer, None).installer
+
+    def test_website_script_cannot_use_absolute_path(self):
+        installer = self.get_installer("/home/user/.ssh/id_rsa")
+        with self.assertRaises(ScriptingError):
+            installer.prepare_game_files({})
+
+    def test_website_script_cannot_use_file_url(self):
+        installer = self.get_installer("file:///etc/passwd")
+        with self.assertRaises(ScriptingError):
+            installer.prepare_game_files({})
+
+    def test_website_script_cannot_use_scriptdir(self):
+        installer = self.get_installer("$SCRIPTDIR/setup.exe")
+        with self.assertRaises(ScriptingError):
+            installer.prepare_game_files({})
+
+    def test_local_script_can_use_scriptdir(self):
+        with TemporaryDirectory() as script_dir:
+            script_path = os.path.join(script_dir, "game.yml")
+            open(script_path, "w", encoding="utf-8").close()
+            installer = self.get_installer("$SCRIPTDIR/setup.exe", installer_file=script_path)
+            installer.prepare_game_files({})
+        self.assertEqual(installer.files[0].url, "file://%s/setup.exe" % os.path.realpath(script_dir))
+
+    def test_website_script_can_use_https(self):
+        installer = self.get_installer("https://example.com/setup.exe")
+        installer.prepare_game_files({})
+        self.assertEqual(installer.files[0].url, "https://example.com/setup.exe")

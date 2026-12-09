@@ -12,12 +12,17 @@ from lutris.exceptions import MissingExecutableError
 from lutris.util import system
 from lutris.util.log import logger
 
+# Extraction filters are in 3.12+, and were backported to 3.10.12 and 3.11.4
+TARFILE_HAS_FILTERS = hasattr(tarfile, "data_filter")
+
 
 class ExtractError(Exception):
     """Exception raised when and archive fails to extract"""
 
 
-def extract_archive(path: str, to_directory: str = ".", merge_single: bool = True, extractor=None) -> tuple[str, str]:
+def extract_archive(
+    path: str, to_directory: str = ".", merge_single: bool = True, extractor=None, extract_nested: bool = False
+) -> tuple[str, str]:
     """Extract an archive to a destination directory.
 
     Args:
@@ -26,11 +31,13 @@ def extract_archive(path: str, to_directory: str = ".", merge_single: bool = Tru
             in this directory (not in a subdirectory), unless merge_single is False.
         merge_single: When True and the archive contains a single top-level directory,
             that directory's contents are merged into to_directory instead of creating
-            a nested folder. When True and the archive contains a single file that is
-            itself an archive, it is automatically extracted recursively. Set to False
-            to extract the archive structure as-is.
+            a nested folder. Set to False to extract the archive structure as-is.
         extractor: Force a specific extractor (e.g. "tgz", "7zip", "gog"). When None,
             the extractor is guessed from the file extension.
+        extract_nested: When True and merge_single is True, an archive containing a
+            single file that is itself an archive is extracted recursively. Off by
+            default because installer scripts often extract such an inner file in
+            a later step (e.g. a MojoSetup installer inside a Humble zip).
 
     Returns:
         A tuple of (archive_path, to_directory).
@@ -45,10 +52,16 @@ def extract_archive(path: str, to_directory: str = ".", merge_single: bool = Tru
 
     temp_path = temp_dir = os.path.join(to_directory, ".extract-%s" % _random_id())
     try:
-        _do_extract(path, temp_path, opener, mode, extractor)
-    except (OSError, zlib.error, tarfile.ReadError, EOFError) as ex:
-        logger.error("Extraction failed: %s", ex)
-        raise ExtractError(str(ex)) from ex
+        try:
+            _do_extract(path, temp_path, opener, mode, extractor)
+        except (OSError, zlib.error, tarfile.TarError, EOFError) as ex:
+            logger.error("Extraction failed: %s", ex)
+            raise ExtractError(str(ex)) from ex
+    except ExtractError:
+        # Don't leave a partial extraction behind in the destination
+        if os.path.isdir(temp_dir):
+            system.delete_folder(temp_dir)
+        raise
     if merge_single:
         extracted = os.listdir(temp_path)
         if len(extracted) == 1:
@@ -57,20 +70,11 @@ def extract_archive(path: str, to_directory: str = ".", merge_single: bool = Tru
     if os.path.isfile(temp_path):
         # If extraction produced a single file that is itself an archive
         # (e.g. tar.gz-wrapped zip from GameJolt), extract it recursively.
-        inner_extractor = _guess_extractor(temp_path)
-        # These aren't real archives — extracting them just copies the file,
-        # so treating them as nested archives would cause infinite recursion.
-        if inner_extractor in ("exe", "AppImage"):
-            inner_extractor = None
-        if inner_extractor is None:
-            if tarfile.is_tarfile(temp_path):
-                inner_extractor = "tar"
-            elif zipfile.is_zipfile(temp_path):
-                inner_extractor = "auto"
+        inner_extractor = _get_nested_extractor(temp_path) if extract_nested else None
         if inner_extractor:
             logger.debug("Nested archive detected (%s), extracting inner layer", inner_extractor)
             try:
-                return extract_archive(temp_path, to_directory, merge_single, inner_extractor)
+                return extract_archive(temp_path, to_directory, merge_single, inner_extractor, extract_nested)
             finally:
                 system.delete_folder(temp_dir)
 
@@ -109,6 +113,21 @@ def extract_archive(path: str, to_directory: str = ".", merge_single: bool = Tru
         system.delete_folder(temp_dir)
     logger.debug("Finished extracting %s to %s", path, to_directory)
     return path, to_directory
+
+
+def _get_nested_extractor(path):
+    """Return the extractor for a file found alone inside an archive, if it is one."""
+    extractor = _guess_extractor(path)
+    # These aren't real archives — extracting them just copies the file,
+    # so treating them as nested archives would cause infinite recursion.
+    if extractor in ("exe", "AppImage"):
+        extractor = None
+    if extractor is None:
+        if tarfile.is_tarfile(path):
+            extractor = "tar"
+        elif zipfile.is_zipfile(path):
+            extractor = "auto"
+    return extractor
 
 
 def _guess_extractor(path):
@@ -184,7 +203,10 @@ def _do_extract(archive: str, dest: str, opener, mode: str | None = None, extrac
         _extract_AppImage(archive, dest)
     else:
         handler = opener(archive, mode)
-        handler.extractall(dest)
+        if TARFILE_HAS_FILTERS:
+            handler.extractall(dest, filter="data")
+        else:
+            handler.extractall(dest)
         handler.close()
 
 
@@ -207,7 +229,10 @@ def _extract_7zip(path: str, dest: str, archive_type: str | None = None) -> None
     command = [_7zip_path, "x", path, "-o{}".format(dest), "-aoa"]
     if archive_type and archive_type != "auto":
         command.append("-t{}".format(archive_type))
-    subprocess.call(command)
+    return_code = subprocess.call(command)
+    # 1 means there were only warnings; 2 and up mean some or all of it was not extracted
+    if return_code >= 2:
+        raise ExtractError("7-Zip could not extract %s (exit code %s)" % (os.path.basename(path), return_code))
 
 
 def _get_7zip_path() -> str:
@@ -234,7 +259,7 @@ def _extract_exe(path: str, dest: str) -> None:
         if return_code == 0:
             _extract_7zip(path, dest)
         else:
-            raise RuntimeError("specified exe is not an archive or GOG setup file")
+            raise ExtractError("specified exe is not an archive or GOG setup file")
 
 
 def _check_inno_exe(path) -> bool:
@@ -259,7 +284,7 @@ def _decompress_gog(file_path: str, destination_path: str) -> None:
     if process.returncode != 0:
         stderr = process.stderr.decode().strip()
         logger.error("Innoextract failed to extract GOG setup file: %s", stderr)
-        raise RuntimeError("innoextract failed to extract GOG setup file")
+        raise ExtractError("innoextract failed to extract GOG setup file")
 
 
 def _get_innoextract_path() -> str:
@@ -279,7 +304,7 @@ def _extract_gog(path: str, dest: str) -> None:
     if _check_inno_exe(path):
         _decompress_gog(path, dest)
     else:
-        raise RuntimeError("specified exe is not a GOG setup file")
+        raise ExtractError("specified exe is not a GOG setup file")
 
 
 def _extract_deb(archive: str, dest: str) -> None:

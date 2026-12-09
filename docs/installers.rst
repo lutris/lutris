@@ -365,6 +365,15 @@ Examples::
         referer: www.mywebsite.com
 
 
+A value can also be a local file: either an absolute path, or a path relative to
+the installer script using ``$SCRIPTDIR`` (see `Variable substitution`_). Lutris
+copies the file into its cache like any download, leaving your own copy
+untouched, so the ``installer`` section can move or extract it freely::
+
+    files:
+    - setup: $SCRIPTDIR/setup.exe
+    - patch: /srv/games/my-game/patch.zip
+
 If the game makes use of Steam data, the value should be
 ``$STEAM:appid:path/to/data``. This will check that the data is available
 or install it otherwise.
@@ -515,6 +524,10 @@ You can optionally specify the archive's type with the ``format`` option.
 This is useful if the archive's file extension does not match what it should
 be. Accepted values for ``format`` are: tgz, tar, zip, 7z, rar, txz, bz2, gzip, deb, exe and gog(innoextract), as well as all other formats supported by 7zip.
 
+If the archive contains nothing but another archive (for example a zip wrapped
+in a tar.gz), set ``nested: true`` to extract the inner archive in the same step.
+By default the inner archive is left as-is so a later ``extract`` can handle it.
+
 Example::
 
     - extract:
@@ -640,7 +653,14 @@ possible to call functions from other runners by prefixing the task name with
 the runner's name (e.g., from a dosbox installer you can use the wineexec task
 with ``wine.wineexec`` as the task's ``name``)
 If the command you will run in the task doesn't exit with a return code of 0,
-you can specify an accepted return code like ``return_code: 256``
+you can specify an accepted return code like ``return_code: 1``
+
+Before Lutris 0.5.23, return codes were reported multiplied by 256, so older
+scripts use values like ``return_code: 256`` to accept a return code of 1. Lutris
+still understands these: any non-zero multiple of 256 is divided by 256. Lutris
+0.5.23 and later accept the plain return code, which is what they show when a
+command fails; a script that must also work with older versions of Lutris should
+keep using the multiplied value. A return code of 0 is always accepted.
 
 Currently, the following tasks are implemented:
 
@@ -720,6 +740,9 @@ Currently, the following tasks are implemented:
     ``type`` (optional value type, default is REG_SZ (string)), ``prefix``
     (optional WINEPREFIX), ``arch``
     (optional architecture of the prefix).
+    REG_BINARY, REG_EXPAND_SZ and REG_MULTI_SZ values are given as hex bytes,
+    as in a file exported by regedit; the text of REG_EXPAND_SZ and REG_MULTI_SZ
+    is UTF-16, so ``%A%`` is ``25,00,41,00,25,00,00,00``.
 
     Example::
 

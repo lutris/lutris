@@ -5,11 +5,11 @@ from gettext import gettext as _
 from pathlib import Path
 
 from lutris.exceptions import GameConfigError, MissingExecutableError
-from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError
 from lutris.runners.runner import Runner
 from lutris.util import flatpak as _flatpak
 from lutris.util import system
+from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
 
@@ -83,7 +83,7 @@ class flatpak(Runner):
         },
     ]
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         return _flatpak.is_installed()
 
     def get_executable(self) -> str:
@@ -100,6 +100,9 @@ class flatpak(Runner):
             )
         )
 
+    def can_install(self):
+        return False
+
     def can_uninstall(self):
         return False
 
@@ -115,16 +118,11 @@ class flatpak(Runner):
         )
         return os.path.join(self.install_locations[install_type or "user"], application, arch, fcommand, branch)
 
-    def remove_game_data(self, app_id=None, game_path=None, **kwargs):
-        if not self.is_installed():
-            return False
-        command = MonitoredCommand(
-            [self.get_executable(), f"uninstall --app --noninteractive {app_id}"],
-            runner=self,
-            env=self.get_env(),
-            title=f"Uninstalling Flatpak App: {app_id}",
-        )
-        command.start()
+    def remove_game_data(self, app_id: str | None = None, game_path: str | None = None) -> None:
+        if game_path and _flatpak.is_flatpak_owned_path(game_path):
+            logger.warning("Not deleting %s; it belongs to Flatpak, not to Lutris", game_path)
+            return
+        super().remove_game_data(app_id=app_id, game_path=game_path)
 
     def get_command(self):
         arch = self.game_config.get("arch", "")
