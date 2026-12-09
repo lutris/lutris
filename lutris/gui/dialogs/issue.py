@@ -26,7 +26,7 @@ class IssueReportWindow(BaseApplicationWindow):
         self.vbox.add(Gtk.HSeparator())
 
         issue_entry_label = Gtk.Label(
-            _(
+            label=_(
                 "Describe the problem you're having in the text box below. "
                 "This information will be sent the Lutris team along with your system information. "
                 "You can also save this information locally if you are offline."
@@ -87,5 +87,5 @@ class IssueReportWindow(BaseApplicationWindow):
         with open(issue_path, "w", encoding="utf-8") as issue_file:
             json.dump(issue_info, issue_file, indent=2)
         dialog.destroy()
-        NoticeDialog(_("Issue saved in %s") % issue_path)
+        NoticeDialog(_("Issue saved in %s") % issue_path, parent=self)
         self.destroy()
