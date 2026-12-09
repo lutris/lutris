@@ -100,6 +100,27 @@ class TestExecuteCommand(TestCase):
         self.process.assert_not_called()
 
 
+class TestWineTask(TestCase):
+    def test_eject_disc_accepts_injected_wine_arguments(self):
+        """task() gives every wine task wine_path, prefix and arch; eject_disc must accept them."""
+        installer = {
+            "script": {"game": {"arch": "win32"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        with (
+            patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+            patch("lutris.runners.commands.wine.wineexec") as wineexec,
+        ):
+            interpreter.task({"name": "eject_disc"})
+        wineexec.assert_called_once()
+        self.assertEqual(wineexec.call_args.kwargs["arch"], "win32")
+
+
 class TestMonitorTaskReturnCode(TestCase):
     def setUp(self):
         installer = {
