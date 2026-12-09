@@ -15,6 +15,7 @@ This module handles:
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -37,6 +38,10 @@ PROGRESS_RE = re.compile(
     r" Running for: (?P<elapsed>\S+), ETA: (?P<eta>\S+)"
 )
 SPEED_RE = re.compile(r"\+ Download\t- (?P<raw_speed>[\d.]+) MiB/s \(raw\)")
+# Outcome lines from the game download managers; the REDIST manager also says
+# "Nothing to do", about redistributables only, so match on the logger name.
+NOTHING_TO_DO_RE = re.compile(r"^\[(V1|V2|LINUX)\] INFO: (Nothing to do|All files look good)$")
+BROKEN_FILES_RE = re.compile(r"^\[(V1|V2)\] INFO: Found (?P<count>\d+) broken files")
 
 
 def _get_gogdl_binary():
@@ -154,9 +159,22 @@ class GogdlProgress:
         self.total = 0
         self.speed_mib = 0.0
         self.eta = ""
+        # True if gogdl found every file already correct, so it changed nothing
+        self.nothing_to_do = False
+        # How many files a repair found damaged or missing, if gogdl said
+        self.broken_files = None
 
     def parse_line(self, line):
         """Parse a single line of gogdl output. Returns True if progress was updated."""
+        if NOTHING_TO_DO_RE.search(line):
+            self.nothing_to_do = True
+            return False
+
+        match = BROKEN_FILES_RE.search(line)
+        if match:
+            self.broken_files = int(match.group("count"))
+            return False
+
         match = PROGRESS_RE.search(line)
         if match:
             self.percent = float(match.group("percent"))
@@ -173,7 +191,9 @@ class GogdlProgress:
         return False
 
 
-def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None):
+def run_gogdl(
+    command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None, on_started=None
+):
     """Run a gogdl command as a subprocess.
 
     Args:
@@ -184,9 +204,11 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
         lang: Language code
         dlcs: True (all), False (none), or comma-separated DLC ID string
         progress_callback: Called with (GogdlProgress) on progress updates
+        on_started: Called with a function that stops gogdl, once it is running;
+            not used for "info"
     Returns:
         For "info": parsed JSON dict
-        For other commands: None on success
+        For other commands: the GogdlProgress, which records the outcome
     Raises:
         FileNotFoundError: if gogdl runtime component is not installed
         RuntimeError: if gogdl fails (with gogdl's error output as the message)
@@ -212,10 +234,22 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     # For download/update/repair, stream stderr for progress
     progress = GogdlProgress()
     error_lines = []
+    tracebacks = []
 
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    # gogdl gets a process group of its own, so that stopping it stops any
+    # processes it started too.
+    process = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True
+    )
+
+    def stop():
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
 
     def read_stderr():
+        traceback_lines = []
         for line in process.stderr:
             line = line.rstrip()
             if not line:
@@ -223,7 +257,18 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
             logger.debug("[gogdl stderr] %s", line)
             if progress.parse_line(line) and progress_callback:
                 progress_callback(progress)
-            if "ERROR" in line:
+            # On a crash the cause is in the traceback before PyInstaller's "[PYI-...:ERROR]"
+            # line; its frames are indented, so the first unindented line is the exception.
+            # gogdl's own "[name] LEVEL: ..." records can come from its progress thread mid-traceback.
+            if line.startswith("Traceback (most recent call last):"):
+                traceback_lines = [line]
+            elif traceback_lines and not line.startswith("["):
+                traceback_lines.append(line)
+                if not line[0].isspace():
+                    tracebacks.extend(traceback_lines)
+                    error_lines.append(line)
+                    traceback_lines = []
+            elif "ERROR" in line:
                 error_lines.append(line)
 
     def read_stdout():
@@ -239,6 +284,8 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     stdout_thread = threading.Thread(target=read_stdout, daemon=True)
     stderr_thread.start()
     stdout_thread.start()
+    if on_started:
+        on_started(stop)
 
     process.wait()
     stderr_thread.join(timeout=5)
@@ -247,12 +294,16 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     _read_back_token()
 
     if process.returncode != 0:
+        if tracebacks:
+            logger.error("gogdl crashed:\n%s", "\n".join(tracebacks))
         if error_lines:
             error_msg = "\n".join(error_lines)
         else:
             error_msg = "gogdl %s failed (exit code %d)" % (command, process.returncode)
         logger.error("gogdl %s failed: %s", command, error_msg)
         raise RuntimeError(error_msg)
+
+    return progress
 
 
 LINUX_MANIFEST_FILENAME = ".gogdl-linux-manifest"

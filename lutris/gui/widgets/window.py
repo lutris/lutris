@@ -11,6 +11,10 @@ class BaseApplicationWindow(Gtk.ApplicationWindow):
         self.set_show_menubar(False)
 
         self.set_position(Gtk.WindowPosition.CENTER)
+        # This can open while a modal dialog is up in the main window (e.g. from
+        # 'lutris --submit-issue'); its own window group keeps that dialog's grab
+        # from locking out our input.
+        Gtk.WindowGroup().add_window(self)
 
         self.vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, visible=True)
         self.vbox.set_margin_top(18)

@@ -2,6 +2,7 @@
 
 # pylint: disable=too-many-lines
 import os
+import threading
 import traceback
 from gettext import gettext as _
 
@@ -31,7 +32,8 @@ from lutris.installer import InstallationKind, interpreter
 from lutris.installer.errors import MissingGameDependencyError, ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.util import xdgshortcuts
-from lutris.util.jobs import AsyncCall
+from lutris.util.files import get_display_path
+from lutris.util.jobs import AsyncCall, schedule_repeating_at_idle
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import get_log_contents, logger
 from lutris.util.steam import shortcut as steam_shortcut
@@ -76,6 +78,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.interpreter = None
         self.installation_kind = installation_kind
         self.continue_handler = None
+        self._progress_pulse_task = None
 
         self.accelerators = Gtk.AccelGroup()
         self.add_accel_group(self.accelerators)
@@ -355,14 +358,25 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     def _set_progress(self, fraction, text):
         if not hasattr(self, "install_progress_bar"):
             return
+        if self._progress_pulse_task:
+            self._progress_pulse_task.unschedule()
+            self._progress_pulse_task = None
         if fraction is None:
             self.install_progress_bar.hide()
             return
-        self.install_progress_bar.set_fraction(fraction)
+        if fraction < 0:
+            self._progress_pulse_task = schedule_repeating_at_idle(self._pulse_progress, interval_seconds=0.1)
+        else:
+            self.install_progress_bar.set_fraction(fraction)
         if text:
             self.install_progress_bar.set_text(text)
             self.install_progress_bar.set_show_text(True)
         self.install_progress_bar.show()
+
+    def _pulse_progress(self):
+        self.install_progress_bar.pulse()
+        # Stop once the bar is off screen, e.g. if the install failed
+        return self.install_progress_bar.get_mapped()
 
     def attach_log(self, command):
         # Hook the log buffer right now, lest we miss updates.
@@ -380,6 +394,37 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def begin_input_menu(self, alias, options, preselect, callback):
         GLib.idle_add(self.load_input_menu_page, alias, options, preselect, callback)
+
+    def prompt_for_external_path(self, command_name, path, target_path):
+        """Show a dialog asking the user to allow writing outside the game directory.
+        Called from a background thread; blocks until the user responds."""
+        event = threading.Event()
+        result = [False]
+
+        def _show_dialog():
+            dialog = QuestionDialog(
+                {
+                    "title": _("Write outside game directory"),
+                    "question": _(
+                        "The installer command <b>{command}</b> wants to write to:\n"
+                        "<b>{path}</b>\n\n"
+                        "This is outside the game directory:\n"
+                        "<b>{gamedir}</b>\n\n"
+                        "Do you want to allow this?"
+                    ).format(
+                        command=gtk_safe(command_name),
+                        path=gtk_safe(get_display_path(path)),
+                        gamedir=gtk_safe(get_display_path(target_path)),
+                    ),
+                    "parent": self,
+                }
+            )
+            result[0] = dialog.result == QuestionDialog.YES
+            event.set()
+
+        GLib.idle_add(_show_dialog)
+        event.wait()
+        return result[0]
 
     def report_finished(self, game_id, status):
         GLib.idle_add(self.load_finish_install_page, game_id, gtk_safe(status))
@@ -488,9 +533,11 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         vbox.pack_start(menu_shortcut_button, False, False, 0)
 
         if steam_shortcut.vdf_file_exists():
+            installer_create_steam_shortcut = settings.read_bool_setting("installer_create_steam_shortcut", False)
             steam_shortcut_button = Gtk.CheckButton(_("Create Steam shortcut"), visible=True)
-            steam_shortcut_button.set_active(settings.read_bool_setting("installer_create_steam_shortcut", False))
+            steam_shortcut_button.set_active(installer_create_steam_shortcut)
             steam_shortcut_button.connect("clicked", self.on_create_steam_shortcut_clicked)
+            self.config["create_steam_shortcut"] = installer_create_steam_shortcut
             vbox.pack_start(steam_shortcut_button, False, False, 0)
         return vbox
 
