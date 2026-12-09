@@ -14,6 +14,19 @@ class TestFlatpakBundleStaging(unittest.TestCase):
         with patch("lutris.util.flatpak.is_sandboxed", return_value=False):
             self.assertEqual(stage_bundle(bundle), (bundle, ""))
 
+    def test_sandboxed_install_reuses_bundle_in_app_cache(self):
+        with tempfile.TemporaryDirectory() as home:
+            bundle = Path(home) / ".var/app/net.lutris.Lutris/cache/lutris/game.flatpak"
+            bundle.parent.mkdir(parents=True)
+            bundle.write_bytes(b"bundle")
+            with (
+                patch("lutris.util.flatpak.is_sandboxed", return_value=True),
+                patch("lutris.util.flatpak_install.Path.home", return_value=Path(home)),
+                patch.dict("os.environ", {"FLATPAK_ID": "net.lutris.Lutris"}),
+            ):
+                self.assertEqual(stage_bundle(bundle), (bundle.resolve(), ""))
+            self.assertEqual(list(bundle.parent.iterdir()), [bundle])
+
     def test_sandboxed_install_stages_bundle_in_shared_cache(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as source:
             bundle = Path(source) / "engine.flatpak"

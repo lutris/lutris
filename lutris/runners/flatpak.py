@@ -41,13 +41,7 @@ class flatpak(Runner):
             ),
             "advanced": True,
         },
-        {
-            "option": "branch",
-            "type": "string",
-            "label": _("Branch"),
-            "help": _("The branch to use."),
-            "advanced": True,
-        },
+        {"option": "branch", "type": "string", "label": _("Branch"), "help": _("The branch to use."), "advanced": True},
         {
             "option": "install_type",
             "type": "string",
@@ -100,8 +94,8 @@ class flatpak(Runner):
     def install(self, install_ui_delegate, version=None, callback=None):
         raise NonInstallableRunnerError(
             _(
-                "Flatpak installation is not handled by Lutris. "
-                "Install Flatpak with your distribution's package manager."
+                "Flatpak installation is not handled by Lutris.\n"
+                "Install Flatpak with the package provided by your distribution."
             )
         )
 

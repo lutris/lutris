@@ -449,7 +449,7 @@ class CommandsMixin:
         else:
             return_code = "0"
 
-        if runner_name == "flatpak" and task_name == "install_flatpak" and "appid" not in data:
+        if runner_name == "flatpak" and "appid" not in data:
             data = {**data, "appid": self.installer.script.get("game", {}).get("appid", "")}
 
         if runner_name.startswith("wine"):

@@ -1114,9 +1114,9 @@ Installing a downloaded bundle
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use a direct URL to a ``.flatpak`` release asset in the ``files`` section, then
-refer to its alias from the task. Lutris stages this file in its shared
-per-application cache when running as a Flatpak, so ``flatpak-spawn --host``
-can read it.
+refer to its alias from the task. When Lutris runs as a Flatpak, the host can
+read bundles in Lutris' per-application directory directly. Lutris copies
+bundles from other locations into its shared cache before installing them.
 
 .. code-block:: yaml
 

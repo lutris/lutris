@@ -9,17 +9,19 @@ from lutris.util import flatpak
 
 
 def stage_bundle(path: Path) -> tuple[Path, str]:
-    """Copy a bundle to the shared app cache when Lutris runs sandboxed.
-
-    flatpak-spawn --host cannot read Lutris' private sandbox temporary paths.
-    ~/.var/app/<app-id>/cache is exposed at the same path on the host.
+    """Reuse bundles in the app's host-visible directory; stage other sandbox paths
+    there since the host may not see them (for example, sandbox-private /tmp).
     """
     if not flatpak.is_sandboxed():
         return path, ""
     app_id = os.environ.get("FLATPAK_ID", "")
     if not app_id:
         raise OSError("Unable to determine the Lutris Flatpak application ID")
-    cache = Path.home() / ".var/app" / app_id / "cache/lutris/flatpak-install"
+    app_dir = Path.home() / ".var/app" / app_id
+    path = path.resolve()
+    if path.is_relative_to(app_dir.resolve()):
+        return path, ""
+    cache = app_dir / "cache/lutris/flatpak-install"
     cache.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="bundle-", dir=cache))
     target = directory / path.name

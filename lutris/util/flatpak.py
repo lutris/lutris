@@ -76,10 +76,7 @@ def get_installed_apps() -> list[dict[str, str]]:
     if not is_installed():
         return []
 
-    command = get_command() + [
-        "list",
-        "--columns=name,application,version,branch,arch,origin,installation",
-    ]
+    command = get_command() + ["list", "--columns=name,application,version,branch,arch,origin,installation"]
     package_list = read_process_output(command)
     packages = []
     for package in package_list.split("\n"):
@@ -114,10 +111,7 @@ def is_app_installed(appid: str | None) -> bool:
 
 
 def get_run_command(
-    appid: str,
-    arch: str | None = None,
-    fcommand: str | None = None,
-    branch: str | None = None,
+    appid: str, arch: str | None = None, fcommand: str | None = None, branch: str | None = None
 ) -> list[str]:
     """Return command to launch a Flatpak app"""
     command = get_bare_run_command(arch, fcommand, branch)
@@ -126,10 +120,7 @@ def get_run_command(
 
 
 def get_bare_run_command(
-    arch: str | None = None,
-    fcommand: str | None = None,
-    branch: str | None = None,
-    installation: str | None = None,
+    arch: str | None = None, fcommand: str | None = None, branch: str | None = None, installation: str | None = None
 ) -> list[str]:
     """Return command to launch a Flatpak app, without the app-id at the end;
     this is the 'command' of the flatpak runner itself, and a program's
