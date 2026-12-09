@@ -1,0 +1,49 @@
+# Publishes the Lutris sources to the OpenSUSE Build Service, which then
+# builds the openSUSE, Debian and Raspbian packages on its own servers.
+#
+# On a release, the workflow checks out the tag of that release, builds an
+# unsigned Debian source package from it and replaces the sources of the
+# OBS package with it, along with packaging/lutris.spec.
+#
+# Triggers:
+#   * release.released  — uploads the sources of that release. Prereleases
+#                         are skipped: the OBS project only carries stable
+#                         versions.
+#   * workflow_dispatch — uploads the sources of the selected ref
+name: Publish to OBS
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+
+# Requires that OBS_USERNAME & OBS_PASSWORD be defined as repository
+# secrets, for an OBS account that can commit to the project.
+# OBS_PROJECT & OBS_PACKAGE can be defined as repository variables to
+# target another package than the default of upload-obs.sh.
+# Ex. OBS_PROJECT: home:strycore:lutris
+# Ex. OBS_PACKAGE: lutris
+jobs:
+  publish-obs:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes dpkg-dev osc
+
+      - name: Build the source package
+        run: |
+          make -f packaging/Makefile obs-source
+
+      - name: Upload the sources to OBS
+        env:
+          OBS_USERNAME: ${{ secrets.OBS_USERNAME }}
+          OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+          OBS_PROJECT: ${{ vars.OBS_PROJECT }}
+          OBS_PACKAGE: ${{ vars.OBS_PACKAGE }}
+        run: |
+          ./.github/scripts/upload-obs.sh

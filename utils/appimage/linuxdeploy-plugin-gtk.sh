@@ -10,6 +10,8 @@
 #     custom themes are "broken"; in practice this means Lutris in our
 #     AppImage ignores the user's host GTK theme entirely. Drop the
 #     override unless the user explicitly opts in via APPIMAGE_GTK_THEME.
+#   * Do not force GDK_BACKEND=x11 in the AppRun hook, so Lutris runs as
+#     a native Wayland client on Wayland sessions (#7041).
 
 # GTK3 environment variables: https://developer.gnome.org/gtk3/stable/gtk-running.html
 # GTK4 environment variables: https://developer.gnome.org/gtk4/stable/gtk-running.html
@@ -246,7 +248,11 @@ export GTK_DATA_PREFIX="$APPDIR"
 if [ -n "${APPIMAGE_GTK_THEME:-}" ]; then
     export GTK_THEME="$APPIMAGE_GTK_THEME"
 fi
-export GDK_BACKEND=x11 # Crash with Wayland backend on Wayland
+# LUTRIS-MOD: upstream exports GDK_BACKEND=x11 here ("Crash with Wayland
+# backend on Wayland"), which forces Lutris onto XWayland and leaks into
+# every GTK program Lutris launches. Our bundled GTK 3 runs fine on
+# Wayland, and GDK falls back to X11 on its own when no Wayland display
+# is available, so leave GDK_BACKEND to the caller.
 export XDG_DATA_DIRS="$APPDIR/usr/share:/usr/share:$XDG_DATA_DIRS" # g_get_system_data_dirs() from GLib
 EOF
 
