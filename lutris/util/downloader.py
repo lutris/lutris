@@ -1,10 +1,12 @@
 import abc
-import bisect
 import os
 import threading
 import time
-from collections.abc import Callable
+import urllib.request
+from collections import deque
+from collections.abc import Callable, Iterable
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -23,6 +25,41 @@ get_time = time.monotonic
 # 512KB matches heroic-gogdl and provides good throughput
 # while keeping memory usage reasonable.
 DEFAULT_CHUNK_SIZE = 1024 * 512  # 512KB
+
+# Download speeds are measured over this many seconds of recent progress,
+# so the speed shown follows the connection without jumping at every burst.
+SPEED_WINDOW_SECONDS = 5
+
+
+class TransferRateMeter:
+    """Measures a transfer rate from the total bytes transferred so far, over a
+    sliding window of recent samples rather than from each sample alone."""
+
+    def __init__(self, window: float = SPEED_WINDOW_SECONDS) -> None:
+        self.window = window
+        self.samples: deque[tuple[float, int]] = deque()
+
+    def reset(self) -> None:
+        self.samples.clear()
+
+    def add_sample(self, transferred_size: int, now: float | None = None) -> None:
+        """Record the total bytes transferred at a point in time."""
+        now = get_time() if now is None else now
+        self.samples.append((now, transferred_size))
+        # Keep one sample older than the window, so the window stays covered
+        while len(self.samples) > 2 and now - self.samples[1][0] >= self.window:
+            self.samples.popleft()
+
+    @property
+    def rate(self) -> float:
+        """Bytes per second over the window, or 0 until there are two samples."""
+        if len(self.samples) < 2:
+            return 0
+        (oldest_time, oldest_size), (newest_time, newest_size) = self.samples[0], self.samples[-1]
+        elapsed_time = newest_time - oldest_time
+        if elapsed_time <= 0:
+            return 0
+        return max(newest_size - oldest_size, 0) / elapsed_time
 
 
 class DownloadStallError(Exception):
@@ -146,9 +183,7 @@ class BaseDownloader(abc.ABC):
         self.progress_percentage: float = 0
         self.average_speed = 0
         self.time_left: str = "00:00:00"  # Based on average speed
-        self.last_size: int = 0
-        self.last_check_time: float = 0.0
-        self.last_speeds = []
+        self.speed_meter = TransferRateMeter()
         self.speed_check_time = 0
         self.time_left_check_time = 0
         self.progress_event = threading.Event()
@@ -176,7 +211,7 @@ class BaseDownloader(abc.ABC):
         """Start the download on a background thread."""
         logger.debug("⬇ %s", self._log_name)
         self.state = self.DOWNLOADING
-        self.last_check_time = get_time()
+        self.speed_meter.reset()
         self._prepare_destination()
         self.thread = jobs.AsyncCall(self.async_download, None)
         self.stop_request = self.thread.stop_request
@@ -191,9 +226,7 @@ class BaseDownloader(abc.ABC):
         self.progress_percentage = 0
         self.average_speed = 0
         self.time_left = "00:00:00"  # Based on average speed
-        self.last_size = 0
-        self.last_check_time = 0.0
-        self.last_speeds = []
+        self.speed_meter.reset()
         self.speed_check_time = 0
         self.time_left_check_time = 0
 
@@ -237,6 +270,7 @@ class BaseDownloader(abc.ABC):
         self._discard_persistent_state()
         if os.path.isfile(self.dest):
             os.remove(self.dest)
+        self.progress_event.set()  # wake join(), so it sees the download has stopped
 
     # ------------------------------------------------------------------
     # Transfer hooks — implemented by concrete downloaders
@@ -278,6 +312,7 @@ class BaseDownloader(abc.ABC):
         # Keep any resumable progress: the next attempt should resume, not
         # restart. Only release the transient handles.
         self._release_resources()
+        self.progress_event.set()  # wake join(), so it can raise the error
 
     def on_download_completed(self):
         if self.state == self.CANCELLED:
@@ -294,48 +329,24 @@ class BaseDownloader(abc.ABC):
         self._release_resources()
         # Download is complete — the resumable state is no longer needed.
         self._discard_persistent_state()
+        self.progress_event.set()  # wake join(), so it sees the download is done
 
     def get_stats(self):
         """Calculate and store download stats."""
         self.average_speed = self.get_speed()
         self.time_left = self.get_average_time_left()
-        self.last_check_time = get_time()
-        self.last_size = self.downloaded_size
 
         if self.full_size:
             self.progress_fraction = float(self.downloaded_size) / float(self.full_size)
             self.progress_percentage = self.progress_fraction * 100
 
     def get_speed(self):
-        """Return the average speed of the download so far."""
-        elapsed_time = get_time() - self.last_check_time
-        if elapsed_time > 0:
-            chunk_size = self.downloaded_size - self.last_size
-            speed = chunk_size / elapsed_time or 1
-            # insert in sorted order, so we can omit the least and
-            # greatest value later
-            bisect.insort(self.last_speeds, speed)
-
-        # Until we get the first sample, just return our default
-        if not self.last_speeds:
-            return self.average_speed
-
+        """Return the download speed over the last few seconds."""
+        self.speed_meter.add_sample(self.downloaded_size)
         if get_time() - self.speed_check_time < 1:  # Minimum delay
             return self.average_speed
-
-        while len(self.last_speeds) > 20:
-            self.last_speeds.pop(0)
-
-        if len(self.last_speeds) > 7:
-            # Skip extreme values
-            samples = self.last_speeds[1:-1]
-        else:
-            samples = self.last_speeds[:]
-
-        average_speed = sum(samples) / len(samples)
-
         self.speed_check_time = get_time()
-        return average_speed
+        return self.speed_meter.rate
 
     def get_average_time_left(self) -> str:
         """Return average download time left as string."""
@@ -344,6 +355,9 @@ class BaseDownloader(abc.ABC):
 
         elapsed_time = get_time() - self.time_left_check_time
         if elapsed_time < 1:  # Minimum delay
+            return self.time_left
+
+        if not self.average_speed:
             return self.time_left
 
         average_time_left = (self.full_size - self.downloaded_size) / self.average_speed
@@ -369,7 +383,7 @@ class SimpleDownloader(BaseDownloader):
         """Run the single-stream transfer with stall detection and retries.
 
         Retries up to RETRY_ATTEMPTS times on stalls and transient errors.
-        Non-retryable errors (HTTP 4xx except 408/429) fail immediately.
+        Non-retryable errors (other non-2xx statuses, such as 404 or 403) fail immediately.
         """
         last_error = None
         for attempt in range(self.RETRY_ATTEMPTS):
@@ -437,7 +451,8 @@ class SimpleDownloader(BaseDownloader):
     def _is_retryable_http_error(error: requests.HTTPError) -> bool:
         """Check if an HTTP error is transient and worth retrying.
 
-        Retries on server errors (5xx), timeouts (408), and rate limits (429).
+        Retries on server errors (5xx and non-standard codes above that, like
+        GitHub's 618), timeouts (408), and rate limits (429).
         Client errors like 404, 403 are not retried.
         """
         if error.response is None:
@@ -447,6 +462,15 @@ class SimpleDownloader(BaseDownloader):
 
     def _do_download(self) -> None:
         """Perform a single download attempt with stall detection."""
+        if urlparse(self.url).scheme == "file":
+            # Installer scripts can name local files, which become 'file:' URLs;
+            # requests has no adapter for that scheme, but urlopen does, and it
+            # decodes the URL into a path for us.
+            with urllib.request.urlopen(self.url, timeout=30) as local_file:
+                self.full_size = int(local_file.headers.get("Content-Length") or 0)
+                self._write_chunks(iter(lambda: local_file.read(self.chunk_size), b""))
+            return
+
         headers = requests.utils.default_headers()
         headers["User-Agent"] = "Lutris/%s" % __version__
         if self.referer:
@@ -457,18 +481,27 @@ class SimpleDownloader(BaseDownloader):
 
         # Use provided session for connection pooling, or fall back to plain requests
         requester = self.session if self.session else requests
-        response = requester.get(self.url, headers=headers, stream=True, timeout=30, cookies=self.cookies)
-        if response.status_code != 200:
-            logger.info("%s returned a %s error", self.url, response.status_code)
-        response.raise_for_status()
-        self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
+        # Close the response however we leave this block: cancelling and stalling both
+        # abandon the stream part-read, which holds the connection out of the pool.
+        with requester.get(self.url, headers=headers, stream=True, timeout=30, cookies=self.cookies) as response:
+            if response.status_code != 200:
+                logger.info("%s returned a %s error", self.url, response.status_code)
+            response.raise_for_status()
+            if not 200 <= response.status_code < 300:
+                # raise_for_status() lets anything outside 400-599 through, like the 618 GitHub's CDN can send
+                raise requests.HTTPError("%s returned a %s error" % (self.url, response.status_code), response=response)
+            self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
+            self._write_chunks(response.iter_content(chunk_size=self.chunk_size))
+
+    def _write_chunks(self, chunks: Iterable[bytes]) -> None:
+        """Write a stream of chunks to the destination, tracking progress."""
         self.progress_event.set()
 
         # A fresh stall monitor per attempt — see StallMonitor.
         stall_monitor = self._new_stall_monitor()
         stream_bytes = 0
 
-        for chunk in response.iter_content(chunk_size=self.chunk_size):
+        for chunk in chunks:
             if not self.file_pointer:
                 break
             if self.stop_request and self.stop_request.is_set():
