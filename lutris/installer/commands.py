@@ -449,6 +449,9 @@ class CommandsMixin:
         else:
             return_code = "0"
 
+        if runner_name == "flatpak" and "appid" not in data:
+            data = {**data, "appid": self.installer.script.get("game", {}).get("appid", "")}
+
         if runner_name.startswith("wine"):
             data["wine_path"] = self.get_wine_path()
             data["prefix"] = data.get("prefix") or self.installer.script.get("game", {}).get("prefix") or "$GAMEDIR"
@@ -490,6 +493,9 @@ class CommandsMixin:
             if command.return_code not in (normalize_accepted_return_code(command.accepted_return_code), "0"):
                 raise ScriptingError(_("Command exited with code %s") % command.return_code)
 
+            finish = getattr(command, "finish_installation", None)
+            if finish:
+                finish(self)
             self._iter_commands()
             return False
         return True  # keep checking
