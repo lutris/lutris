@@ -1,6 +1,7 @@
 """libretro runner"""
 
 import os
+from collections.abc import Callable
 from gettext import gettext as _
 from operator import itemgetter
 from zipfile import ZipFile
@@ -287,6 +288,7 @@ class libretro(Runner):
         return self.game_config["core"]
 
     def check_installed(self, core=None, **kwargs) -> bool:
+        core = core or kwargs.get("version")
         if not core and self.has_explicit_config and self.game_config.get("core"):
             core = self.game_config["core"]
         if not core or self.runner_config.get("runner_executable"):
@@ -303,6 +305,12 @@ class libretro(Runner):
         if not version:
             raise UnspecifiedVersionError(_("The installer does not specify the libretro 'core' version."))
         return version
+
+    def supports_version_install(self):
+        """Libretro does NOT really support installing a specific version, however
+        it abuses the version parameter to install/uninstall its core plugins
+        """
+        return True
 
     def install(self, install_ui_delegate, version=None, callback=None):
         captured_super = super()  # super() does not work inside install_core()
@@ -322,6 +330,14 @@ class libretro(Runner):
             captured_super.install(install_ui_delegate, version=None, callback=install_core)
         else:
             captured_super.install(install_ui_delegate, version, on_installed)
+
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
+        if not version:
+            return super().uninstall(uninstall_callback)
+
+        core_so_path = self.get_core_path(core=version)
+        if system.path_exists(core_so_path):
+            system.remove_folder(core_so_path, uninstall_callback)
 
     def get_run_data(self):
         return {
