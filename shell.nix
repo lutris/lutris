@@ -10,14 +10,12 @@ let
     requests
     pillow
     setproctitle
-    python-magic
     distro
     dbus-python
     evdev
     pygobject3
     pycairo
     pypresence
-    protobuf
     moddb
     # test runner; ruff/mypy are pinned by `make dev` and go in the venv
     nose2

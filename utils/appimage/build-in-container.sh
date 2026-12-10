@@ -69,7 +69,6 @@ python3 -m pip install --no-compile --break-system-packages --target="$TARGET" \
     pypresence \
     PyYAML \
     requests \
-    protobuf \
     'moddb>=0.8.1' \
     setproctitle \
     pycairo \
