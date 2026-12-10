@@ -35,6 +35,7 @@ from lutris.api import get_runners, parse_installer_url
 from lutris.database import games as games_db
 from lutris.database.services import ServiceGameCollection
 from lutris.exception_backstops import init_exception_backstops
+from lutris.exceptions import DirectoryNotFoundError
 from lutris.game import GAME_START, GAME_STOPPED, Game, export_game, import_game
 from lutris.gui.dialogs import ErrorDialog, InstallOrPlayDialog, NoticeDialog, display_error
 from lutris.gui.dialogs.delegates import CommandLineUIDelegate, InstallUIDelegate, LaunchUIDelegate
@@ -49,7 +50,8 @@ from lutris.runners import InvalidRunnerError, RunnerInstallationError, get_runn
 from lutris.services import get_enabled_services
 from lutris.startup import init_lutris, run_all_checks
 from lutris.style_manager import StyleManager
-from lutris.util import datapath, log, resources, system
+from lutris.util import datapath, log, resources
+from lutris.util.download_cache import sweep_installer_cache
 from lutris.util.http import HTTPError, Request
 from lutris.util.log import file_handler, logger
 from lutris.util.savesync import save_check, show_save_stats, upload_save
@@ -95,8 +97,6 @@ class LutrisApplication(Gtk.Application):
         self.force_updates = False
         self.css_provider = Gtk.CssProvider.new()
         self.window: LutrisWindow | None = None
-        self.launch_ui_delegate = LaunchUIDelegate()
-        self.install_ui_delegate = InstallUIDelegate()
 
         self._running_games = []
         self.app_windows: dict[str, Gtk.Window] = {}
@@ -249,16 +249,16 @@ class LutrisApplication(Gtk.Application):
             ord("r"),
             GLib.OptionFlags.NONE,
             GLib.OptionArg.STRING,
-            _("Install a Runner"),
-            None,
+            _("Install a Runner. For wine/libretro a version/core can be specified. e.g: wine:wine-staging-wow64"),
+            "<name>[:<version>]",
         )
         self.add_main_option(
             "uninstall-runner",
             ord("u"),
             GLib.OptionFlags.NONE,
             GLib.OptionArg.STRING,
-            _("Uninstall a Runner"),
-            None,
+            _("Uninstall a Runner. For wine/libretro a version/core can be specified. e.g: libretro:mgba"),
+            "<name>[:<version>]",
         )
         self.add_main_option(
             "export",
@@ -639,8 +639,7 @@ class LutrisApplication(Gtk.Application):
         # Execute command in Lutris context
         if option := options.lookup_value("exec"):
             command = option.get_string()
-            self.execute_command(command)
-            return 0
+            return self.execute_command(command)
 
         if options.contains("submit-issue"):
             IssueReportWindow(application=self)
@@ -658,8 +657,6 @@ class LutrisApplication(Gtk.Application):
         service = installer_info["service"]
         appid = installer_info["appid"]
         launch_config_name = installer_info["launch_config_name"]
-
-        self.launch_ui_delegate = CommandLineUIDelegate(launch_config_name)
 
         revision = installer_info["revision"]
 
@@ -780,7 +777,7 @@ class LutrisApplication(Gtk.Application):
 
             game = Game(str(db_game["id"]))
             game.game_error.register(on_error)
-            game.launch(self.launch_ui_delegate)
+            game.launch(CommandLineUIDelegate(launch_config_name))
 
             if game.state == game.STATE_STOPPED and self.window and not self.window.is_visible():
                 self.quit()
@@ -794,10 +791,6 @@ class LutrisApplication(Gtk.Application):
                 signal.signal(signal.SIGTERM, game_stop_signal_handler)
                 signal.signal(signal.SIGINT, game_stop_signal_handler)
         elif self.window:
-            # If we're showing the window, it will handle the delegated UI
-            # from here on out, no matter what command line we got.
-            self.launch_ui_delegate = self.window
-            self.install_ui_delegate = self.window
             self.window.present()
             self.start_runtime_updates()
             # If the Lutris GUI is started by itself, don't quit it when a game stops
@@ -858,8 +851,13 @@ class LutrisApplication(Gtk.Application):
             return not self.window.is_download_queue_empty
         return False
 
-    def get_launch_ui_delegate(self) -> LaunchUIDelegate:
-        return self.launch_ui_delegate
+    @property
+    def launch_ui_delegate(self) -> LaunchUIDelegate:
+        """The delegate for launches that have no window of their own to use.
+        This is the main window once it exists, whatever command line we got;
+        choices made on the command line are passed to the launch they apply to
+        instead. Before that, it provides no UI."""
+        return self.window or LaunchUIDelegate()
 
     def get_running_games(self) -> list[Game]:
         # This method reflects games that have stopped even if the 'game-stopped' signal
@@ -995,16 +993,35 @@ class LutrisApplication(Gtk.Application):
                 )
 
     @staticmethod
-    def execute_command(command: str) -> None:
+    def execute_command(command: str) -> int:
         """Execute an arbitrary command in a Lutris context
-        with the runtime enabled and monitored by a MonitoredCommand
+        with the runtime enabled and monitored by a MonitoredCommand;
+        returns its exit code, 128 + the signal number if it was killed,
+        or 1 if it could not be run.
         """
         logger.info("Running command '%s'", command)
         monitored_command = exec_command(command)
+        if not monitored_command.game_process:
+            return 1
+
+        loop = GLib.MainLoop()
+
+        def on_stop() -> bool:
+            loop.quit()
+            return True
+
+        # The child watch can't fire until the loop runs, so this can't miss the exit.
+        monitored_command.stop_func = on_stop
         try:
-            GLib.MainLoop().run()
+            loop.run()
         except KeyboardInterrupt:
             monitored_command.stop()
+        if not monitored_command.return_code:
+            return 1  # the wrapper wrote no return code, so the command never ran
+        return_code = int(monitored_command.return_code)
+        if return_code < 0:  # killed by signal -return_code; exit with 128 + it, as a shell does
+            return 128 - return_code
+        return return_code
 
     def print_steam_folders(self, command_line: Gio.ApplicationCommandLine) -> None:
         steamapps_paths = get_steamapps_dirs()
@@ -1024,92 +1041,105 @@ class LutrisApplication(Gtk.Application):
             if i["version"]:
                 print(i)
 
+    @staticmethod
+    def parse_runner_name_and_version(runner_version_name: str):
+        runner_name, _, version = runner_version_name.partition(":")
+        return runner_name, version
+
     def install_runner(self, runner: str) -> None:
-        if runner.startswith("lutris"):
-            self.install_wine_cli(runner)
-        else:
-            self.install_cli(runner)
+        self.install_cli(runner)
 
     def uninstall_runner(self, runner: str) -> None:
-        if "wine" in runner:
-            print("Are sure you want to delete Wine and all of the installed runners?[Y/N]")
-            ans = input()
-            if ans.lower() in ("y", "yes"):
-                self.uninstall_runner_cli(runner)
-            else:
-                print("Not Removing Wine")
-        elif runner.startswith("lutris"):
-            self.wine_runner_uninstall(runner)
-        else:
-            self.uninstall_runner_cli(runner)
+        self.uninstall_runner_cli(runner)
 
-    def install_wine_cli(self, version: str) -> None:
-        """
-        Downloads wine runner using lutris -r <runner>
-        """
-
-        WINE_DIR = os.path.join(settings.RUNNER_DIR, "wine")
-        runner_path = os.path.join(WINE_DIR, f"{version}{'' if '-x86_64' in version else '-x86_64'}")
-        if os.path.isdir(runner_path):
-            print(f"Wine version '{version}' is already installed.")
-        else:
-            try:
-                runner = import_runner("wine")
-                runner().install(self.install_ui_delegate, version=version)
-                print(f"Wine version '{version}' has been installed.")
-            except (InvalidRunnerError, RunnerInstallationError) as ex:
-                print(ex.message)
-
-    def wine_runner_uninstall(self, version: str) -> None:
-        version = f"{version}{'' if '-x86_64' in version else '-x86_64'}"
-        WINE_DIR = os.path.join(settings.RUNNER_DIR, "wine")
-        runner_path = os.path.join(WINE_DIR, version)
-        if os.path.isdir(runner_path):
-            system.remove_folder(runner_path)
-            print(f"Wine version '{version}' has been removed.")
-        else:
-            print(
-                f"""
-Specified version of Wine is not installed: {version}.
-Please check if the Wine Runner and specified version are installed (for that use --list-wine-versions).
-Also, check that the version specified is in the correct format.
-                """
-            )
-
-    def install_cli(self, runner_name: str) -> None:
+    def install_cli(self, runner_version_name: str) -> None:
         """
         install the runner provided in prepare_runner_cli()
         """
-
+        runner_name, version = self.parse_runner_name_and_version(runner_version_name)
+        install_kwargs = dict[str, Any]()
+        version_str = ""
+        if version:
+            install_kwargs["version"] = version
+            version_str = f" ({version})"
         try:
             runner = import_runner(runner_name)()
-            if runner.is_installed():
-                print(f"'{runner_name}' is already installed.")
+            if not runner.supports_version_install() and version:
+                print(
+                    _("Runner '%s' does not support version argument, please use '--install-runner %s' to install")
+                    % (runner_name, runner_name)
+                )
+                return
+
+            if runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
+                print(_("'%s%s' is already installed.") % (runner_name, version_str))
             else:
-                runner.install(self.install_ui_delegate, version=None, callback=None)
-                print(f"'{runner_name}' has been installed")
+                # libretro.install uses the "version" arg to pass in the core name
+                runner.install(InstallUIDelegate(), callback=None, **install_kwargs)
+                print(_("'%s%s' has been installed") % (runner_name, version_str))
         except (InvalidRunnerError, RunnerInstallationError) as ex:
             print(ex.message)
 
-    def uninstall_runner_cli(self, runner_name: str) -> None:
+    def uninstall_runner_cli(self, runner_version_name: str) -> None:
         """
         uninstall the runner given in application file located in lutris/gui/application.py
         provided using lutris -u <runner>
         """
+        runner_name, version = self.parse_runner_name_and_version(runner_version_name)
+        install_kwargs = dict[str, Any]()
+        version_str = ""
+        if version:
+            install_kwargs["version"] = version
+            version_str = f" ({version})"
+
         try:
             runner_class = import_runner(runner_name)
             runner = runner_class()
         except InvalidRunnerError:
             logger.error("Failed to import Runner: %s", runner_name)
             return
-        if not runner.is_installed():
-            print(f"Runner '{runner_name}' is not installed.")
+
+        if not runner.supports_version_install() and version:
+            print(
+                _("Runner '%s' does not support version argument, please use '--uninstall-runner %s' to uninstall")
+                % (runner_name, runner_name)
+            )
             return
-        if runner.can_uninstall():
-            runner.uninstall()
-            print(f"'{runner_name}' has been uninstalled.")
-        else:
-            print(f"Runner '{runner_name}' cannot be uninstalled.")
+        if not runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
+            print(_("Runner '%s%s' is not installed.") % (runner_name, version_str))
+            return
+        if not runner.can_uninstall():
+            print(_("Runner '%s%s' cannot be uninstalled.") % (runner_name, version_str))
+            return
+
+        # General uninstall case
+        if not runner.supports_version_install():
+            try:
+                runner.uninstall(lambda: print(_("'%s' has been uninstalled.") % (runner_name,)))
+            except RuntimeError as ex:
+                print(_("Failed to uninstall '%s%s' due to error: %s") % (runner_name, version_str, ex))
+            return
+
+        # libretro and wine uninstall case - Their uninstall methods accept a version parameter
+        version = install_kwargs.get("version")
+        if not version:
+            prompt_string = _("Are you sure you want to delete %s and all of the installed runners/cores? [y/N] ") % (
+                runner.name,
+            )
+            ans = input(prompt_string)
+            if ans.lower() not in ("y", "yes"):
+                print(_("Not removing %s") % (runner.name,))
+                return
+        try:
+            runner.uninstall(
+                lambda: print(_("'%s%s' has been uninstalled.") % (runner_name, version_str)), **install_kwargs
+            )
+        except DirectoryNotFoundError as dir_ex:
+            print(
+                _("Runner '%s%s' was not uninstalled due to missing directory: %s") % (runner_name, version_str, dir_ex)
+            )
+        except RuntimeError as ex:
+            print(_("Failed to uninstall '%s%s' due to error: %s") % (runner_name, version_str, ex))
 
     def do_shutdown(self) -> None:  # pylint: disable=arguments-differ
         logger.info("Shutting down Lutris")
@@ -1117,6 +1147,10 @@ Also, check that the version specified is in the correct format.
             selected_category = "%s:%s" % self.window.selected_category
             settings.write_setting("selected_category", selected_category)
             self.window.destroy()
+        try:
+            sweep_installer_cache()
+        except Exception as ex:
+            logger.exception("Failed to clean up the installer cache: %s", ex)
         Gtk.Application.do_shutdown(self)
 
     def set_tray_icon(self) -> None:

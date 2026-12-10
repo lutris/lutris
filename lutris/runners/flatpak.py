@@ -1,15 +1,15 @@
 import os
-import shutil
 from collections.abc import Callable
 from gettext import gettext as _
-from pathlib import Path
 
-from lutris.exceptions import GameConfigError, MissingExecutableError
-from lutris.monitored_command import MonitoredCommand
+from lutris.exceptions import GameConfigError, MissingExecutableError, UnavailableRunnerError
 from lutris.runners import NonInstallableRunnerError
+from lutris.runners.commands.flatpak import install_flatpak as install_flatpak
 from lutris.runners.runner import Runner
 from lutris.util import flatpak as _flatpak
 from lutris.util import system
+from lutris.util.flatpak_install import uninstall_user
+from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
 
@@ -20,11 +20,10 @@ class flatpak(Runner):
 
     description = _("Runs Flatpak applications")
     platform_dict = Runner.to_platform_dict([_("Linux")])
-    entry_point_option = "application"
+    entry_point_option = "appid"
     human_name = _("Flatpak")
     runnable_alone = False
     system_options_override = [{"option": "disable_runtime", "default": True}]
-    install_locations = {"system": "var/lib/flatpak/app/", "user": f"{Path.home()}/.local/share/flatpak/app/"}
 
     game_options = [
         {
@@ -83,7 +82,7 @@ class flatpak(Runner):
         },
     ]
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         return _flatpak.is_installed()
 
     def get_executable(self) -> str:
@@ -100,6 +99,9 @@ class flatpak(Runner):
             )
         )
 
+    def can_install(self):
+        return False
+
     def can_uninstall(self):
         return False
 
@@ -108,29 +110,46 @@ class flatpak(Runner):
 
     @property
     def game_path(self):
-        if shutil.which("flatpak-spawn"):
-            return "/"
-        install_type, application, arch, fcommand, branch = (
-            self.game_config.get(key, "") for key in ("install_type", "appid", "arch", "fcommand", "branch")
-        )
-        return os.path.join(self.install_locations[install_type or "user"], application, arch, fcommand, branch)
+        # The directory saved by the installer contains external game data,
+        # not the deployment managed by Flatpak.
+        directory = self.game_data.get("directory")
+        return os.path.abspath(os.path.expanduser(directory)) if directory else ""
 
-    def remove_game_data(self, app_id=None, game_path=None, **kwargs):
-        if not self.is_installed():
-            return False
-        command = MonitoredCommand(
-            [self.get_executable(), f"uninstall --app --noninteractive {app_id}"],
-            runner=self,
-            env=self.get_env(),
-            title=f"Uninstalling Flatpak App: {app_id}",
-        )
-        command.start()
+    def remove_game_data(self, app_id: str | None = None, game_path: str | None = None) -> None:
+        if game_path and _flatpak.is_flatpak_owned_path(game_path):
+            logger.warning("Not deleting %s; it belongs to Flatpak, not to Lutris", game_path)
+            return
+        super().remove_game_data(app_id=app_id, game_path=game_path)
+
+    def uninstall_app(self):
+        """Uninstall the user-scoped application without touching its game data."""
+        if self.game_config.get("install_type") != "user":
+            raise GameConfigError(_("Only user Flatpak applications can be uninstalled from Lutris."))
+        try:
+            uninstall_user(
+                self.game_config.get("appid", ""),
+                self.game_config.get("arch", ""),
+                self.game_config.get("branch", ""),
+            )
+        except (OSError, RuntimeError, UnavailableRunnerError) as error:
+            raise GameConfigError(str(error)) from error
 
     def get_command(self):
         arch = self.game_config.get("arch", "")
         branch = self.game_config.get("branch", "")
         fcommand = self.game_config.get("fcommand", "")
-        return _flatpak.get_bare_run_command(arch, fcommand, branch)
+        command = _flatpak.get_bare_run_command(arch, fcommand, branch, self.game_config.get("install_type"))
+        directory = self.game_path
+        working_dir = self.game_config.get("working_dir", "")
+        if working_dir:
+            working_dir = os.path.expanduser(working_dir)
+        if directory:
+            if directory == "/" or ":" in directory:
+                raise GameConfigError(_("Flatpak game directories must not be '/' or contain ':'."))
+            command.append(f"--filesystem={directory}:rw")
+        if working_dir:
+            command.append(f"--cwd={working_dir}")
+        return command
 
     def play(self):
         appid = self.game_config.get("appid", "")

@@ -45,11 +45,13 @@ ICON_PATH = os.path.join(GLib.get_user_data_dir(), "icons", "hicolor", "128x128"
 
 DB_PATH = sio.read_setting("pga_path") or os.path.join(DATA_DIR, "pga.db")
 
-TEST_TEMP_DIR = TemporaryDirectory()
 test_modules = ["unittest", "nosetests", "nose2", "nose", "pytest"]
 for test_module in test_modules:
     if test_module in sys.modules.keys():
-        DB_PATH = os.path.join(TEST_TEMP_DIR.name, "pga.db")
+        # This must be a module attribute: the directory is deleted when the
+        # TemporaryDirectory is garbage collected, so it has to live as long as DB_PATH.
+        _TEST_TEMP_DIR = TemporaryDirectory()
+        DB_PATH = os.path.join(_TEST_TEMP_DIR.name, "pga.db")
         break
 
 
@@ -65,7 +67,7 @@ GITHUB_URL = "https://github.com/lutris/lutris"
 BUG_TRACKER_URL = GITHUB_URL + "/issues"
 
 STEAM_API_KEY = sio.read_setting("steam_api_key") or "34C9698CEB394AB4401D65927C6B3752"
-STEAM_FAMILY_INCLUDE_OWN = sio.read_setting("steam_family_include_own", default="False")
+STEAM_FAMILY_INCLUDE_OWN = sio.read_bool_setting("steam_family_include_own", default=True)
 
 SHOW_MEDIA = os.environ.get("LUTRIS_HIDE_MEDIA") != "1" and sio.read_setting("hide_media") != "True"
 

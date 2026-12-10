@@ -1,8 +1,10 @@
 """itch.io service"""
 
 import datetime
+import functools
 import json
 import os
+from collections.abc import Callable
 from gettext import gettext as _
 from typing import Any
 from urllib.parse import quote_plus, urlencode
@@ -146,7 +148,8 @@ class ItchIoService(OnlineService):
             self.logout()
             return
 
-        api_key = api_key_dialog.user_value
+        # A key copied from a web page can easily pick up a stray space; keys never contain any
+        api_key = api_key_dialog.user_value.strip()
 
         if api_key:
             with open(self.api_key_path, "w") as key_file:
@@ -165,7 +168,7 @@ class ItchIoService(OnlineService):
             return None
 
         with open(self.api_key_path, "r") as key_file:
-            return key_file.read()
+            return key_file.read().strip()
 
     def get_headers(self):
         api_key = self.load_api_key()
@@ -287,6 +290,28 @@ class ItchIoService(OnlineService):
             with open(key_path, "w", encoding="utf-8") as cache_file:
                 json.dump(game, cache_file)
 
+    def _fetch_all_pages(self, fetch_page: Callable[[dict], dict], response_key: str) -> list[dict]:
+        """Fetch every page of an itch.io listing until an empty one. itch.io paginates
+        by position, not row count, so a short page can still be followed by more"""
+        items = []
+        query = {"page": 1}
+        # Basic security; itch.io will block us long before we get here
+        safety = 1000
+        while safety:
+            response = fetch_page(query)
+            if not isinstance(response, dict) or response_key not in response:
+                raise ValueError(f"Invalid itch.io response for {response_key}")
+            page = response[response_key]
+            # The last page comes back as an empty object, not an empty list
+            if not isinstance(page, list) and page != {}:
+                raise ValueError(f"Invalid itch.io response for {response_key}")
+            if not page:
+                break
+            items += page
+            query["page"] += 1
+            safety -= 1
+        return items
+
     def get_owned_games(self, force_load=False):
         """Get all owned library keys from itch.io"""
         owned_keys = []
@@ -297,20 +322,7 @@ class ItchIoService(OnlineService):
                 owned_keys = json.load(key_file)
             fresh_data = False
         else:
-            query = {"page": 1}
-            # Basic security; I'm pretty sure itch.io will block us before that tho
-            safety = 65507
-            while safety:
-                response = self.fetch_owned_keys(query)
-                if isinstance(response["owned_keys"], list):
-                    owned_keys += response["owned_keys"]
-                    if len(response["owned_keys"]) == int(response["per_page"]):
-                        query["page"] += 1
-                    else:
-                        break
-                else:
-                    break
-                safety -= 1
+            owned_keys += self._fetch_all_pages(self.fetch_owned_keys, "owned_keys")
 
             os.makedirs(os.path.join(self.cache_path, "profile/"), exist_ok=True)
             with open(self.key_cache_file, "w", encoding="utf-8") as key_file:
@@ -357,21 +369,9 @@ class ItchIoService(OnlineService):
                 fresh_data = False
             else:
                 # get the list of games in that collection
-                collection["games"] = []
-                query = {"page": 1}
-                # Basic security; I'm pretty sure itch.io will block us before that tho
-                safety = 65507
-                while safety:
-                    response = self.fetch_collection_games(collection["id"], query)
-                    if isinstance(response["collection_games"], list):
-                        collection["games"] += response["collection_games"]
-                        if len(response["collection_games"]) == int(response["per_page"]):
-                            query["page"] += 1
-                        else:
-                            break
-                    else:
-                        break
-                    safety -= 1
+                collection["games"] = self._fetch_all_pages(
+                    functools.partial(self.fetch_collection_games, collection["id"]), "collection_games"
+                )
 
                 # filter out bad data for safety
                 collection["games"] = [
@@ -471,7 +471,8 @@ class ItchIoService(OnlineService):
 
         # Reload whole key library to check if a key was added
         library = self.get_owned_games(True)
-        game = next((x for x in library if x["id"] == appid), game)
+        # The API gives IDs as numbers, but Lutris stores them as strings
+        game = next((x for x in library if str(x["id"]) == str(appid)), game)
 
         if "download_key_id" in game:
             return game["download_key_id"]
@@ -721,7 +722,7 @@ class ItchIoService(OnlineService):
         try:
             uploads = self.fetch_uploads(installer.service_appid, key)
         except HTTPError as ex:
-            raise UnavailableGameError from ex
+            raise UnavailableGameError(_("Couldn't load the downloads for this game")) from ex
         filtered = []
         files = []
         link = None
@@ -798,7 +799,7 @@ class ItchIoService(OnlineService):
         try:
             uploads = self.fetch_uploads(installer.service_appid, key)
         except HTTPError as ex:
-            raise UnavailableGameError from ex
+            raise UnavailableGameError(_("Couldn't load the downloads for this game")) from ex
 
         selected_extras_ids = set(str(x["id"]) for x in selected_extras)
         extra_files = []
