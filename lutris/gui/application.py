@@ -35,6 +35,7 @@ from lutris.api import get_runners, parse_installer_url
 from lutris.database import games as games_db
 from lutris.database.services import ServiceGameCollection
 from lutris.exception_backstops import init_exception_backstops
+from lutris.exceptions import DirectoryNotFoundError
 from lutris.game import GAME_START, GAME_STOPPED, Game, export_game, import_game
 from lutris.gui.dialogs import ErrorDialog, InstallOrPlayDialog, NoticeDialog, display_error
 from lutris.gui.dialogs.delegates import CommandLineUIDelegate, InstallUIDelegate, LaunchUIDelegate
@@ -49,7 +50,7 @@ from lutris.runners import InvalidRunnerError, RunnerInstallationError, get_runn
 from lutris.services import get_enabled_services
 from lutris.startup import init_lutris, run_all_checks
 from lutris.style_manager import StyleManager
-from lutris.util import datapath, log, resources, system
+from lutris.util import datapath, log, resources
 from lutris.util.download_cache import sweep_installer_cache
 from lutris.util.http import HTTPError, Request
 from lutris.util.log import file_handler, logger
@@ -248,16 +249,16 @@ class LutrisApplication(Gtk.Application):
             ord("r"),
             GLib.OptionFlags.NONE,
             GLib.OptionArg.STRING,
-            _("Install a Runner"),
-            None,
+            _("Install a Runner. For wine/libretro a version/core can be specified. e.g: wine:wine-staging-wow64"),
+            "<name>[:<version>]",
         )
         self.add_main_option(
             "uninstall-runner",
             ord("u"),
             GLib.OptionFlags.NONE,
             GLib.OptionArg.STRING,
-            _("Uninstall a Runner"),
-            None,
+            _("Uninstall a Runner. For wine/libretro a version/core can be specified. e.g: libretro:mgba"),
+            "<name>[:<version>]",
         )
         self.add_main_option(
             "export",
@@ -1040,92 +1041,105 @@ class LutrisApplication(Gtk.Application):
             if i["version"]:
                 print(i)
 
+    @staticmethod
+    def parse_runner_name_and_version(runner_version_name: str):
+        runner_name, _, version = runner_version_name.partition(":")
+        return runner_name, version
+
     def install_runner(self, runner: str) -> None:
-        if runner.startswith("lutris"):
-            self.install_wine_cli(runner)
-        else:
-            self.install_cli(runner)
+        self.install_cli(runner)
 
     def uninstall_runner(self, runner: str) -> None:
-        if "wine" in runner:
-            print("Are sure you want to delete Wine and all of the installed runners?[Y/N]")
-            ans = input()
-            if ans.lower() in ("y", "yes"):
-                self.uninstall_runner_cli(runner)
-            else:
-                print("Not Removing Wine")
-        elif runner.startswith("lutris"):
-            self.wine_runner_uninstall(runner)
-        else:
-            self.uninstall_runner_cli(runner)
+        self.uninstall_runner_cli(runner)
 
-    def install_wine_cli(self, version: str) -> None:
-        """
-        Downloads wine runner using lutris -r <runner>
-        """
-
-        WINE_DIR = os.path.join(settings.RUNNER_DIR, "wine")
-        runner_path = os.path.join(WINE_DIR, f"{version}{'' if '-x86_64' in version else '-x86_64'}")
-        if os.path.isdir(runner_path):
-            print(f"Wine version '{version}' is already installed.")
-        else:
-            try:
-                runner = import_runner("wine")
-                runner().install(InstallUIDelegate(), version=version)
-                print(f"Wine version '{version}' has been installed.")
-            except (InvalidRunnerError, RunnerInstallationError) as ex:
-                print(ex.message)
-
-    def wine_runner_uninstall(self, version: str) -> None:
-        version = f"{version}{'' if '-x86_64' in version else '-x86_64'}"
-        WINE_DIR = os.path.join(settings.RUNNER_DIR, "wine")
-        runner_path = os.path.join(WINE_DIR, version)
-        if os.path.isdir(runner_path):
-            system.remove_folder(runner_path)
-            print(f"Wine version '{version}' has been removed.")
-        else:
-            print(
-                f"""
-Specified version of Wine is not installed: {version}.
-Please check if the Wine Runner and specified version are installed (for that use --list-wine-versions).
-Also, check that the version specified is in the correct format.
-                """
-            )
-
-    def install_cli(self, runner_name: str) -> None:
+    def install_cli(self, runner_version_name: str) -> None:
         """
         install the runner provided in prepare_runner_cli()
         """
-
+        runner_name, version = self.parse_runner_name_and_version(runner_version_name)
+        install_kwargs = dict[str, Any]()
+        version_str = ""
+        if version:
+            install_kwargs["version"] = version
+            version_str = f" ({version})"
         try:
             runner = import_runner(runner_name)()
-            if runner.is_installed(suppress_allowed=False):
-                print(f"'{runner_name}' is already installed.")
+            if not runner.supports_version_install() and version:
+                print(
+                    _("Runner '%s' does not support version argument, please use '--install-runner %s' to install")
+                    % (runner_name, runner_name)
+                )
+                return
+
+            if runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
+                print(_("'%s%s' is already installed.") % (runner_name, version_str))
             else:
-                runner.install(InstallUIDelegate(), version=None, callback=None)
-                print(f"'{runner_name}' has been installed")
+                # libretro.install uses the "version" arg to pass in the core name
+                runner.install(InstallUIDelegate(), callback=None, **install_kwargs)
+                print(_("'%s%s' has been installed") % (runner_name, version_str))
         except (InvalidRunnerError, RunnerInstallationError) as ex:
             print(ex.message)
 
-    def uninstall_runner_cli(self, runner_name: str) -> None:
+    def uninstall_runner_cli(self, runner_version_name: str) -> None:
         """
         uninstall the runner given in application file located in lutris/gui/application.py
         provided using lutris -u <runner>
         """
+        runner_name, version = self.parse_runner_name_and_version(runner_version_name)
+        install_kwargs = dict[str, Any]()
+        version_str = ""
+        if version:
+            install_kwargs["version"] = version
+            version_str = f" ({version})"
+
         try:
             runner_class = import_runner(runner_name)
             runner = runner_class()
         except InvalidRunnerError:
             logger.error("Failed to import Runner: %s", runner_name)
             return
-        if not runner.is_installed(suppress_allowed=False):
-            print(f"Runner '{runner_name}' is not installed.")
+
+        if not runner.supports_version_install() and version:
+            print(
+                _("Runner '%s' does not support version argument, please use '--uninstall-runner %s' to uninstall")
+                % (runner_name, runner_name)
+            )
             return
-        if runner.can_uninstall():
-            runner.uninstall()
-            print(f"'{runner_name}' has been uninstalled.")
-        else:
-            print(f"Runner '{runner_name}' cannot be uninstalled.")
+        if not runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
+            print(_("Runner '%s%s' is not installed.") % (runner_name, version_str))
+            return
+        if not runner.can_uninstall():
+            print(_("Runner '%s%s' cannot be uninstalled.") % (runner_name, version_str))
+            return
+
+        # General uninstall case
+        if not runner.supports_version_install():
+            try:
+                runner.uninstall(lambda: print(_("'%s' has been uninstalled.") % (runner_name,)))
+            except RuntimeError as ex:
+                print(_("Failed to uninstall '%s%s' due to error: %s") % (runner_name, version_str, ex))
+            return
+
+        # libretro and wine uninstall case - Their uninstall methods accept a version parameter
+        version = install_kwargs.get("version")
+        if not version:
+            prompt_string = _("Are you sure you want to delete %s and all of the installed runners/cores? [y/N] ") % (
+                runner.name,
+            )
+            ans = input(prompt_string)
+            if ans.lower() not in ("y", "yes"):
+                print(_("Not removing %s") % (runner.name,))
+                return
+        try:
+            runner.uninstall(
+                lambda: print(_("'%s%s' has been uninstalled.") % (runner_name, version_str)), **install_kwargs
+            )
+        except DirectoryNotFoundError as dir_ex:
+            print(
+                _("Runner '%s%s' was not uninstalled due to missing directory: %s") % (runner_name, version_str, dir_ex)
+            )
+        except RuntimeError as ex:
+            print(_("Failed to uninstall '%s%s' due to error: %s") % (runner_name, version_str, ex))
 
     def do_shutdown(self) -> None:  # pylint: disable=arguments-differ
         logger.info("Shutting down Lutris")
