@@ -5,6 +5,7 @@ import re
 from functools import cached_property
 from gettext import gettext as _
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
@@ -44,6 +45,9 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         except KeyError as ex:
             raise ScriptingError(_("The script was missing the '%s' key, which is required.") % ex.args[0]) from ex
 
+        if not self.script:
+            raise ScriptingError(_("This installer doesn't have a 'script' section"))
+
         self.service = self.get_service(initial=service)
         self.service_appid = self.get_appid(installer, initial=appid)
         self.variables = self.script.get("variables", {})
@@ -59,6 +63,12 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         self.game_id = self.get_game_id()
         self.post_install_hooks = []
         self.discord_id = installer.get("discord_id")
+
+    @property
+    def is_local_script(self) -> bool:
+        """True if the script was loaded from a file on the user's disk rather
+        than downloaded from lutris.net."""
+        return bool(self.installer.get("installer_file"))
 
     @cached_property
     def scriptdir(self):
@@ -222,6 +232,12 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         # Run variable substitution on the URLs from the script
         for file in files:
             file.set_url(self.interpreter._substitute(file.url))
+            if urlparse(file.url).scheme == "file" and not self.is_local_script:
+                # Only scripts the user loaded from their own disk may read local
+                # files; a script from lutris.net must not reach into the user's files.
+                raise ScriptingError(
+                    _("The file '%s' is a local path, which only local install scripts may use.") % file.id
+                )
             if is_moddb_url(file.url):
                 moddb_url = file.url
                 try:
@@ -284,7 +300,7 @@ class LutrisInstaller:  # pylint: disable=too-many-instance-attributes
         config = {}
         for key in script_config:
             if not isinstance(key, str):
-                raise ScriptingError(_("Game config key must be a string"), key)
+                raise ScriptingError(_("Game config key must be a string"), faulty_data=key)
             value = script_config[key]
             if str(value).lower() == "true":
                 value = True

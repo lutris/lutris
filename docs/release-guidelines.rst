@@ -33,8 +33,17 @@ Website
 
 OpenSUSE Build Service
 ----------------------
-Upload to OBS (https://build.opensuse.org/package/show/home:strycore/lutris):
+Publishing the GitHub release uploads the sources to OBS
+(https://build.opensuse.org/package/show/home:strycore:lutris/lutris) through the
+``Publish to OBS`` GitHub action. Check that it ran and that the builds succeed.
+
+To do it by hand, with ``osc`` configured for an account that can commit to the
+project: ``make -f packaging/Makefile upload-obs``. It builds an unsigned source
+package from ``HEAD`` into ``build/obs`` and replaces the sources of the package with:
 
 - ``packaging/lutris.spec``
-- ``build/lutris*.dsc``
-- ``build/lutris*.tar.xz``
+- ``build/obs/lutris*.dsc``
+- ``build/obs/lutris*.tar.xz``
+
+The package must hold a single ``.dsc``: with the one of the previous release still
+there, OBS excludes every Debian-like repository.

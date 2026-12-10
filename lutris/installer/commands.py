@@ -108,6 +108,7 @@ class CommandsMixin:
     def chmodx(self, filename):
         """Make filename executable"""
         filename = self._substitute(filename)
+        self._check_path_within_target(filename, "chmodx")
         if not system.path_exists(filename):
             raise ScriptingError(_("Invalid file '%s'. Can't make it executable") % filename)
         system.make_executable(filename)
@@ -118,6 +119,7 @@ class CommandsMixin:
         terminal = None
         working_dir = None
         env = {}
+        return_code = "0"
         if isinstance(data, dict):
             self._check_required_params([("file", "command")], data, "execute")
             if "command" in data and "file" in data:
@@ -134,8 +136,6 @@ class CommandsMixin:
             # Accept return codes other than 0
             if "return_code" in data:
                 return_code = data.pop("return_code")
-            else:
-                return_code = "0"
 
             exec_path = data.get("file", "")
             command = data.get("command", "")
@@ -221,6 +221,7 @@ class CommandsMixin:
             raise ScriptingError(_("%s does not exist") % filespec)
         if "dst" in data:
             dest_path = self._substitute(data["dst"])
+            self._check_path_within_target(dest_path, "extract", is_directory=True)
         else:
             dest_path = self.target_path
         for filename in filenames:
@@ -295,6 +296,7 @@ class CommandsMixin:
     def mkdir(self, directory):
         """Create directory"""
         directory = self._substitute(directory)
+        self._check_path_within_target(directory, "mkdir", is_directory=True)
         try:
             os.makedirs(directory)
         except OSError:
@@ -305,13 +307,13 @@ class CommandsMixin:
     def merge(self, params):
         """Merge the contents given by src to destination folder dst"""
         self._check_required_params(["src", "dst"], params, "merge")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "merge", dst_is_directory=True)
         logger.debug("Merging %s into %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
                 logger.info("Optional path %s not present", src)
                 return
-            raise ScriptingError(_("Source does not exist: %s") % src, params)
+            raise ScriptingError(_("Source does not exist: %s") % src, faulty_data=params)
         os.makedirs(dst, exist_ok=True)
         if os.path.isfile(src):
             # If single file, copy it and change reference in game file so it
@@ -337,7 +339,7 @@ class CommandsMixin:
     def move(self, params):
         """Move a file or directory into a destination folder."""
         self._check_required_params(["src", "dst"], params, "move")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "move")
         logger.debug("Moving %s to %s", src, dst)
         if not os.path.exists(src):
             if params.get("optional"):
@@ -367,7 +369,7 @@ class CommandsMixin:
     def rename(self, params):
         """Rename file or folder."""
         self._check_required_params(["src", "dst"], params, "rename")
-        src, dst = self._get_move_paths(params)
+        src, dst = self._get_move_paths(params, "rename")
         if not os.path.exists(src):
             raise ScriptingError(_("Rename error, source path does not exist: %s") % src)
         if os.path.isdir(dst):
@@ -376,7 +378,7 @@ class CommandsMixin:
             except OSError:
                 pass
         if os.path.exists(dst):
-            raise ScriptingError(_("Rename error, destination already exists: %s") % src)
+            raise ScriptingError(_("Rename error, destination already exists: %s") % dst)
         dst_dir = os.path.dirname(dst)
 
         # Pre-move on dest filesystem to avoid error with
@@ -387,25 +389,27 @@ class CommandsMixin:
         src = os.path.join(temp_dir, os.path.basename(src))
         os.renames(src, dst)
 
-    def _get_move_paths(self, params):
-        """Process raw 'src' and 'dst' data."""
+    def _get_move_paths(self, params, command_name, dst_is_directory=False):
+        """Process raw 'src' and 'dst' data, and check that the command may write to 'dst'."""
         try:
             src_ref = params["src"]
         except KeyError as err:
             raise ScriptingError(_("Missing parameter src")) from err
         src = self.game_files.get(src_ref) or self._substitute(src_ref)
         if not src:
-            raise ScriptingError(_("Wrong value for 'src' param"), src_ref)
+            raise ScriptingError(_("Wrong value for 'src' param"), faulty_data=src_ref)
         dst_ref = params["dst"]
         dst = self._substitute(dst_ref)
         if not dst:
-            raise ScriptingError(_("Wrong value for 'dst' param"), dst_ref)
+            raise ScriptingError(_("Wrong value for 'dst' param"), faulty_data=dst_ref)
+        self._check_path_within_target(dst, command_name, is_directory=dst_is_directory)
         return src.rstrip("/"), dst.rstrip("/")
 
     def substitute_vars(self, data):
         """Substitute variable names found in given file."""
         self._check_required_params("file", data, "substitute_vars")
         filename = self._substitute(data["file"])
+        self._check_path_within_target(filename, "substitute_vars")
         logger.debug("Substituting variables for file %s", filename)
         tmp_filename = filename + ".tmp"
         with open(filename, "r", encoding="utf-8") as source_file:
@@ -445,6 +449,9 @@ class CommandsMixin:
         else:
             return_code = "0"
 
+        if runner_name == "flatpak" and "appid" not in data:
+            data = {**data, "appid": self.installer.script.get("game", {}).get("appid", "")}
+
         if runner_name.startswith("wine"):
             data["wine_path"] = self.get_wine_path()
             data["prefix"] = data.get("prefix") or self.installer.script.get("game", {}).get("prefix") or "$GAMEDIR"
@@ -467,6 +474,10 @@ class CommandsMixin:
             data[key] = value
 
         task = import_task(runner_name, task_name)
+
+        if not task:
+            raise ScriptingError(_("Task '%s' is not defined for runner '%s'") % (task_name, runner_name))
+
         command = task(**data)
         if isinstance(command, MonitoredCommand):
             # Monitor thread and continue when task has executed
@@ -482,6 +493,9 @@ class CommandsMixin:
             if command.return_code not in (normalize_accepted_return_code(command.accepted_return_code), "0"):
                 raise ScriptingError(_("Command exited with code %s") % command.return_code)
 
+            finish = getattr(command, "finish_installation", None)
+            if finish:
+                finish(self)
             self._iter_commands()
             return False
         return True  # keep checking
@@ -492,6 +506,7 @@ class CommandsMixin:
 
         # Get file
         dest_file_path = self._get_file_path(params["file"])
+        self._check_path_within_target(dest_file_path, "write_file")
 
         # Create dir if necessary
         basedir = os.path.dirname(dest_file_path)
@@ -510,6 +525,7 @@ class CommandsMixin:
 
         # Get file
         filename = self._get_file_path(params["file"])
+        self._check_path_within_target(filename, "write_json")
 
         # Create dir if necessary
         basedir = os.path.dirname(filename)
@@ -541,6 +557,7 @@ class CommandsMixin:
             self._check_required_params(["file", "section", "key", "value"], params, "write_config")
         # Get file
         config_file_path = self._get_file_path(params["file"])
+        self._check_path_within_target(config_file_path, "write_config")
 
         # Create dir if necessary
         basedir = os.path.dirname(config_file_path)
@@ -587,7 +604,7 @@ class CommandsMixin:
             return result
 
     def _extract_innosetup(self, file_id):
-        self.extract({"src": file_id, "dst": "$GAMEDIR", "extractor": "innoextract"})
+        self.extract({"src": file_id, "dst": "$GAMEDIR", "format": "gog"})
         app_path = os.path.join(self.target_path, "app")
         if system.path_exists(app_path):
             for app_content in os.listdir(app_path):
@@ -658,6 +675,7 @@ class CommandsMixin:
             self.installer.runner = "dosbox"
         elif scummvm_found:
             self._extract_innosetup(file_id)
+            arguments = None
             for filename in os.listdir(self.target_path):
                 if filename.startswith("goggame") and filename.endswith(".info"):
                     arguments = self._get_scummvm_arguments(os.path.join(self.target_path, filename))
@@ -723,6 +741,7 @@ class CommandsMixin:
                 else:
                     dosbox_config["main_file"] = config_file
 
+            arguments = []
             for filename in os.listdir(self.target_path):
                 if filename.startswith("Launch") and filename.endswith(".bat"):
                     arguments = self._get_dosbox_arguments(os.path.join(self.target_path, filename))
@@ -736,7 +755,7 @@ class CommandsMixin:
             self.installer.script["game"] = dosbox_config
             self.installer.runner = "dosbox"
         elif scummvm_found:
-            self._extract_innoextract_setup(file_id)
+            self._extract_innosetup(file_id)
             arguments = {"path": os.path.join(self.target_path, "Data"), "args": "--auto-detect"}
             logger.info("ScummVM config: %s", arguments)
             self.installer.script["game"] = arguments
@@ -797,7 +816,7 @@ class CommandsMixin:
         if not game_id:
             raise ScriptingError(
                 _("gogdl_setup requires a game_id, or a gogid set on the installer."),
-                data,
+                faulty_data=data,
             )
 
         game_id = str(game_id)
@@ -856,6 +875,13 @@ class CommandsMixin:
             text = " — ".join(parts) if parts else ""
             self.interpreter_ui_delegate.report_progress(fraction, text)
 
+        def on_gogdl_started(stop_gogdl):
+            # Cancelling the install stops gogdl, rather than leave it downloading
+            # into the folder being removed.
+            self.abort_current_task = stop_gogdl
+            if self.cancelled:
+                stop_gogdl()
+
         try:
             outcome = run_gogdl(
                 command=command,
@@ -865,11 +891,14 @@ class CommandsMixin:
                 lang=lang,
                 dlcs=dlcs,
                 progress_callback=progress_callback,
+                on_started=on_gogdl_started,
             )
         except FileNotFoundError as err:
             raise ScriptingError(_("gogdl runtime component not found. Please update your Lutris runtime.")) from err
         except Exception as err:
             raise ScriptingError(_("GOG depot download failed: %s") % err) from err
+        finally:
+            self.abort_current_task = None
 
         self.interpreter_ui_delegate.report_progress(None)
 
@@ -1076,3 +1105,48 @@ class CommandsMixin:
         merge_dst = self._substitute(data.get("merge_dst", data.get("dst", "$GAMEDIR")))
         if merge_dst != dst:
             self.merge({"src": dst, "dst": merge_dst})
+
+    def _check_path_within_target(self, path, command_name="command", is_directory=False):
+        """Check that a command may write to a path.
+
+        Paths in the game directory, the installer cache and the Steam data
+        directory are always allowed. Logs a warning if target_path is not set
+        (can't validate). For any other path the user is prompted to allow or
+        deny the operation, and the answer is remembered so the user is not
+        asked repeatedly for the same location.
+
+        Set is_directory when the command writes a directory at the path; then
+        only that directory is remembered, not its parent.
+        """
+        if not self.target_path:
+            logger.warning("No target path set, cannot validate path for '%s': %s", command_name, path)
+            return
+
+        replacements = self._get_string_replacements()
+        trusted_paths = [replacements.get(variable) for variable in ("GAMEDIR", "CACHE", "STEAM_DATA_DIR")]
+        if any(system.path_contains(trusted, path) for trusted in trusted_paths):
+            return
+
+        resolved = os.path.realpath(path)
+
+        # Check if this path falls under a directory the user already allowed.
+        for allowed in self.allowed_external_paths:
+            if system.path_contains(allowed, resolved):
+                return
+
+        # Ask the user via the UI delegate (blocks in the background thread
+        # until the user responds).
+        allowed = self.interpreter_ui_delegate.prompt_for_external_path(command_name, path, self.target_path)
+        if allowed:
+            if is_directory or os.path.isdir(resolved):
+                self.allowed_external_paths.add(resolved)
+            else:
+                # For a file, allow its directory so sibling writes don't ask again.
+                self.allowed_external_paths.add(os.path.dirname(resolved))
+            logger.info("User allowed %s to write outside game directory: %s", command_name, path)
+        else:
+            raise ScriptingError(
+                _("The {cmd} command was denied access to a path outside the game directory: {path}").format(
+                    cmd=command_name, path=path
+                )
+            )

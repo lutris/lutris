@@ -365,6 +365,15 @@ Examples::
         referer: www.mywebsite.com
 
 
+A value can also be a local file: either an absolute path, or a path relative to
+the installer script using ``$SCRIPTDIR`` (see `Variable substitution`_). Lutris
+copies the file into its cache like any download, leaving your own copy
+untouched, so the ``installer`` section can move or extract it freely::
+
+    files:
+    - setup: $SCRIPTDIR/setup.exe
+    - patch: /srv/games/my-game/patch.zip
+
 If the game makes use of Steam data, the value should be
 ``$STEAM:appid:path/to/data``. This will check that the data is available
 or install it otherwise.
@@ -731,6 +740,9 @@ Currently, the following tasks are implemented:
     ``type`` (optional value type, default is REG_SZ (string)), ``prefix``
     (optional WINEPREFIX), ``arch``
     (optional architecture of the prefix).
+    REG_BINARY, REG_EXPAND_SZ and REG_MULTI_SZ values are given as hex bytes,
+    as in a file exported by regedit; the text of REG_EXPAND_SZ and REG_MULTI_SZ
+    is UTF-16, so ``%A%`` is ``25,00,41,00,25,00,00,00``.
 
     Example::
 
@@ -1063,3 +1075,74 @@ Local installation referencing local files::
           # In this situation, `setup.exe` is located next to this YAML file
           executable: $SCRIPTDIR/setup.exe
           name: wineexec
+
+Installing Flatpak applications from YAML
+-----------------------------------------
+
+Use the ``flatpak`` runner and its ``install_flatpak`` task. Flatpak must be
+installed on the host. The task installs applications for the current user.
+
+Flathub
+~~~~~~~
+
+The task uses ``game.appid`` unless an explicit ``appid`` is supplied in the task. Flathub is the default
+remote; it must already be configured for the user. When the task installs the
+game application, Lutris records the user scope unless explicitly configured.
+
+Replace the example name, slugs, and application ID with those for your game.
+Save the file as ``installer.yml`` and run ``lutris -i installer.yml`` from the
+same directory.
+
+.. code-block:: yaml
+
+   name: Example Game
+   game_slug: example-game
+   version: Flathub
+   slug: example-game-flathub
+   runner: flatpak
+
+   script:
+     game:
+       appid: org.example.Game
+     installer:
+       - task:
+           name: install_flatpak
+
+A remote, architecture, and branch can optionally be passed to the task.
+
+Installing a downloaded bundle
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use a direct URL to a ``.flatpak`` release asset in the ``files`` section, then
+refer to its alias from the task. When Lutris runs as a Flatpak, the host can
+read bundles in Lutris' per-application directory directly. Lutris copies
+bundles from other locations into its shared cache before installing them.
+
+.. code-block:: yaml
+
+   game:
+     appid: org.example.Game
+     working_dir: $GAMEDIR
+   files:
+     - package: https://example.org/releases/game.flatpak
+   installer:
+     - task:
+         name: install_flatpak
+         file: package
+
+Running Lutris as a Flatpak
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Lutris uses ``flatpak-spawn --host flatpak`` when sandboxed. The sandbox must
+provide ``flatpak-spawn`` and allow access to ``org.freedesktop.Flatpak``; the host
+must provide ``flatpak``.
+
+Game files remain in Lutris' selected game directory, such as ``~/Games/example-game``;
+they are separate from the Flatpak deployment. At launch Lutris grants the
+application access to that game directory. ``working_dir`` retains its existing
+meaning: it is a directory inside the application sandbox.
+
+The uninstall dialog offers separate choices to move the game directory to the
+trash and to uninstall the Flatpak application. Package removal is unchecked by
+default, keeps application data, and only targets user installations. Lutris
+protects Flatpak deployment and application-data directories from trashing.

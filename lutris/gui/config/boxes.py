@@ -18,8 +18,8 @@ from lutris.game import Game
 from lutris.gui.config.widget_generator import WidgetGenerator
 from lutris.gui.widgets.common import VBox
 from lutris.runners import InvalidRunnerError, import_runner
+from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
-from lutris.util.wine.wine import clear_wine_version_cache
 
 
 def set_option_wrapper_style_class(wrapper: Gtk.Widget, class_name: str | None):
@@ -212,6 +212,7 @@ class RunnerBox(ConfigBox):
 
     def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game | None = None, **kwargs):
         ConfigBox.__init__(self, config_level, lutris_config, game, **kwargs)
+        self._loading_spinner: Gtk.Spinner | None = None
 
         try:
             self.runner = import_runner(self.lutris_config.runner_slug)() if self.lutris_config.runner_slug else None
@@ -226,10 +227,45 @@ class RunnerBox(ConfigBox):
             )
 
     def generate_widgets(self):
-        # Better safe than sorry - we search of Wine versions in directories
-        # we do not control, so let's keep up to date more aggresively.
-        clear_wine_version_cache()
-        return super().generate_widgets()
+        """Generates the widgets, and reloads what the runner builds its options from, like
+        the Wine versions which we search for in directories we do not control. That search
+        can take seconds when a drive has to spin up, so it's done on a worker thread: the
+        widgets are shown at once from what we already know and updated if anything changed.
+        We only wait for the search (with a spinner) if there's nothing to show yet."""
+        if not self.runner:
+            super().generate_widgets()
+        elif self.runner.are_options_loaded:
+            super().generate_widgets()
+            AsyncCall(self.runner.reload_options, self._on_options_reloaded)
+        else:
+            self._loading_spinner = Gtk.Spinner(visible=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            self._loading_spinner.start()
+            self.pack_start(self._loading_spinner, True, True, 0)
+            AsyncCall(self.runner.reload_options, self._on_options_loaded)
+
+    def _on_options_loaded(self, _changed: bool, error: Exception | None) -> None:
+        """Called when the options we had to wait for are loaded, to finally show them."""
+        if error:
+            logger.error("Failed to load the options of %s: %s", self.lutris_config.runner_slug, error)
+
+        if self._loading_spinner:
+            self._loading_spinner.destroy()
+            self._loading_spinner = None
+
+        super().generate_widgets()
+
+    def _on_options_reloaded(self, changed: bool, error: Exception | None) -> None:
+        """Called when the options that are already shown are reloaded; this regenerates the
+        widgets whose choices are computed, in case those are among what changed."""
+        if error:
+            logger.error("Failed to reload the options of %s: %s", self.lutris_config.runner_slug, error)
+        elif changed:
+            gen = self.get_widget_generator()
+            for option_key, wrapper in list(gen.wrappers.items()):
+                option = gen.options[option_key]
+                if isinstance(wrapper, Gtk.Box) and callable(option.get("choices")):
+                    gen.generate_widget(option, wrapper=wrapper)
+            gen.update_widgets()
 
 
 class SystemConfigBox(ConfigBox):

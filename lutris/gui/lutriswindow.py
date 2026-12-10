@@ -287,7 +287,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             "toggle-badges": Action(
                 self.on_toggle_badges,
                 type="b",
-                default=settings.read_setting("hide_badges_on_icons"),
+                default=settings.read_bool_setting("hide_badges_on_icons"),
                 accel="<Primary>p",
             ),
             "icon-type": Action(self.on_icontype_state_change, type="s", default=self.icon_type),
@@ -804,6 +804,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 self.game_bar.destroy()
             if len(games) == 1 and games[0]:
                 self.game_bar = GameBar(games[0], self.application, self)
+                self.game_bar.connect("category-selected", self.on_game_bar_category_selected)
                 self.revealer_box.pack_start(self.game_bar, True, True, 0)
             else:
                 self.game_bar = None
@@ -817,6 +818,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             self.game_revealer.set_reveal_child(True)
         else:
             self.game_revealer.set_reveal_child(False)
+
+    def on_game_bar_category_selected(self, _game_bar, category_name):
+        self.sidebar.selected_category = ("user_category", category_name)
 
     def show_empty_label(self):
         """Display a label when the view is empty"""
@@ -1358,7 +1362,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def on_icontype_state_change(self, action, value):
         action.set_state(value)
-        self._set_icon_type(value.get_string())
+        self.save_icon_type(value.get_string())
 
     def on_view_sorting_state_change(self, action, value):
         self.actions["view-sorting"].set_state(value)

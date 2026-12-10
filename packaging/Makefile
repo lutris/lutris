@@ -11,6 +11,11 @@
 
 VERSION=`grep "__version__" lutris/__init__.py | cut -d" " -f 3 | sed 's|"\(.*\)"|\1|'`
 GITBRANCH ?= master
+# Where the OBS source package is built. The source tree is exported into
+# a folder named after the package, because packaging/lutris.spec unpacks
+# the tarball with "%autosetup -n %{name}".
+OBS_BUILD_DIR ?= build/obs
+OBS_SOURCE_NAME ?= lutris
 # Default GPG key ID to use for package signing.
 PPA_GPG_KEY_ID ?= 82D96E430A1F1C0F0502747E37B90EDD4E3EFAE4
 
@@ -22,6 +27,8 @@ help:
 	@echo "  make -f packaging/Makefile github-ppa        Build a signed source package for the PPA (CI)"
 	@echo "  make -f packaging/Makefile build             Build with git-buildpackage"
 	@echo "  make -f packaging/Makefile build-source      Build the source package"
+	@echo "  make -f packaging/Makefile obs-source        Build the unsigned source package for OBS"
+	@echo "  make -f packaging/Makefile upload-obs        Upload the OBS source package with osc"
 	@echo "  make -f packaging/Makefile release           Build source + upload to host and PPA"
 	@echo "  make -f packaging/Makefile upload            Upload the source tarball"
 	@echo "  make -f packaging/Makefile upload-ppa        Upload the source package to the release PPA"
@@ -81,6 +88,22 @@ build-source: clean
 	mv ../lutris_${VERSION}* build
 
 release: build-source upload upload-ppa
+
+# Unsigned source package for the OpenSUSE Build Service, made from the
+# committed tree (HEAD) so nothing untracked ends up in the tarball. Only
+# needs git and dpkg-dev: no gbp, no debhelper and no signing key, so it
+# also runs on non-Debian hosts and on CI.
+obs-source:
+	rm -rf ${OBS_BUILD_DIR}
+	mkdir -p ${OBS_BUILD_DIR}/${OBS_SOURCE_NAME}
+	git archive HEAD | tar -x -C ${OBS_BUILD_DIR}/${OBS_SOURCE_NAME}
+	cd ${OBS_BUILD_DIR}/${OBS_SOURCE_NAME} && dpkg-buildpackage -S -us -uc -d -nc
+	rm -rf ${OBS_BUILD_DIR}/${OBS_SOURCE_NAME}
+
+# Replaces the sources of the OBS package with the ones obs-source built.
+# See .github/scripts/upload-obs.sh for the environment it reads.
+upload-obs: obs-source
+	OBS_BUILD_DIR=${OBS_BUILD_DIR} ./.github/scripts/upload-obs.sh
 
 
 pgp-renew:

@@ -1,13 +1,14 @@
 """Utilities for manipulating Wine"""
 
 import os
-import re
 import signal
+import time
 from collections import OrderedDict
 from gettext import gettext as _
 from typing import Any
 
-from lutris.exceptions import MisconfigurationError, UnspecifiedVersionError
+from lutris.api import normalize_version_architecture
+from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnspecifiedVersionError
 from lutris.settings import WINE_DIR
 from lutris.util import cache_single, linux, system
 from lutris.util.log import logger
@@ -172,6 +173,40 @@ def clear_wine_version_cache() -> None:
     proton.get_umu_path.cache_clear()
 
 
+def are_wine_versions_cached() -> bool:
+    """True if the installed Wine and Proton versions can be obtained without
+    searching for them on disk."""
+    return get_installed_wine_versions.is_cached and proton.get_proton_versions.is_cached
+
+
+def refresh_wine_version_cache() -> bool:
+    """Search for the installed Wine and Proton versions again, and return True if
+    they are not what we had cached.
+
+    This looks into every Steam library, which can take seconds if one is on a drive
+    that has to spin up, so it should be called on a worker thread. Other threads keep
+    getting the previously cached versions until the search is over."""
+    previous_versions = get_installed_wine_versions() if are_wine_versions_cached() else None
+    start_time = time.monotonic()
+
+    try:
+        proton.get_umu_path.refresh()
+    except MissingExecutableError:
+        pass  # No umu means no Proton, which get_proton_versions() copes with
+
+    proton.get_proton_versions.refresh()
+    versions = get_installed_wine_versions.refresh()
+
+    changed = versions != previous_versions
+    logger.debug(
+        "Found %d Wine versions in %.2fs (%s)",
+        len(versions),
+        time.monotonic() - start_time,
+        "changed" if changed else "unchanged",
+    )
+    return changed
+
+
 def get_runner_files_dir_for_version(version: str) -> str | None:
     """This returns the path to the root of the Wine files for a specific version. The
     'bin' directory for that version is there, and we can place more directories there.
@@ -183,7 +218,34 @@ def get_runner_files_dir_for_version(version: str) -> str | None:
     elif proton.is_proton_version(version):
         return proton.get_proton_wine_files_dir(version)
     else:
-        return os.path.join(WINE_DIR, version)
+        return find_wine_runner_dir_for_version(version) or os.path.join(WINE_DIR, version)
+
+
+def find_wine_runner_dir_for_version(version: str) -> str | None:
+    """Return the directory in WINE_DIR that holds a Wine version, or None if there is none.
+
+    The Wine builds Lutris downloads are installed into folders whose names end with an
+    architecture, but a version may be given without one, as the Lutris API names them;
+    so this tries the version as given first, then with the system's architecture added."""
+    if not version or version in (".", "..") or os.path.basename(version) != version:
+        return None  # not a folder name; never let this escape WINE_DIR
+
+    for name in dict.fromkeys([version, normalize_version_architecture(version)]):
+        path = os.path.join(WINE_DIR, name)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def normalize_wine_version(version: str | None) -> str:
+    """Add the system's architecture to a Wine version that names a build in WINE_DIR, if
+    it has none. System Wine, 'custom' and Proton versions are left alone, since their names
+    never carry an architecture."""
+    if not version:
+        return ""
+    if version in (GE_PROTON_LATEST, "custom") or version in WINE_PATHS or proton.is_proton_version(version):
+        return version
+    return normalize_version_architecture(version)
 
 
 def get_wine_path_for_version(version: str, config: dict | None = None) -> str:
@@ -208,7 +270,8 @@ def get_wine_path_for_version(version: str, config: dict | None = None) -> str:
         if not wine_path:
             raise RuntimeError("The 'custom' Wine version can be used only if the custom wine path is set.")
         return wine_path
-    return os.path.join(WINE_DIR, version, "bin/wine")
+    wine_dir = find_wine_runner_dir_for_version(version) or os.path.join(WINE_DIR, version)
+    return os.path.join(wine_dir, "bin/wine")
 
 
 def parse_wine_version(version: str) -> tuple[list[int], str, str]:
@@ -314,23 +377,35 @@ def get_overrides_env(overrides: dict[str, str]) -> str:
     return ";".join(override_strings)
 
 
-WINE_PROCESS_PATTERN = re.compile(r"(wine|processid|\.exe)", re.IGNORECASE)
+# Every process running under Wine, the Windows programs included, is running one of
+# these; matching names or command lines instead also catches programs that just mention
+# 'wine' or '.exe' (an editor with a file open, say).
+WINE_BINARIES = {"wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver", "wineserver64"}
 
 
-def kill_all_wine_processes():
+def is_wine_process(pid: int) -> bool:
+    """True if the process 'pid' is running one of Wine's own binaries."""
+    try:
+        executable = os.readlink("/proc/%s/exe" % pid)
+    except OSError:
+        return False  # it has exited, or isn't ours to inspect
+    # Linux marks a binary replaced on disk while it runs, as a Proton update might do
+    executable = executable.removesuffix(" (deleted)")
+    return os.path.basename(executable) in WINE_BINARIES
+
+
+def kill_all_wine_processes() -> int:
     """Kill all Wine-related processes on the system.
 
     Returns the number of processes killed."""
     killed = 0
     for pid in system.get_running_pid_list():
+        if not is_wine_process(pid):
+            continue
         try:
-            proc = Process(pid)
-            name = proc.name or ""
-            cmdline = proc.cmdline or ""
-            if WINE_PROCESS_PATTERN.search(name) or WINE_PROCESS_PATTERN.search(cmdline):
-                logger.info("Killing Wine process %s (%s)", pid, name)
-                os.kill(pid, signal.SIGKILL)
-                killed += 1
+            logger.info("Killing Wine process %s (%s)", pid, Process(pid).name)
+            os.kill(pid, signal.SIGKILL)
+            killed += 1
         except (ProcessLookupError, PermissionError):
             continue
     logger.info("Killed %d Wine processes", killed)
