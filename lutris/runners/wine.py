@@ -3,15 +3,15 @@
 # pylint: disable=too-many-lines
 import os
 import shlex
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any
 
 from lutris import runtime, settings
-from lutris.api import normalize_version_architecture
 from lutris.config import LutrisConfig, is_option_visible
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import (
+    DirectoryNotFoundError,
     EsyncLimitError,
     FsyncUnsupportedError,
     MisconfigurationError,
@@ -57,7 +57,9 @@ from lutris.util.wine.wine import (
     GE_PROTON_LATEST,
     WINE_DEFAULT_ARCH,
     WINE_PATHS,
+    are_wine_versions_cached,
     detect_arch,
+    find_wine_runner_dir_for_version,
     get_default_wine_version,
     get_installed_wine_versions,
     get_overrides_env,
@@ -69,6 +71,8 @@ from lutris.util.wine.wine import (
     is_fsync_supported,
     is_gstreamer_build,
     is_winewayland_available,
+    normalize_wine_version,
+    refresh_wine_version_cache,
 )
 
 if TYPE_CHECKING:
@@ -712,7 +716,8 @@ class wine(Runner):
 
     @property
     def prefix_path(self):
-        """Return the absolute path of the Wine prefix. Falls back to default WINE prefix."""
+        """Return the absolute path of the Wine prefix, or None if the game has none; Wine
+        then uses its default prefix."""
         _prefix_path = self._prefix or self.game_config.get("prefix") or os.environ.get("WINEPREFIX")
         if not _prefix_path and self.game_config.get("exe"):
             # Find prefix from game if we have one
@@ -736,6 +741,15 @@ class wine(Runner):
             logger.warning("The game has an executable, but not a game path")
             return None
         return system.fix_path_case(os.path.join(self.game_path, exe))
+
+    @property
+    def are_options_loaded(self) -> bool:
+        """The options depend on the Wine versions, both for the choice of version and
+        for the options that are shown only for Proton, or only for Wine."""
+        return are_wine_versions_cached()
+
+    def reload_options(self) -> bool:
+        return refresh_wine_version_cache()
 
     @property
     def has_working_dir(self) -> bool:
@@ -887,19 +901,35 @@ class wine(Runner):
 
         return command
 
-    def is_installed(self, flatpak_allowed: bool = True, version: str | None = None, fallback: bool = True) -> bool:
-        """Check if Wine is installed.
-        If no version is passed, checks if any version of wine is available
-        """
+    def supports_version_install(self) -> bool:
+        """Wine supports install/uninstall by version"""
+        return True
+
+    def check_installed(self, version: str | None = None, fallback: bool = True, **kwargs) -> bool:
+        """Check if Wine is installed, optionally checking for a specific version."""
         try:
             if version:
-                # We don't care where Wine is, but only if it was found at all.
                 self.get_executable(version, fallback)
                 return True
-
             return bool(get_installed_wine_versions())
         except MisconfigurationError:
             return False
+
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
+        """Uninstalls wine runner with the specific version string if installed
+        Invokes the uninstall_callback on successful of the removal of the runner
+
+        If the runner directory does not exist, raises a DirectoryNotFoundError
+        If there is an error removing the runner directory, the TrashPortal raises a RuntimeError
+        """
+        if not version:
+            return super().uninstall(uninstall_callback)
+
+        runner_path = find_wine_runner_dir_for_version(version)
+        if runner_path and os.path.isdir(runner_path):
+            system.remove_folder(runner_path, completion_function=uninstall_callback)
+        else:
+            raise DirectoryNotFoundError(directory=runner_path)
 
     def is_installed_for(self, interpreter):
         try:
@@ -914,13 +944,13 @@ class wine(Runner):
         if is_umu_managed_version(version):
             return True
         try:
-            return self.is_installed(version=version, fallback=False)
+            return self.is_installed(version=version, fallback=False, suppress_allowed=False)
         except MisconfigurationError:
             return False
 
     def install(self, install_ui_delegate, version=None, callback=None):
         if is_missing_ge_proton_release(version):
-            self.install_ge_proton(install_ui_delegate, version, callback=callback)
+            self.install_ge_proton(install_ui_delegate, version or "", callback=callback)
             return
         # umu manages Proton on demand; these versions have no downloadable Wine build,
         # so "installing" one is a no-op. Skipping here keeps the installer flow, the
@@ -970,7 +1000,7 @@ class wine(Runner):
         version = None
         if installer.script.get(installer.runner):
             version = installer.script[installer.runner].get("version")
-            version = normalize_version_architecture(version)
+            version = normalize_wine_version(version)
         # If the installer is an extension, use the wine version from the base game
         elif installer.requires:
             db_game = get_game_by_field(installer.requires, field="installer_slug")
@@ -1003,7 +1033,7 @@ class wine(Runner):
     def adjust_installer_runner_config(self, installer_runner_config: dict[str, Any]) -> None:
         version = installer_runner_config.get("version")
         if version:
-            installer_runner_config["version"] = normalize_version_architecture(version)
+            installer_runner_config["version"] = normalize_wine_version(version)
 
     @classmethod
     def get_runner_version_and_config(cls) -> tuple[str, LutrisConfig]:
@@ -1083,10 +1113,12 @@ class wine(Runner):
     def run_wine_terminal(self, *args) -> None:
         terminal = self.system_config.get("terminal_app")
         system_winetricks: bool = self.runner_config.get("system_winetricks", False)
+        prefix_path = self.prefix_path
         open_wine_terminal(
             terminal=terminal,
             wine_path=self.get_executable(),
-            prefix=self.prefix_path,
+            prefix=prefix_path,
+            working_dir=prefix_path or self.game_path or os.path.expanduser("~"),
             env=self.get_env(os_env=True),
             system_winetricks=system_winetricks,
         )
@@ -1201,7 +1233,9 @@ class wine(Runner):
         if proton.is_umu_path(wine_exe):
             monitored_command.log_handlers.append(proton.UmuLaunchStatusParser(game))
 
-    def prelaunch(self):
+    def prelaunch(self, executable=None):
+        """Prepare the prefix for running something in it; wineexec() passes the
+        'executable' it is about to run, and other callers need not."""
         prefix_path = self.prefix_path
         if prefix_path:
             if os.path.islink(prefix_path) and not os.path.exists(prefix_path):
@@ -1226,16 +1260,21 @@ class wine(Runner):
 
         client_exe = self.game_config.get("client_exe")
         if client_exe:
-            self._ensure_client_running(client_exe)
+            if not os.path.isabs(client_exe):
+                if not prefix_path:
+                    raise MisconfigurationError(
+                        _("This game has no Wine prefix to find its client '%s' in; set its Wine prefix.") % client_exe
+                    )
+                client_exe = os.path.join(prefix_path, client_exe)
+            # Starting the client runs this again, for the client itself
+            if executable != client_exe:
+                self._ensure_client_running(client_exe)
 
     def _ensure_client_running(self, client_exe, wait_time=15):
         """Launch a client application (e.g. Battle.net) and wait for it to be ready.
         Many game clients need to be fully initialized before they can accept
         commands like --exec to launch a specific game."""
         import time
-
-        if not os.path.isabs(client_exe):
-            client_exe = os.path.join(self.prefix_path, client_exe)
 
         if not os.path.exists(client_exe):
             logger.warning("Client executable not found: %s", client_exe)
@@ -1251,11 +1290,15 @@ class wine(Runner):
             return
 
         logger.info("Launching client %s", exe_name)
+        # The client starts the game itself, so the game gets the client's environment;
+        # run the client with this game's settings, not just the runner's.
         wineexec(
             client_exe,
             prefix=self.prefix_path,
             wine_path=self.get_executable(),
             arch=self.wine_arch,
+            env=self.get_env(os_env=True),
+            runner=self,
         )
         logger.info("Waiting %d seconds for client to be ready", wait_time)
         time.sleep(wait_time)

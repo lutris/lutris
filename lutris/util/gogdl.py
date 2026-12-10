@@ -15,6 +15,7 @@ This module handles:
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -190,7 +191,9 @@ class GogdlProgress:
         return False
 
 
-def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None):
+def run_gogdl(
+    command, game_id, path, platform="windows", lang=None, dlcs=None, progress_callback=None, on_started=None
+):
     """Run a gogdl command as a subprocess.
 
     Args:
@@ -201,6 +204,8 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
         lang: Language code
         dlcs: True (all), False (none), or comma-separated DLC ID string
         progress_callback: Called with (GogdlProgress) on progress updates
+        on_started: Called with a function that stops gogdl, once it is running;
+            not used for "info"
     Returns:
         For "info": parsed JSON dict
         For other commands: the GogdlProgress, which records the outcome
@@ -229,10 +234,22 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     # For download/update/repair, stream stderr for progress
     progress = GogdlProgress()
     error_lines = []
+    tracebacks = []
 
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    # gogdl gets a process group of its own, so that stopping it stops any
+    # processes it started too.
+    process = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True
+    )
+
+    def stop():
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
 
     def read_stderr():
+        traceback_lines = []
         for line in process.stderr:
             line = line.rstrip()
             if not line:
@@ -240,7 +257,18 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
             logger.debug("[gogdl stderr] %s", line)
             if progress.parse_line(line) and progress_callback:
                 progress_callback(progress)
-            if "ERROR" in line:
+            # On a crash the cause is in the traceback before PyInstaller's "[PYI-...:ERROR]"
+            # line; its frames are indented, so the first unindented line is the exception.
+            # gogdl's own "[name] LEVEL: ..." records can come from its progress thread mid-traceback.
+            if line.startswith("Traceback (most recent call last):"):
+                traceback_lines = [line]
+            elif traceback_lines and not line.startswith("["):
+                traceback_lines.append(line)
+                if not line[0].isspace():
+                    tracebacks.extend(traceback_lines)
+                    error_lines.append(line)
+                    traceback_lines = []
+            elif "ERROR" in line:
                 error_lines.append(line)
 
     def read_stdout():
@@ -256,6 +284,8 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     stdout_thread = threading.Thread(target=read_stdout, daemon=True)
     stderr_thread.start()
     stdout_thread.start()
+    if on_started:
+        on_started(stop)
 
     process.wait()
     stderr_thread.join(timeout=5)
@@ -264,6 +294,8 @@ def run_gogdl(command, game_id, path, platform="windows", lang=None, dlcs=None, 
     _read_back_token()
 
     if process.returncode != 0:
+        if tracebacks:
+            logger.error("gogdl crashed:\n%s", "\n".join(tracebacks))
         if error_lines:
             error_msg = "\n".join(error_lines)
         else:

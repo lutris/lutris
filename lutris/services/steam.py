@@ -92,8 +92,7 @@ class SteamService(BaseService):
         """Return importable Steam games"""
         steamid = get_active_steamid64()
         if not steamid:
-            logger.error("Unable to find SteamID from Steam config")
-            return
+            raise RuntimeError(_("Unable to find your SteamID in the Steam configuration. Is Steam logged in?"))
         steam_games = get_steam_library(steamid)
         if not steam_games:
             # An empty library almost always means the separate "Game details"
@@ -141,6 +140,13 @@ class SteamService(BaseService):
                 return
             lutris_game_id = "%s-%s" % (self.id, appid)
             existing_games = get_games(filters={"installer_slug": lutris_game_id})
+            # Games installed with a Lutris installer have that installer's slug
+            existing_ids = {game["id"] for game in existing_games}
+            existing_games += [
+                game
+                for game in get_games(filters={"service": self.id, "service_id": appid})
+                if game["id"] not in existing_ids
+            ]
             if any(game["installed"] for game in existing_games):
                 return
             game_config = LutrisConfig().game_level

@@ -58,6 +58,15 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
             does so, the callback is invoked. The method returns immediately, however."""
             raise NotImplementedError()
 
+        def prompt_for_external_path(self, command_name, path, target_path):
+            """Called from a background thread to ask whether a command may write
+            outside the game directory.  Blocks the calling thread until the user
+            responds. Returns True to allow, False to deny.
+
+            The default implementation denies unconditionally; InstallerWindow
+            overrides this to show a dialog."""
+            return False
+
         def report_progress(self, fraction, text=""):
             """Called to report numeric progress (0.0 to 1.0) during installation.
             If fraction is None, hides the progress bar; if it is negative, shows a
@@ -83,6 +92,8 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         self.cancelled = False
         self.abort_current_task = None
         self.user_inputs = []
+        # Directories outside the game directory that the user has allowed commands to write to
+        self.allowed_external_paths = set()
         self.current_command = 0  # Current installer command when iterating through them
         self.runners_to_install = []
         self.current_resolution = DISPLAY_MANAGER.get_current_resolution()
@@ -219,6 +230,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
 
     def launch_install(self, ui_delegate):
         """Launch the install process; returns False if cancelled by the user."""
+        self._unsuppress_runners()
         self.runners_to_install = self.get_runners_to_install()
         self.install_runners(ui_delegate)
         return True
@@ -245,6 +257,12 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                     _("Path %s not found, unable to create game folder. Is the disk mounted?"),
                     faulty_data=self.target_path,
                 ) from err
+
+    def _unsuppress_runners(self):
+        """Unsuppress any required runners so the installation can proceed."""
+        runner = self.get_runner_class(self.installer.runner)()
+        if runner.is_suppressed() and runner.is_installed(suppress_allowed=False):
+            runner.unsuppress()
 
     def get_runners_to_install(self):
         """Check if the runner is installed before starting the installation
