@@ -46,11 +46,13 @@ class TestImportInstalledSteamGames(TestCase):
                 SteamService, "steamapps_paths", new_callable=PropertyMock, return_value=[str(self.steamapps)]
             ),
             # Don't touch the real desktop and Steam shortcuts when uninstalling
-            patch("lutris.game.remove_steam_shortcut"),
             patch("lutris.game.xdgshortcuts.remove_launcher"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = patch("lutris.game.remove_steam_shortcut")
+        self.remove_steam_shortcut = patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = patch("lutris.services.steam.sync_media")
         self.sync_media = patcher.start()
         self.addCleanup(patcher.stop)
@@ -136,3 +138,49 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertIsNotNone(uninstalled)
         self.assertEqual(uninstalled["installed"], 0)
         self.assertEqual(games.get_game_by_field(installed_id, "id")["installed"], 1)
+
+    def add_game_installed_by_lutris_installer(self, playtime=PLAYTIME):
+        """Add a game the way a Lutris installer leaves it, with its own installer slug instead of steam-<appid>"""
+        configpath = write_game_config("test-game-steam-1", {"game": {"appid": APPID}})
+        return games.add_game(
+            name="Test Game",
+            slug="test-game",
+            installer_slug="test-game-steam",
+            runner="steam",
+            installed=1,
+            configpath=configpath,
+            service="steam",
+            service_id=APPID,
+            playtime=playtime,
+        )
+
+    def test_game_installed_by_lutris_installer_is_not_imported_again(self):
+        game_id = self.add_game_installed_by_lutris_installer()
+        self.set_installed_in_steam(True)
+
+        SteamService().add_installed_games()
+
+        self.assertEqual([game["id"] for game in self.get_imported_games()], [game_id])
+        self.remove_steam_shortcut.assert_not_called()
+
+    def test_unplayed_game_installed_by_lutris_installer_is_kept(self):
+        game_id = self.add_game_installed_by_lutris_installer(playtime=0)
+        self.set_installed_in_steam(True)
+
+        SteamService().add_installed_games()
+
+        self.assertEqual([game["id"] for game in self.get_imported_games()], [game_id])
+        self.assertEqual(games.get_game_by_field(game_id, "id")["installed"], 1)
+
+    def test_game_installed_by_lutris_installer_is_installed_again(self):
+        game_id = self.add_game_installed_by_lutris_installer()
+        Game(game_id).uninstall()
+        self.set_installed_in_steam(True)
+
+        SteamService().add_installed_games()
+
+        self.assertEqual([game["id"] for game in self.get_imported_games()], [game_id])
+        game = Game(game_id)
+        self.assertTrue(game.is_installed)
+        self.assertEqual(game.runner_name, "steam")
+        self.assertEqual(game.config.game_level["game"]["appid"], APPID)

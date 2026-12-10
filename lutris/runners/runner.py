@@ -617,6 +617,10 @@ class Runner:  # pylint: disable=too-many-public-methods
         but this method allows the runner to apply its configuration."""
         return get_default_runner_version_info(self.name, version)
 
+    def supports_version_install(self) -> bool:
+        """Indicates if the runner supports installing or uninstalling a specific version"""
+        return False
+
     def install(
         self,
         install_ui_delegate: InstallUIDelegate,

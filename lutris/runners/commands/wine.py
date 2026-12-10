@@ -636,12 +636,12 @@ def winecfg(wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH, config=None, en
     )
 
 
-def eject_disc(wine_path: str, prefix: str, proton_verb=None):
+def eject_disc(wine_path: str, prefix: str, proton_verb=None, arch: str = WINE_DEFAULT_ARCH):
     """Use Wine to eject a drive"""
 
     if proton.is_proton_path(wine_path):
         proton_verb = "run"
-    wineexec("eject", prefix=prefix, wine_path=wine_path, args="-a", proton_verb=proton_verb)
+    wineexec("eject", prefix=prefix, wine_path=wine_path, args="-a", arch=arch, proton_verb=proton_verb)
 
 
 def install_cab_component(cabfile, component, wine_path: str, prefix=None, arch=None, proton_verb=None):
