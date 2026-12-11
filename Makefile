@@ -51,8 +51,8 @@ smoke:
 # ==================
 
 req-python:
-	pip3 install PyYAML lxml requests Pillow setproctitle python-magic distro dbus-python evdev \
-	 PyGObject pypresence protobuf moddb
+	pip3 install PyYAML lxml requests Pillow setproctitle distro dbus-python evdev \
+	 PyGObject pypresence moddb
 
 install-hooks:
 	ln -sf -t .git/hooks/ ../../.hooks/pre-commit
