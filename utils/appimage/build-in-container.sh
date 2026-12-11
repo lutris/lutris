@@ -69,7 +69,6 @@ python3 -m pip install --no-compile --break-system-packages --target="$TARGET" \
     pypresence \
     PyYAML \
     requests \
-    protobuf \
     'moddb>=0.8.1' \
     setproctitle \
     pycairo \
@@ -125,6 +124,15 @@ echo "Passing ${#LIB_ARGS[@]} native extensions to linuxdeploy: ${LIB_ARGS[*]}"
 # OpenSSL symbols than the libssl.so.3 we bundle and the stdlib's _ssl
 # has already loaded; the module then fails to load and GIO loses
 # libproxy's proxy configuration (the one KDE users get).
+#
+# libmagic is also dlopen()ed (by lutris/util/magic.py through ctypes),
+# but we deliberately leave it to the host. Lutris loads libmagic's
+# compiled-in default database, and that path differs between distros:
+# Ubuntu's libmagic would look for /usr/share/misc/magic.mgc, which Arch
+# doesn't have, so a bundled copy would break executable detection there.
+# The host's libmagic always comes with a matching database, and every
+# distro installs it as part of the base system (Arch's base and
+# util-linux depend on file; so does rpm).
 GI_LIB_ARGS=()
 for soname in libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0 libgnome-desktop-3.so.20 libproxy.so.1; do
     so_path="$(ldconfig -p | awk -v n="$soname" '$1 == n { print $NF; exit }')"

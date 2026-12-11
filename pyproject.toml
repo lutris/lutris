@@ -22,13 +22,11 @@ dependencies = [
     "requests",
     "Pillow",
     "setproctitle",
-    "python-magic",
     "distro",
     "dbus-python",
     "evdev",
     "PyGObject",
     "pypresence",
-    "protobuf",
     "moddb"
 ]
 
