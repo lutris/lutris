@@ -16,6 +16,7 @@ from lutris.util.mame.database import get_supported_systems
 from lutris.util.strings import split_arguments
 
 MAME_RUNNER_DIR = os.path.join(settings.RUNNER_DIR, "mame")
+LEGACY_CONFIG_DIR = os.path.expanduser("~/.mame")
 
 DEVICE_CHOICES: list[tuple[str, str]] = [
     (_("Floppy disk"), "flop"),
@@ -134,6 +135,13 @@ def _get_system_choices(include_year: bool = True) -> Generator[tuple[str, str],
         yield (system_name, system_id)
 
 
+def _has_ini_files(path: str) -> bool:
+    try:
+        return any(name.endswith(".ini") for name in os.listdir(path))
+    except OSError:
+        return False
+
+
 class mame(Runner):  # pylint: disable=invalid-name
     """MAME runner"""
 
@@ -142,7 +150,6 @@ class mame(Runner):  # pylint: disable=invalid-name
     runner_executable = "mame/mame"
     flatpak_id = "org.mamedev.MAME"
     runnable_alone = True
-    config_dir = os.path.expanduser("~/.mame")
     cache_dir = os.path.join(settings.CACHE_DIR, "mame")
     xml_path = os.path.join(cache_dir, "mame.xml")
     SYSTEMS_PATH = os.path.join(cache_dir, "systems.json")
@@ -275,6 +282,22 @@ class mame(Runner):  # pylint: disable=invalid-name
         return MAME_RUNNER_DIR
 
     @property
+    def config_dir(self) -> str:
+        """Return the folder MAME reads its ini files from."""
+        # The runner archive ships no mame.ini, so one there was written by -createconfig;
+        # once it exists, never switch away from it.
+        if system.path_exists(os.path.join(MAME_RUNNER_DIR, "mame.ini")):
+            return MAME_RUNNER_DIR
+        # Settings the user made in ~/.mame. An empty ~/.mame is a leftover from older
+        # Lutris versions, which created it on every launch.
+        if _has_ini_files(LEGACY_CONFIG_DIR):
+            return LEGACY_CONFIG_DIR
+        # Not Lutris's own MAME build (e.g. the Flatpak): use MAME's usual folder.
+        if not system.path_exists(MAME_RUNNER_DIR):
+            return LEGACY_CONFIG_DIR
+        return MAME_RUNNER_DIR
+
+    @property
     def default_path(self) -> str | None:
         """Return the default path, use the runner's rompath"""
         main_file = self.game_config.get("main_file")
@@ -325,10 +348,11 @@ class mame(Runner):  # pylint: disable=invalid-name
             except OSError as ex:
                 logger.warning("Failed to create MAME config directory %s: %s", self.config_dir, ex)
                 return
+            # -createconfig writes mame.ini to the working directory, not to -inipath.
             system.execute(
                 self.get_command() + ["-createconfig", "-inipath", self.config_dir],
                 env=runtime.get_env(),
-                cwd=self.working_dir,
+                cwd=self.config_dir,
             )
 
     @staticmethod
