@@ -100,6 +100,18 @@ class TestConfigDir(unittest.TestCase):
         command = self.play_command()
         self.assertEqual(command[command.index("-inipath") + 1], self.legacy_dir)
 
+    def test_runner_config_is_kept_when_legacy_dir_gains_ini_files(self):
+        """Ini files appearing in ~/.mame later (e.g. a MAME run by hand) don't move the config back."""
+        with open(os.path.join(self.runner_dir, "mame.ini"), "w", encoding="utf-8") as ini_file:
+            ini_file.write("")
+        os.makedirs(self.legacy_dir)
+        with open(os.path.join(self.legacy_dir, "mame.ini"), "w", encoding="utf-8") as ini_file:
+            ini_file.write("")
+        self.assertEqual(mame().config_dir, self.runner_dir)
+        self.prelaunch().assert_not_called()
+        command = self.play_command()
+        self.assertEqual(command[command.index("-inipath") + 1], self.runner_dir)
+
     def test_empty_legacy_dir_is_ignored(self):
         os.makedirs(self.legacy_dir)
         self.assertEqual(mame().config_dir, self.runner_dir)
