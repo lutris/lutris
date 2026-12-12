@@ -2,7 +2,7 @@ import socket
 import urllib.request
 from http.cookiejar import CookieJar
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, patch
 
 from gi.repository import GLib
 
@@ -129,7 +129,16 @@ class TestGetRequestProxies(TestCase):
 
 class TestResponseCleanup(TestCase):
     def make_response(self):
-        response = Mock()
+        response = MagicMock()
+
+        # Like a real HTTPResponse, leaving a 'with' block closes it and lets any
+        # exception propagate.
+        def close_on_exit(*_args):
+            response.close()
+            return False
+
+        response.__enter__.return_value = response
+        response.__exit__.side_effect = close_on_exit
         response.getheaders.return_value = []
         response.getcode.return_value = 200
         response.info.return_value = {}
