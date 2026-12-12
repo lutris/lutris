@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         dbus-x11 \
         xvfb \
         xauth \
+        p7zip-full \
         x11-utils \
         libgl1-mesa-dri \
         mesa-utils \

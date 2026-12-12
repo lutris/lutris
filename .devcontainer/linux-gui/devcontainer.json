@@ -22,5 +22,6 @@
     "remoteEnv": {
         "PATH": "${containerWorkspaceFolder}/.venv/bin:${containerEnv:PATH}",
         "LUTRIS_ALLOW_LOCAL_PYTHON_PACKAGES": "1"
-    }
+    },
+    "init": true
 }

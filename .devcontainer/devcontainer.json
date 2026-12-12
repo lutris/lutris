@@ -23,5 +23,6 @@
         "LUTRIS_ALLOW_LOCAL_PYTHON_PACKAGES": "1",
         "DISPLAY": ":99"
     },
-    "postStartCommand": "bash .devcontainer/start-headless-display.sh"
+    "postStartCommand": "bash .devcontainer/start-headless-display.sh",
+    "init": true
 }
