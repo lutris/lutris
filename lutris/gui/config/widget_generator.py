@@ -5,12 +5,12 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping
 from gettext import gettext as _
 from inspect import Parameter, signature
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, Any
 
 from gi.repository import Gdk, Gtk  # type: ignore
 
 from lutris.config import LutrisConfig
-from lutris.gui.widgets import NotificationSource
+from lutris.gui.widgets import NotificationBlockSignals, NotificationSource
 from lutris.gui.widgets.common import EditableGrid, FileChooserEntry, Label
 from lutris.gui.widgets.searchable_entrybox import SearchableEntrybox
 from lutris.util.log import logger
@@ -19,14 +19,19 @@ from lutris.util.strings import gtk_safe
 if TYPE_CHECKING:
     from lutris.gui.config.boxes import ConfigBox
 
-WidgetSetter: TypeAlias = Callable[[Any], None]
+OptionValuesDict = dict[str, Any]
 
 
-class WidgetSetterTuple(NamedTuple):
-    """A tuple containing a widget and a functor to set the value for the widget"""
+class MultiFileChooserBox(Gtk.Box):
+    """
+    MultiFileChooserBox is used to have the _generate_multiple_file
+    to return a unique Gtk.Widget that isn't the common Gtk.Box
 
-    widget: Gtk.Widget
-    widget_setter: WidgetSetter
+    This is to allow isinstance() checks to distinguish between a generic Gtk.Box
+    and a multi file chooser widget
+    """
+
+    pass
 
 
 class WidgetGenerator(ABC):
@@ -39,7 +44,7 @@ class WidgetGenerator(ABC):
     The generator also accumulates and tracks the wrappers and containers for future use,
     and can update their state via a call to update_widgets(). When doing this, various callables
     in the option dicts can be re-evaluated; you provide a set of 'callback_args' and 'callback_kwargs'
-    that are passed along to these callbacks. These collbacks also take the identifier of the
+    that are passed along to these callbacks. These callbacks also take the identifier of the
     option, from the 'option' key of the option dict.
 
     'changed' is a NotificationSource for whenever the generated widget changes a value;
@@ -49,7 +54,7 @@ class WidgetGenerator(ABC):
     inside the wrapper as a way to force it to update.
     """
 
-    GeneratorFunction = Callable[[dict[str, Any], Any, Any], WidgetSetterTuple]
+    GeneratorFunction = Callable[[dict[str, Any], Any, Any], Gtk.Widget]
 
     def __init__(
         self, parent: "ConfigBox", widget_container: Gtk.Box | None = None, *callback_args, **callback_kwargs
@@ -78,7 +83,6 @@ class WidgetGenerator(ABC):
         self.wrappers: dict[str, Gtk.Container] = {}
         self.section_frames: list[SectionFrame] = []
         self.option_containers: dict[str, Gtk.Container] = {}
-        self.option_setters: dict[str, WidgetSetter] = {}
 
         self._generators: dict[str, WidgetGenerator.GeneratorFunction] = {
             "label": self._generate_label,
@@ -101,11 +105,120 @@ class WidgetGenerator(ABC):
         widgets."""
         self.update_widgets()
 
-    def update_widget_values(self) -> None:
-        """Can be overriden to update the widget values from a data model
-        Base implementation is a no-op
+    def set_widget_values_from_dict(self, options_dict: OptionValuesDict, clear_options_not_in_dict: bool = True):
+        """Set the widget values from a key-value dictionary
+        where the "key" corresponds to the value of "option" used to configure the widget
+        and the "value" is the value to set in the widget entry field
+
+        :param: clear_options_not_in_dict - If True, any option widget without a corresponding value
+            in the options_dict is reset to it's default value
         """
-        raise NotImplementedError
+
+        def set_label(label: Gtk.Label, text: str):
+            label.set_text(text)
+
+        def set_string(entry: Gtk.Entry, text: str):
+            entry.set_text(text)
+
+        def set_bool(switch: Gtk.Switch, active: bool):
+            switch.set_active(active)
+
+        def set_range(spin_button: Gtk.SpinButton, value: int | float):
+            spin_button.set_value(value)
+
+        def set_choice(combobox: Gtk.ComboBox, choice: str):
+            combobox.set_active_id(choice)
+
+        def set_searchable_entry(entrybox: SearchableEntrybox, choice: str):
+            entrybox.entry.set_text(choice)
+
+        def set_file_or_directory_entry(file_chooser: FileChooserEntry, file_path: str):
+            file_chooser.entry.set_text(file_path)
+
+        def set_multi_file_entry(multifile_box: MultiFileChooserBox, filenames: Iterable[str]):
+            treeview_scroll = None
+            for child in multifile_box.get_children():
+                if isinstance(child, Gtk.ScrolledWindow):
+                    treeview_scroll = child
+            if not treeview_scroll:
+                return
+
+            files_treeview = treeview_scroll.get_child()
+            if not isinstance(files_treeview, Gtk.TreeView):
+                return
+
+            files_list_store = files_treeview.get_model()
+            if not isinstance(files_list_store, Gtk.ListStore):
+                return
+            files_list_store.clear()
+            for filename in filenames:
+                files_list_store.append([filename])
+
+        def set_grid_values(grid: EditableGrid, value_dict: dict[Any, Any]):
+            grid.liststore.clear()
+            for item in value_dict.items():
+                grid.liststore.append(item)
+
+        # Block all on_changed callbacks triggered from setting the widget values
+        with NotificationBlockSignals(self.changed):
+            option_widgets = self.option_widgets
+            for option_key, container in self.option_containers.items():
+                option_widget: Gtk.Widget | None = option_widgets.get(option_key)
+                if not option_widget:
+                    continue
+                option_def = container.lutris_option  # type:ignore[attr-defined]
+
+                # Skip resetting option widgets that don't have a key when the clear options
+                # flag is not set
+                if option_key not in options_dict and not clear_options_not_in_dict:
+                    continue
+
+                if isinstance(option_widget, Gtk.Label):
+                    option_string = str(
+                        options_dict.get(option_key, self._evaluate_option("default", default="", option=option_def))
+                    )
+                    set_label(option_widget, option_string)
+                elif isinstance(option_widget, Gtk.Entry):
+                    option_string = str(
+                        options_dict.get(option_key, self._evaluate_option("default", default="", option=option_def))
+                    )
+                    set_string(option_widget, option_string)
+                elif isinstance(option_widget, Gtk.Switch):
+                    option_bool = bool(
+                        options_dict.get(option_key, self._evaluate_option("default", default=False, option=option_def))
+                    )
+                    set_bool(option_widget, option_bool)
+                elif isinstance(option_widget, Gtk.SpinButton):
+                    option_number = options_dict.get(
+                        option_key, self._evaluate_option("default", default=0, option=option_def)
+                    )
+                    set_range(option_widget, option_number)  # type:ignore[arg-type]
+                elif isinstance(option_widget, Gtk.ComboBox):
+                    option_string = str(
+                        options_dict.get(option_key, self._evaluate_option("default", default="", option=option_def))
+                    )
+                    set_choice(option_widget, option_string)
+                elif isinstance(option_widget, SearchableEntrybox):
+                    option_string = str(
+                        options_dict.get(option_key, self._evaluate_option("default", default="", option=option_def))
+                    )
+                    set_searchable_entry(option_widget, option_string)
+                elif isinstance(option_widget, FileChooserEntry):
+                    option_path = str(
+                        options_dict.get(option_key, self._evaluate_option("default", default="", option=option_def))
+                    )
+                    # NOTE: The file and directory widgets are the same type (FileChooserEntry)
+                    set_file_or_directory_entry(option_widget, option_path)
+                elif isinstance(option_widget, MultiFileChooserBox):
+                    option_path_list = list[str](
+                        options_dict.get(option_key, self._evaluate_option("default", default=[], option=option_def))
+                    )
+                    set_multi_file_entry(option_widget, option_path_list)
+                elif isinstance(option_widget, EditableGrid):
+                    option_key_value_pairs = dict[Any, Any](
+                        options_dict.get(option_key, self._evaluate_option("default", default={}, option=option_def))
+                    )
+                    set_grid_values(option_widget, option_key_value_pairs)
 
     @property
     def default_directory(self) -> str:
@@ -118,6 +231,18 @@ class WidgetGenerator(ABC):
     @default_directory.setter
     def default_directory(self, new_dir: str) -> None:
         self._default_directory = new_dir
+
+    @property
+    def option_widgets(self) -> dict[str, Gtk.Widget]:
+        """Retrieve a dict of raw option widget created by the self._generators function mapping"""
+        widget_dict = dict[str, Gtk.Widget]()
+        for option_key, wrapper in self.wrappers.items():
+            wrapper_children = wrapper.get_children()
+            # The last child widget in the wrapper is the option widget
+            # (see the build_option_widget() method below)
+            if wrapper_children and isinstance(wrapper_children[-1], Gtk.Widget):
+                widget_dict[option_key] = wrapper_children[-1]
+        return widget_dict
 
     # Widget Construction
 
@@ -203,12 +328,11 @@ class WidgetGenerator(ABC):
         func = self._generators.get(option_type)
 
         if func:
-            option_widget, option_setter = func(option, value, default)
+            option_widget = func(option, value, default)
         else:
             raise ValueError("Unknown widget type %s" % option_type)
 
         self.wrappers[option_key] = self.wrapper
-        self.option_setters[option_key] = option_setter
         self.option_widget = option_widget
         self.tooltip_default = self.tooltip_default or (default if isinstance(default, str) else None)
 
@@ -338,21 +462,17 @@ class WidgetGenerator(ABC):
     # Widget factories
 
     # Label
-    def _generate_label(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_label(self, option, value, default) -> Gtk.Widget:
         """Generate a simple label."""
         text = option["label"]
         label = Label(text)
         label.set_use_markup(True)
         label.set_halign(Gtk.Align.START)
         label.set_valign(Gtk.Align.CENTER)
-
-        def set_label(text: str):
-            label.set_text(text)
-
-        return WidgetSetterTuple(self.build_option_widget(option, label, no_label=True), set_label)
+        return self.build_option_widget(option, label, no_label=True)
 
     # Entry
-    def _generate_string(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_string(self, option, value, default) -> Gtk.Widget:
         """Generate an entry box."""
 
         def on_changed(entry):
@@ -364,14 +484,10 @@ class WidgetGenerator(ABC):
         entry = Gtk.Entry()
         entry.set_text(value or default or "")
         entry.connect("changed", on_changed)
-
-        def set_string(text: str):
-            entry.set_text(text)
-
-        return WidgetSetterTuple(self.build_option_widget(option, entry), set_string)
+        return self.build_option_widget(option, entry)
 
     # Switch
-    def _generate_bool(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_bool(self, option, value, default) -> Gtk.Widget:
         """Generate a switch."""
 
         def on_notify_active(widget, _gparam):
@@ -404,14 +520,10 @@ class WidgetGenerator(ABC):
         switch.connect("notify::active", on_notify_active)
 
         self.tooltip_default = _("Enabled") if to_bool(default) else _("Disabled")
-
-        def set_bool(active: bool):
-            switch.set_active(active)
-
-        return WidgetSetterTuple(self.build_option_widget(option, switch, expand=False), set_bool)
+        return self.build_option_widget(option, switch, expand=False)
 
     # SpinButton
-    def _generate_range(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_range(self, option, value, default) -> Gtk.Widget:
         """Generate a ranged spin button."""
 
         def on_changed(widget):
@@ -428,14 +540,10 @@ class WidgetGenerator(ABC):
         spin_button.set_adjustment(adjustment)
         spin_button.set_value(value if value is not None else (default if default is not None else 0))
         spin_button.connect("changed", on_changed)
-
-        def set_range(value: int | float):
-            spin_button.set_value(value)
-
-        return WidgetSetterTuple(self.build_option_widget(option, spin_button), set_range)
+        return self.build_option_widget(option, spin_button)
 
     # ComboBox
-    def _generate_choice(self, option, value, default, has_entry=False) -> WidgetSetterTuple:
+    def _generate_choice(self, option, value, default, has_entry=False) -> Gtk.Widget:
         """Generate a combobox (drop-down menu)."""
 
         def populate_combobox_choices():
@@ -565,17 +673,14 @@ class WidgetGenerator(ABC):
 
             choices_src.register_reload_callback(reload_choices)
 
-        def set_choice(choice: str):
-            combobox.set_active_id(choice)
-
-        return WidgetSetterTuple(self.build_option_widget(option, combobox), set_choice)
+        return self.build_option_widget(option, combobox)
 
     # ComboBox
-    def _generate_choice_with_entry(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_choice_with_entry(self, option, value, default) -> Gtk.Widget:
         return self._generate_choice(option, value, default, has_entry=True)
 
     # Searchable Entry
-    def _generate_choice_with_search(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_choice_with_search(self, option, value, default) -> Gtk.Widget:
         """Generate a searchable combo box"""
 
         def on_changed(_widget, new_value):
@@ -589,13 +694,10 @@ class WidgetGenerator(ABC):
         if callable(choices_src) and hasattr(choices_src, "register_reload_callback"):
             choices_src.register_reload_callback(entrybox.repopulate)
 
-        def set_choice(choice: str):
-            entrybox.entry.set_text(choice)
-
-        return WidgetSetterTuple(self.build_option_widget(option, entrybox), set_choice)
+        return self.build_option_widget(option, entrybox)
 
     # FileChooserEntry
-    def _generate_file(self, option, value, default, shell_quoting=False) -> WidgetSetterTuple:
+    def _generate_file(self, option, value, default, shell_quoting=False) -> Gtk.Widget:
         """Generate a file chooser button to select a file."""
 
         def on_changed(entry):
@@ -635,17 +737,15 @@ class WidgetGenerator(ABC):
         file_chooser.set_valign(Gtk.Align.CENTER)
         file_chooser.connect("changed", on_changed)
 
-        def set_file_entry(file_path: str):
-            file_chooser.entry.set_text(file_path)
-
-        return WidgetSetterTuple(self.build_option_widget(option, file_chooser), set_file_entry)
+        return self.build_option_widget(option, file_chooser)
 
     # FileChooserEntry
-    def _generate_command_line(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_command_line(self, option, value, default) -> Gtk.Widget:
         return self._generate_file(option, value, default, shell_quoting=True)
 
     # TreeView
-    def _generate_multiple_file(self, option, value, default) -> WidgetSetterTuple:
+
+    def _generate_multiple_file(self, option, value, default) -> Gtk.Widget:
         """Generate a multiple file selector."""
 
         def on_add_files_clicked(_widget):
@@ -688,7 +788,7 @@ class WidgetGenerator(ABC):
         label = option["label"]
 
         files_list_store = Gtk.ListStore(str)
-        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        vbox = MultiFileChooserBox(orientation=Gtk.Orientation.VERTICAL)
         label = Label(label + ":")
         label.set_halign(Gtk.Align.START)
         button = Gtk.Button(label=_("Add Files"))
@@ -722,16 +822,10 @@ class WidgetGenerator(ABC):
         treeview_scroll.add(files_treeview)
 
         vbox.pack_start(treeview_scroll, True, True, 0)
-
-        def set_multi_file_entry(filenames: Iterable[str]):
-            files_list_store.clear()
-            for filename in filenames:
-                files_list_store.append([filename])
-
-        return WidgetSetterTuple(self.build_option_widget(option, vbox, no_label=True), set_multi_file_entry)
+        return self.build_option_widget(option, vbox, no_label=True)
 
     # FileChooserEntry
-    def _generate_directory(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_directory(self, option, value, default) -> Gtk.Widget:
         """Generate a file chooser button to select a directory."""
 
         def on_changed(entry):
@@ -754,14 +848,10 @@ class WidgetGenerator(ABC):
         )
         directory_chooser.connect("changed", on_changed)
         directory_chooser.set_valign(Gtk.Align.CENTER)
-
-        def set_directory_entry(directory: str):
-            directory_chooser.entry.set_text(directory)
-
-        return WidgetSetterTuple(self.build_option_widget(option, directory_chooser), set_directory_entry)
+        return self.build_option_widget(option, directory_chooser)
 
     # EditableGrid
-    def _generate_mapping(self, option, value, default) -> WidgetSetterTuple:
+    def _generate_mapping(self, option, value, default) -> Gtk.Widget:
         """Adds an editable grid widget"""
 
         def on_changed(widget):
@@ -778,13 +868,7 @@ class WidgetGenerator(ABC):
 
         grid = EditableGrid(value, columns=["Key", "Value"])
         grid.connect("changed", on_changed)
-
-        def set_grid_values(value_dict: dict[Any, Any]):
-            grid.liststore.clear()
-            for item in value_dict.items():
-                grid.liststore.append(item)
-
-        return WidgetSetterTuple(self.build_option_widget(option, grid), set_grid_values)
+        return self.build_option_widget(option, grid)
 
     @staticmethod
     def on_query_tooltip(_widget, _x, _y, _keybmode, tooltip, text):  # pylint: disable=unused-argument

@@ -4,12 +4,13 @@ launch configs that can be edited
 """
 
 import shlex
-from copy import deepcopy
+import uuid
 from gettext import gettext as _
+from pathlib import Path
 from typing import Any, cast
 
 # Third Party Libraries
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, Gtk, Pango
 
 # Lutris Modules
 from lutris.config import LutrisConfig
@@ -19,6 +20,36 @@ from lutris.gui.widgets.common import Label
 from lutris.util.log import logger
 
 LAUNCH_CONFIG_KEYS = ["command", "exe", "args", "working_dir"]
+
+
+def _check_linux_executable_exists(_option_key: str, *_args, **kwargs) -> str | None:
+    """
+    The launch configs run a linux command and therefore the executable is case-sensitive
+    An empty exe path is OK for validation as the "exe" option is optional as it
+    is appended to the "command" option after word splitting
+    """
+    active_config = kwargs.get("active_config", {})
+    exe = active_config.get("exe") or ""
+    stripped_exe = exe.strip()
+    if not stripped_exe:
+        return None
+
+    exe_path = Path(stripped_exe)
+
+    if exe != stripped_exe:
+        return _("<b>Warning</b> Executable path has extra whitespace at the beginning or end")
+    if not exe_path.is_absolute():
+        # Append the exe_path to the working directory
+        # If the exe_path is absolute then it will replace the working directory
+        # otherwise it will be appended to it
+        working_dir = Path(active_config.get("working_dir", ""))
+        exe_path = working_dir.expanduser() / exe_path.expanduser()
+
+    if not exe_path.is_file():
+        return _("<b>Warning</b> Executable file does not exist")
+
+    return None
+
 
 LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
     {
@@ -43,6 +74,7 @@ LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
         "help": _(
             "Executable file that is passed as the first argument to the runner executable or `command` option if set"
         ),
+        "warning": _check_linux_executable_exists,
     },
     {
         "option": "args",
@@ -61,29 +93,47 @@ LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
     },
 ]
 
-NEW_LAUNCH_CONFIG_FMT = _("New Launch Config %d")
-new_config_index = 0
 
+def generate_launch_config_name(game_config: dict[Any, Any]) -> str:
+    """Attempt to create a launch config name that isn't being used up to MAX_ATTEMPT times
+    If a name slot isn't available, then generate a random UUID and use that as the name
 
-def generate_next_index() -> int:
-    global new_config_index
-    new_config_index += 1
-    return new_config_index
-
-
-def generate_launch_config_from_primary_config(game_config: dict[Any, Any]) -> dict[Any, Any]:
+    The name itself changes when it is modified in the UI, plus having a unique name isn't
+    a needed by any of the code.
+    So this logic is only here so that the dropdown listing the name
+    doesn't list a unique name on creation of a new launch config.
     """
-    Generates a launch config using the primary game config
-    The values are deep copied to the new launch config
+    NEW_LAUNCH_CONFIG_FMT = _("New Launch Config %d")
 
-    The keys are taking from the LAUNCH_CONFIG_KEYS set
+    launch_configs = game_config.get("launch_configs", [])
+    launch_config_names = set(
+        [launch_config.get("name") for launch_config in launch_configs if "name" in launch_config]
+    )
+    name_index = len(launch_config_names) + 1
+    candidate_name = NEW_LAUNCH_CONFIG_FMT % (name_index,)
+    if candidate_name in launch_config_names:
+        MAX_ATTEMPTS = 0
+        attempt_idx = 0
+        for _attempt_idx in range(MAX_ATTEMPTS):
+            name_index += 1
+            candidate_name = NEW_LAUNCH_CONFIG_FMT % (name_index,)
+            if candidate_name not in launch_config_names:
+                break
+            attempt_idx += 1
+        if attempt_idx == MAX_ATTEMPTS:
+            candidate_name = ("New Launch Config %s") % (str(uuid.uuid4()),)
+
+    return candidate_name
+
+
+def append_launch_config_to_primary_config(game_config: dict[Any, Any]) -> dict[str, Any]:
+    """
+    Generates a launch config with a new name
+    and append it to the primary config "launch_configs" list
 
     Return a reference to the new config
     """
-    new_launch_config = {"name": NEW_LAUNCH_CONFIG_FMT % generate_next_index()}
-    for option_key in LAUNCH_CONFIG_KEYS:
-        if option_key in game_config:
-            new_launch_config[option_key] = deepcopy(game_config[option_key])
+    new_launch_config = {"name": generate_launch_config_name(game_config)}
 
     game_config.setdefault("launch_configs", []).append(new_launch_config)
     return new_launch_config
@@ -142,7 +192,7 @@ class GameBox(ConfigBox):
     # "launch_config" methods
     def _get_launch_config_box(self) -> Gtk.Box:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, margin_start=18, spacing=12, margin_bottom=6, margin=18)
-        label = Label(_("LaunchConfig"))
+        label = Label(_("Launch Config"))
 
         self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic", Gtk.IconSize.BUTTON)
         self._add_button.set_tooltip_text(_("Add new launch config"))
@@ -159,7 +209,7 @@ class GameBox(ConfigBox):
         config_liststore = self._get_launch_config_liststore()
         self._launch_config_dropdown: Gtk.ComboBox = Gtk.ComboBox.new_with_model(config_liststore)
         self._launch_config_dropdown.set_tooltip_text(
-            _("Set the name of the launch config.\n%s launch config name cannot be changed")
+            _("Launch config name editable via the 'Name' entry below.\n%s launch config name cannot be changed")
             % Game.PRIMARY_LAUNCH_CONFIG_NAME
         )
         self._launch_config_dropdown.set_id_column(0)
@@ -167,6 +217,7 @@ class GameBox(ConfigBox):
         self._launch_config_dropdown_index = self._launch_config_dropdown.get_active()
         self._launch_config_dropdown.connect("changed", self._on_launch_config_combo_changed)
         cell_renderer = Gtk.CellRendererText()
+        cell_renderer.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
         self._launch_config_dropdown.pack_start(cell_renderer, True)
         self._launch_config_dropdown.add_attribute(cell_renderer, "text", 0)
         config_liststore.connect("row_changed", self._on_launch_config_liststore_changed)
@@ -203,20 +254,19 @@ class GameBox(ConfigBox):
             for launch_config in launch_configs:
                 config_name = launch_config.get("name")
                 if not config_name:
-                    config_name = NEW_LAUNCH_CONFIG_FMT % generate_next_index()
+                    config_name = generate_launch_config_name(game_config)
                 config_liststore.append((config_name,))
         return config_liststore
 
     def _add_launch_config(self) -> None:
         """Adds a new text entry for the launch config name"""
+        if not self.lutris_config:
+            return
         config_liststore = cast(Gtk.ListStore, self._launch_config_dropdown.get_model())
 
-        if self.lutris_config:
-            # Populate the launch config with the values from the primary config
-            launch_config = generate_launch_config_from_primary_config(self.lutris_config.raw_game_config)
-            config_iter = config_liststore.append((launch_config["name"],))
-        else:
-            config_iter = config_liststore.append((NEW_LAUNCH_CONFIG_FMT % generate_next_index(),))
+        # Append a new launch config to the primary config
+        launch_config = append_launch_config_to_primary_config(self.lutris_config.raw_game_config)
+        config_iter = config_liststore.append((launch_config["name"],))
 
         # Change the dropdown to show the newly added launch config
         self._launch_config_dropdown.set_active_iter(config_iter)
@@ -281,6 +331,7 @@ class GameBox(ConfigBox):
         if self.launch_config_dropdown_index == 0:
             self.set_primary_config_container_visibility(True)
             self.set_launch_config_container_visibility(False)
+            self.set_active_launch_config(-1)
         else:
             self.set_primary_config_container_visibility(False)
             self.set_launch_config_container_visibility(True)
@@ -355,7 +406,9 @@ class GameBox(ConfigBox):
 
     def update_launch_config_widget_values(self) -> None:
         if self._launch_config_widget_generator:
-            self._launch_config_widget_generator.update_widget_values()
+            self._launch_config_widget_generator.set_widget_values_from_dict(
+                self._launch_config_widget_generator.raw_config_view
+            )
 
     def set_primary_config_container_visibility(self, visible: bool) -> None:
         if self._widget_container:
@@ -370,9 +423,18 @@ class GameBox(ConfigBox):
         at the specified index in the "launch_configs" array
         """
         if self._launch_config_widget_generator:
+            # delete the "active_config" key from the callback kwargs
+            # if a negative index is passed in
+            if index < 0:
+                del self._launch_config_widget_generator.callback_kwargs["active_config"]
+                return
+
             raw_launch_configs = self._launch_config_widget_generator.raw_config.get("launch_configs", [])
             if index < len(raw_launch_configs):
                 self._launch_config_widget_generator.raw_config_view = raw_launch_configs[index]
+                self._launch_config_widget_generator.config_view = raw_launch_configs[index]
+                # Used to pass in the active launch configs to any callbacks that the widget generator performs
+                self._launch_config_widget_generator.callback_kwargs["active_config"] = raw_launch_configs[index]
 
     def _on_launch_config_option_changed(self, option_key, new_value) -> None:
         """Updates the launch config list with the name"""
