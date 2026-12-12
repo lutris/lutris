@@ -42,3 +42,36 @@ class TestInstallDll(TestCase):
         self.assertFalse(os.path.islink(installed))
         self.assertEqual(self.read(installed), "from the cab")
         self.assertEqual(self.read(self.proton_dll), "Proton's own")
+
+
+class TestCabInstallerArchitecture(TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.prefix = temp_dir.name
+
+    def make_installer(self, **kwargs):
+        installer = CabInstaller(self.prefix, **kwargs)
+        self.addCleanup(installer.cleanup)
+        return installer
+
+    def test_existing_prefix_takes_precedence(self):
+        with open(os.path.join(self.prefix, "system.reg"), "w", encoding="utf-8") as registry:
+            registry.write("WINE REGISTRY Version 2\n#arch=win32\n")
+        with patch("lutris.util.wine.wine.system.path_exists", return_value=True):
+            installer = self.make_installer(wine_path="/opt/wine/bin/wine")
+        self.assertEqual(installer.winearch, "win32")
+
+    def test_missing_registry_uses_supplied_wine(self):
+        with (
+            patch("lutris.util.wine.wine.WINE_DEFAULT_ARCH", "win32"),
+            patch("lutris.util.wine.wine.system.path_exists", return_value=True),
+        ):
+            installer = self.make_installer(wine_path="/opt/wine/bin/wine")
+        self.assertEqual(installer.winearch, "win64")
+
+    def test_explicit_architecture_is_preserved(self):
+        with patch("lutris.util.wine.cabinstall.detect_arch") as detect:
+            installer = self.make_installer(arch="win32")
+        self.assertEqual(installer.winearch, "win32")
+        detect.assert_not_called()

@@ -24,7 +24,7 @@ from lutris.util.gog import apply_gog_config, find_gog_config_dir
 from lutris.util.gogdl import clear_stale_manifest, run_gogdl
 from lutris.util.jobs import schedule_repeating_at_idle
 from lutris.util.log import logger
-from lutris.util.wine.wine import WINE_DEFAULT_ARCH, get_default_wine_version, get_wine_path_for_version
+from lutris.util.wine.wine import detect_arch, get_default_wine_version, get_wine_path_for_version
 
 
 def normalize_accepted_return_code(return_code: object) -> str:
@@ -455,7 +455,7 @@ class CommandsMixin:
         if runner_name.startswith("wine"):
             data["wine_path"] = self.get_wine_path()
             data["prefix"] = data.get("prefix") or self.installer.script.get("game", {}).get("prefix") or "$GAMEDIR"
-            data["arch"] = data.get("arch") or self.installer.script.get("game", {}).get("arch") or WINE_DEFAULT_ARCH
+            data["arch"] = data.get("arch") or self.installer.script.get("game", {}).get("arch") or "auto"
             if task_name == "wineexec":
                 data["env"] = self.script_env
 
@@ -472,6 +472,10 @@ class CommandsMixin:
             else:
                 value = self._substitute(data[key])
             data[key] = value
+
+        # Resolve path aliases before inspecting an existing Wine prefix.
+        if runner_name.startswith("wine") and data["arch"] in ("", "auto"):
+            data["arch"] = detect_arch(data["prefix"], data["wine_path"])
 
         task = import_task(runner_name, task_name)
 
