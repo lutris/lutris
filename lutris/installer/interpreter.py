@@ -58,6 +58,14 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
             does so, the callback is invoked. The method returns immediately, however."""
             raise NotImplementedError()
 
+        def begin_text_prompt(self, alias, label, placeholder, callback):
+            """Called to prompt for a line of text, like a CD-KEY."""
+            raise NotImplementedError()
+
+        def begin_dir_prompt(self, alias, message, requires, callback):
+            """Called to prompt for a directory."""
+            raise NotImplementedError()
+            
         def prompt_for_external_path(self, command_name, path, target_path):
             """Called from a background thread to ask whether a command may write
             outside the game directory.  Blocks the calling thread until the user
