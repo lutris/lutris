@@ -37,22 +37,35 @@ class NotificationSource:
     The fire() method may be passed arguments, and these are passed on to any handlers; often there's
     a single argument which is the object (like a Game) that has experienced some event or change. This
     handler can't return anything, because it is called at idle time, not immediately.
+
+    The block_signals property can be set to inhibit scheduling of callbacks
     """
 
     def __init__(self) -> None:
         self._callbacks: dict[int, tuple[Callable, int]] = {}
         self._next_callback_id = 1
         self._scheduled_callbacks: list[tuple[Callable, tuple, dict]] = []
+        self._block_signals = False
 
     @property
     def has_handlers(self) -> bool:
         """True if any handlers are registered."""
         return bool(self._callbacks)
 
+    @property
+    def block_signals(self) -> bool:
+        return self._block_signals
+
+    @block_signals.setter
+    def block_signals(self, block_signals) -> None:
+        self._block_signals = block_signals
+
     def fire(self, *args, **kwargs) -> None:
         """Signals that the thing, whatever it is, has happened. This does not invoke the callbacks
         at once, but schedules the callbacks to run at idle time. This ensures handlers always run
         on the UI thread, for safety."""
+        if self._block_signals:
+            return
         ordered = sorted(self._callbacks.values(), key=lambda t: t[1])
         for callback, _priority in ordered:
             self._scheduled_callbacks.append((callback, args, kwargs))
@@ -78,3 +91,17 @@ class NotificationSource:
         while self._scheduled_callbacks:
             callback, args, kwargs = self._scheduled_callbacks.pop(0)
             callback(*args, **kwargs)
+
+
+class NotificationBlockSignals:
+    def __init__(self, notification_source: NotificationSource) -> None:
+        self._notification_source = notification_source
+        self._old_block_signals = None
+
+    def __enter__(self):
+        self._old_block_signals = self._notification_source.block_signals
+        self._notification_source.block_signals = True
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self._notification_source.block_signals = self._old_block_signals
+        self._old_block_signals = None
