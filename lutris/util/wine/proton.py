@@ -5,6 +5,7 @@ import os
 import re
 from collections.abc import Generator
 from gettext import gettext as _
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lutris import settings
@@ -13,6 +14,7 @@ from lutris.monitored_command import RUNNING_COMMANDS
 from lutris.util import cache_single, system
 from lutris.util.http import Request
 from lutris.util.linux import LINUX_SYSTEM
+from lutris.util.log import logger
 from lutris.util.steam.config import get_steamapps_dirs
 from lutris.util.strings import get_natural_sort_key
 
@@ -120,6 +122,43 @@ def is_proton_path(wine_path: str | None) -> bool:
         if system.path_contains(candidate_wine_path, wine_path):
             return True
     return False
+
+
+def ensure_vkd3d_dlls(prefix: str, wine_path: str) -> None:
+    """Supply missing libvkd3d dependencies when switching to a bundled Wine build."""
+    from lutris.util.wine.wine import detect_prefix_arch
+
+    wine = Path(wine_path)
+    if not wine.is_absolute() or wine.name not in ("wine", "wine64") or wine.parent.name != "bin":
+        return
+    bundle = wine.parent.parent / "lib" / "vkd3d"
+    if not bundle.is_dir():
+        return
+    root = Path(prefix).expanduser()
+    if (root / "pfx" / "system.reg").is_file():
+        root = root / "pfx"
+    if not (root / "system.reg").is_file():
+        return
+    win64 = detect_prefix_arch(str(root)) == "win64"
+    targets = [("i386-windows", "syswow64" if win64 else "system32")]
+    if win64:
+        targets.append(("x86_64-windows", "system32"))
+
+    for architecture, directory in targets:
+        target = root / "drive_c" / "windows" / directory
+        if not target.is_dir() or target.is_symlink():
+            continue
+        for source in (bundle / architecture).glob("libvkd3d*.dll"):
+            if not source.is_file():
+                continue
+            # As with Proton's own links, prefix cleanup can remove these when
+            # the runner is uninstalled. Never overwrite an existing DLL or link.
+            try:
+                (target / source.name).symlink_to(source)
+            except FileExistsError:
+                continue
+            except OSError as ex:
+                logger.warning("Cannot link %s in %s: %s", source.name, target, ex)
 
 
 def is_wine_only_prefix(prefix_path: str | None) -> bool:
