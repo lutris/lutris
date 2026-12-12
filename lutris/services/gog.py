@@ -192,9 +192,11 @@ class GOGService(OnlineService):
         try:
             request.get()
         except HTTPError as http_error:
-            logger.error(http_error)
-            logger.error("Failed to get token.")
-            logger.warning("Clearing existing credentials")
+            # Only a rejection from GOG means the credentials are bad; if we could not
+            # reach GOG at all (no code) or it is failing (5xx), the token may still be fine.
+            if not http_error.code or http_error.code >= 500:
+                raise
+            logger.exception("Failed to get GOG token; clearing existing credentials")
             self.logout()
             return
 
