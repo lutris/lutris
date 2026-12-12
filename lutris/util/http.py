@@ -203,19 +203,21 @@ class Request:
         except (socket.timeout, urllib.error.URLError) as error:
             raise HTTPError("Unable to connect to server %s: %s" % (self.url, error)) from error
 
-        self.response_headers = request.getheaders()
-        self.status_code = request.getcode()
-        if self.status_code > 299:
-            logger.warning("Request responded with code %s", self.status_code)
-
         try:
-            self.total_size = int(request.info().get("Content-Length").strip())
-        except AttributeError:
-            self.total_size = 0
+            self.response_headers = request.getheaders()
+            self.status_code = request.getcode()
+            if self.status_code > 299:
+                logger.warning("Request responded with code %s", self.status_code)
 
-        self.content = b"".join(self._iter_chunks(request))
-        self.info = request.info()
-        request.close()
+            try:
+                self.total_size = int(request.info().get("Content-Length").strip())
+            except AttributeError:
+                self.total_size = 0
+
+            self.content = b"".join(self._iter_chunks(request))
+            self.info = request.info()
+        finally:
+            request.close()
         return self
 
     def _iter_chunks(self, request: "HTTPResponse") -> Generator[bytes, None, bytes]:
