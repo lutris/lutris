@@ -12,6 +12,12 @@ PIP:=$(PYTHON) -m pip
 
 .DEFAULT_GOAL := help
 
+# None of these targets builds a file of its own name; without this, a stray
+# file called 'test' or 'check' would make that target silently do nothing.
+.PHONY: help test cover smoke req-python install-hooks dev-ruff dev style format check \
+	ruff_lint syntax-compat annotation-compat po-check mypy mypy-reset-baseline appimage \
+	sc styles checks
+
 help:
 	@echo "Common developer tasks:"
 	@echo "  make dev            Install development dependencies"
@@ -58,7 +64,6 @@ req-python:
 install-hooks:
 	ln -sf -t .git/hooks/ ../../.hooks/pre-commit
 
-.PHONY: dev-ruff
 dev-ruff:
 	pip3 install ruff==0.12.1
 
