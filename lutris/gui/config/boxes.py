@@ -422,11 +422,12 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
         super().on_changed(option_key, new_value)
 
-    def update_widget_values(self):
-        """Updates the values on the widgets using the config model data
-        This is the reverse of on_changed
+    def set_widget_values_from_dict(self, options_dict, clear_options_not_in_dict=True):
         """
-        for option_key, option_setter in self.option_setters.items():
-            option_value = self.raw_config_view.get(option_key, None)
-            if option_value is not None:
-                option_setter(option_value)
+        Set the values for each option widget that has a corresponding options key in the options value dictionary
+        Afterwards, the reset the visibility state of the reset buttons
+        """
+        super().set_widget_values_from_dict(options_dict, clear_options_not_in_dict)
+        for option_key, reset_button in self.reset_buttons.items():
+            show_button = option_key in self.raw_config_view
+            reset_button.set_visible(show_button)
