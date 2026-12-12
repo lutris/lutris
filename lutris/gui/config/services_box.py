@@ -77,6 +77,10 @@ class ServicesBox(BaseConfigBox):
         include_in_games_checkbox.connect("toggled", self._on_include_in_games_change, in_games_view_key)
         service_label_box.pack_start(include_in_games_checkbox, False, False, 0)
 
+        launcher_box = self._get_launcher_box(service_key, service)
+        if launcher_box:
+            service_label_box.pack_start(launcher_box, False, False, 4)
+
         box.pack_start(service_label_box, True, True, 0)
 
         checkbox = Gtk.Switch(visible=True)
@@ -88,6 +92,29 @@ class ServicesBox(BaseConfigBox):
         box.pack_start(alignment, False, False, 6)
 
         return box
+
+    def _get_launcher_box(self, service_key, service):
+        """Build a launcher selector for services that offer more than one."""
+        options = [(key, label) for key, label, available in service.get_launcher_options() if available]
+        if len(options) < 2:
+            return None
+        box = Gtk.Box(spacing=6, visible=True, halign=Gtk.Align.START)
+        label = Gtk.Label(label=_("Launcher:"), visible=True)
+        box.pack_start(label, False, False, 0)
+        combo = Gtk.ComboBoxText(visible=True)
+        for key, option_label in options:
+            combo.append(key, option_label)
+        combo.set_active_id(service.get_launcher_mode())
+        combo.connect("changed", self._on_launcher_change, service_key)
+        box.pack_start(combo, False, False, 0)
+        return box
+
+    def _on_launcher_change(self, widget, service_key):
+        launcher_key = widget.get_active_id()
+        service = SERVICES[service_key]
+        if launcher_key and service.launcher_setting:
+            settings.write_setting(service.launcher_setting, launcher_key, section="services")
+            self.emit("services-changed")
 
     def _on_service_change(self, widget, state, setting_key, include_in_games_checkbox):
         """Save a setting when an option is toggled"""

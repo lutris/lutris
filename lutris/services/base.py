@@ -95,6 +95,7 @@ class BaseService:
     local = False
     drm_free = False  # DRM free games can be added to Lutris from an existing install
     client_installer = None  # ID of a script needed to install the client used by the service
+    launcher_setting = None  # Setting used to store the launcher selected by get_launcher_options()
     scripts = {}  # Mapping of Javascript snippets to handle redirections during auth
     medias = {}
     extra_medias = {}
@@ -106,6 +107,30 @@ class BaseService:
         if self._matcher:
             return self._matcher
         return self.id
+
+    @classmethod
+    def get_launcher_options(cls) -> list[tuple[str, str, bool]]:
+        """Return the launchers this service can use, as (key, label, available) tuples.
+
+        Services that offer more than one launcher should override this; the
+        preferences dialog shows a selector when more than one option is
+        available. The first available option is the default."""
+        return []
+
+    @classmethod
+    def get_launcher_mode(cls) -> str:
+        """Return the launcher key selected for this service, or an empty string."""
+        options = cls.get_launcher_options()
+        if not options:
+            return ""
+        selected = settings.read_setting(cls.launcher_setting, section="services") if cls.launcher_setting else ""
+        for key, _label, available in options:
+            if available and key == selected:
+                return key
+        for key, _label, available in options:
+            if available:
+                return key
+        return options[0][0]
 
     def run(self, launch_ui_delegate):
         """Launch the game client"""
