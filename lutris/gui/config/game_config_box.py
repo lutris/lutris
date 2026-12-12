@@ -4,7 +4,6 @@ launch configs that can be edited
 """
 
 import shlex
-import uuid
 from gettext import gettext as _
 from pathlib import Path
 from typing import Any, cast
@@ -17,36 +16,35 @@ from lutris.config import LutrisConfig
 from lutris.game import Game
 from lutris.gui.config.boxes import ConfigBox, ConfigWidgetGenerator
 from lutris.gui.widgets.common import Label
+from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.log import logger
 
 LAUNCH_CONFIG_KEYS = ["command", "exe", "args", "working_dir"]
 
 
-def _check_linux_executable_exists(_option_key: str, *_args, **kwargs) -> str | None:
+def _check_executable_exists(_option_key: str, lutris_config: LutrisConfig, *_args, **kwargs) -> str | None:
     """
-    The launch configs run a linux command and therefore the executable is case-sensitive
-    An empty exe path is OK for validation as the "exe" option is optional as it
+    The launch configs executable paths are resolved based on the configured runner for the game
+    Wine has its own logic for determining the executable path
+    (It checks the path case-insensitively and doesn't take into account the working dir)
+    An empty executable path is OK for validation as the "exe" option is optional as it
     is appended to the "command" option after word splitting
     """
-    active_config = kwargs.get("active_config", {})
-    exe = active_config.get("exe") or ""
-    stripped_exe = exe.strip()
-    if not stripped_exe:
+    try:
+        runner = import_runner(lutris_config.runner_slug)() if lutris_config.runner_slug else None
+    except InvalidRunnerError:
+        runner = None
+    if not runner:
+        # If the runner is not available, the executable path can't be validated
         return None
 
-    exe_path = Path(stripped_exe)
-
-    if exe != stripped_exe:
-        return _("<b>Warning</b> Executable path has extra whitespace at the beginning or end")
-    if not exe_path.is_absolute():
-        # Append the exe_path to the working directory
-        # If the exe_path is absolute then it will replace the working directory
-        # otherwise it will be appended to it
-        working_dir = Path(active_config.get("working_dir", ""))
-        exe_path = working_dir.expanduser() / exe_path.expanduser()
-
+    launch_config = kwargs.get("active_config", {})
+    exe = runner.get_launch_config_exe(launch_config) or ""
+    if not exe:
+        return None
+    exe_path = Path(exe)
     if not exe_path.is_file():
-        return _("<b>Warning</b> Executable file does not exist")
+        return _("<b>Warning</b> Executable file '%s' does not exist") % (str(exe_path.resolve()),)
 
     return None
 
@@ -74,7 +72,8 @@ LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
         "help": _(
             "Executable file that is passed as the first argument to the runner executable or `command` option if set"
         ),
-        "warning": _check_linux_executable_exists,
+        "warning": _check_executable_exists,
+        "default_path": "",
     },
     {
         "option": "args",
@@ -93,37 +92,7 @@ LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
     },
 ]
 
-
-def generate_launch_config_name(game_config: dict[Any, Any]) -> str:
-    """Attempt to create a launch config name that isn't being used up to MAX_ATTEMPT times
-    If a name slot isn't available, then generate a random UUID and use that as the name
-
-    The name itself changes when it is modified in the UI, plus having a unique name isn't
-    a needed by any of the code.
-    So this logic is only here so that the dropdown listing the name
-    doesn't list a unique name on creation of a new launch config.
-    """
-    NEW_LAUNCH_CONFIG_FMT = _("New Launch Config %d")
-
-    launch_configs = game_config.get("launch_configs", [])
-    launch_config_names = set(
-        [launch_config.get("name") for launch_config in launch_configs if "name" in launch_config]
-    )
-    name_index = len(launch_config_names) + 1
-    candidate_name = NEW_LAUNCH_CONFIG_FMT % (name_index,)
-    if candidate_name in launch_config_names:
-        MAX_ATTEMPTS = 0
-        attempt_idx = 0
-        for _attempt_idx in range(MAX_ATTEMPTS):
-            name_index += 1
-            candidate_name = NEW_LAUNCH_CONFIG_FMT % (name_index,)
-            if candidate_name not in launch_config_names:
-                break
-            attempt_idx += 1
-        if attempt_idx == MAX_ATTEMPTS:
-            candidate_name = ("New Launch Config %s") % (str(uuid.uuid4()),)
-
-    return candidate_name
+NEW_LAUNCH_CONFIG_NAME = _("New Launch Config")
 
 
 def append_launch_config_to_primary_config(game_config: dict[Any, Any]) -> dict[str, Any]:
@@ -133,7 +102,7 @@ def append_launch_config_to_primary_config(game_config: dict[Any, Any]) -> dict[
 
     Return a reference to the new config
     """
-    new_launch_config = {"name": generate_launch_config_name(game_config)}
+    new_launch_config = {"name": NEW_LAUNCH_CONFIG_NAME}
 
     game_config.setdefault("launch_configs", []).append(new_launch_config)
     return new_launch_config
@@ -254,7 +223,7 @@ class GameBox(ConfigBox):
             for launch_config in launch_configs:
                 config_name = launch_config.get("name")
                 if not config_name:
-                    config_name = generate_launch_config_name(game_config)
+                    config_name = NEW_LAUNCH_CONFIG_NAME
                 config_liststore.append((config_name,))
         return config_liststore
 
@@ -406,9 +375,15 @@ class GameBox(ConfigBox):
 
     def update_launch_config_widget_values(self) -> None:
         if self._launch_config_widget_generator:
-            self._launch_config_widget_generator.set_widget_values_from_dict(
-                self._launch_config_widget_generator.raw_config_view
-            )
+            # Rebuild the option widgets
+            for option_key, container in self._launch_config_widget_generator.option_containers.items():
+                option_def = container.lutris_option  # type:ignore[attr-defined]
+                wrapper = self._launch_config_widget_generator.wrappers[option_key]
+                self._launch_config_widget_generator.generate_widget(option_def, wrapper)
+            # Fix the reset button visibility for eachoption widget
+            for option_key, reset_button in self._launch_config_widget_generator.reset_buttons.items():
+                show_button = option_key in self._launch_config_widget_generator.raw_config_view
+                reset_button.set_visible(show_button)
 
     def set_primary_config_container_visibility(self, visible: bool) -> None:
         if self._widget_container:
@@ -426,7 +401,7 @@ class GameBox(ConfigBox):
             # delete the "active_config" key from the callback kwargs
             # if a negative index is passed in
             if index < 0:
-                del self._launch_config_widget_generator.callback_kwargs["active_config"]
+                self._launch_config_widget_generator.callback_kwargs.pop("active_config", None)
                 return
 
             raw_launch_configs = self._launch_config_widget_generator.raw_config.get("launch_configs", [])

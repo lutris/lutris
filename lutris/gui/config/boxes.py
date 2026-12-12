@@ -421,13 +421,3 @@ class ConfigWidgetGenerator(WidgetGenerator):
             reset_btn.set_visible(True)
 
         super().on_changed(option_key, new_value)
-
-    def set_widget_values_from_dict(self, options_dict, clear_options_not_in_dict=True):
-        """
-        Set the values for each option widget that has a corresponding options key in the options value dictionary
-        Afterwards, the reset the visibility state of the reset buttons
-        """
-        super().set_widget_values_from_dict(options_dict, clear_options_not_in_dict)
-        for option_key, reset_button in self.reset_buttons.items():
-            show_button = option_key in self.raw_config_view
-            reset_button.set_visible(show_button)
