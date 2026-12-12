@@ -7,6 +7,7 @@ import xml.etree.ElementTree
 from lutris.runners.commands.wine import set_regedit_file
 from lutris.util.log import logger
 from lutris.util.system import execute, read_process_output
+from lutris.util.wine.wine import detect_arch
 
 
 class CabInstaller:
@@ -17,9 +18,9 @@ class CabInstaller:
 
     def __init__(self, prefix, arch=None, wine_path=None):
         self.prefix = prefix
+        self.wine_path = wine_path
         self.winearch = arch or self.get_wineprefix_arch()
         self.tmpdir = tempfile.mkdtemp()
-        self.wine_path = wine_path
 
     @staticmethod
     def process_key(key):
@@ -118,13 +119,7 @@ class CabInstaller:
         return (out, arch)
 
     def get_wineprefix_arch(self):
-        with open(os.path.join(self.prefix, "system.reg"), encoding="utf-8") as reg_file:
-            for line in reg_file.readlines():
-                if line.startswith("#arch=win32"):
-                    return "win32"
-                if line.startswith("#arch=win64"):
-                    return "win64"
-        return "win64"
+        return detect_arch(self.prefix, self.wine_path)
 
     def get_system32_realdir(self, arch):
         dest_map = {
