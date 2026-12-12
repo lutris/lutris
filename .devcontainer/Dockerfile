@@ -24,4 +24,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libdbus-glib-1-dev \
         pkg-config \
         gettext \
+        dbus-x11 \
+        xvfb \
+        xauth \
+        x11-utils \
+        libgl1-mesa-dri \
+        mesa-utils \
+        pciutils \
+        xdg-utils \
+        shared-mime-info \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*

@@ -17,5 +17,11 @@
         }
     },
     "postCreateCommand": "bash .devcontainer/post-create.sh",
-    "remoteUser": "vscode"
+    "remoteUser": "vscode",
+    "remoteEnv": {
+        "PATH": "${containerWorkspaceFolder}/.venv/bin:${containerEnv:PATH}",
+        "LUTRIS_ALLOW_LOCAL_PYTHON_PACKAGES": "1",
+        "DISPLAY": ":99"
+    },
+    "postStartCommand": "bash .devcontainer/start-headless-display.sh"
 }
