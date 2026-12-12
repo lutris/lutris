@@ -77,7 +77,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Ruff
-        run: python -m pip install ruff==0.12.1
+        run: make dev-ruff
       - name: Ruff version
         run: ruff --version
       - name: Check code style
