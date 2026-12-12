@@ -15,6 +15,7 @@ PIP:=$(PYTHON) -m pip
 help:
 	@echo "Common developer tasks:"
 	@echo "  make dev            Install development dependencies"
+	@echo "  make dev-ruff       Install only the pinned Ruff version"
 	@echo "  make test           Run the unit test suite"
 	@echo "  make smoke          Run the end-to-end release smoke test"
 	@echo "  make cover          Run the test suite with a coverage report"
@@ -57,8 +58,12 @@ req-python:
 install-hooks:
 	ln -sf -t .git/hooks/ ../../.hooks/pre-commit
 
-dev: install-hooks
-	pip3 install ruff==0.12.1 mypy==1.16.1 mypy-baseline nose2 types-requests types-PyYAML
+.PHONY: dev-ruff
+dev-ruff:
+	pip3 install ruff==0.12.1
+
+dev: install-hooks dev-ruff
+	pip3 install mypy==1.16.1 mypy-baseline nose2 types-requests types-PyYAML
 	pip3 install 'pygobject-stubs>=2.18.0' --no-cache-dir --config-settings=config=Gtk3,Gdk3,Soup2
 
 # ============
