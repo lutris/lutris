@@ -58,9 +58,19 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
             does so, the callback is invoked. The method returns immediately, however."""
             raise NotImplementedError()
 
+        def prompt_for_external_path(self, command_name, path, target_path):
+            """Called from a background thread to ask whether a command may write
+            outside the game directory.  Blocks the calling thread until the user
+            responds. Returns True to allow, False to deny.
+
+            The default implementation denies unconditionally; InstallerWindow
+            overrides this to show a dialog."""
+            return False
+
         def report_progress(self, fraction, text=""):
             """Called to report numeric progress (0.0 to 1.0) during installation.
-            If fraction is None, hides the progress bar."""
+            If fraction is None, hides the progress bar; if it is negative, shows a
+            busy bar until the next report."""
 
         def report_finished(self, game_id, status):
             """Called to report the successful completion of the installation."""
@@ -73,6 +83,8 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         self.service = self.interpreter_ui_delegate.service
         _appid = self.interpreter_ui_delegate.appid
         self.game_dir_created = False  # Whether a game folder was created during the install
+        # A command can set this to say what the install did, in place of "Installation completed!"
+        self.install_complete_text = None
         # Extra files for installers, either None if the extras haven't been checked yet.
         # Or a list of IDs of extras to be downloaded during the install
         self.game_disc = None
@@ -80,13 +92,13 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         self.cancelled = False
         self.abort_current_task = None
         self.user_inputs = []
+        # Directories outside the game directory that the user has allowed commands to write to
+        self.allowed_external_paths = set()
         self.current_command = 0  # Current installer command when iterating through them
         self.runners_to_install = []
         self.current_resolution = DISPLAY_MANAGER.get_current_resolution()
         self.installer = LutrisInstaller(installer, self, service=self.service, appid=_appid)
 
-        if not self.installer.script:
-            raise ScriptingError(_("This installer doesn't have a 'script' section"))
         if not self.service and self.installer.service:
             self.service = self.installer.service
         script_errors = self.installer.get_errors()
@@ -190,18 +202,21 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                 installed_games = [dep for dep in [self._get_game_dependency(dep) for dep in dependency] if dep]
                 if not installed_games:
                     if len(dependency) == 1:
-                        raise MissingGameDependencyError(slug=dependency)
+                        raise MissingGameDependencyError(slug=dependency[0])
                     raise ScriptingError(error_message.format(_(" or ").join(dependency)))
-                if index == 0:
-                    self.target_path = installed_games[0]["directory"]
-                    self.requires = installed_games[0]["installer_slug"]
+                game = installed_games[0]
             else:
                 game = self._get_game_dependency(dependency)
                 if not game:
                     raise MissingGameDependencyError(slug=dependency)
-                if index == 0:
-                    self.target_path = game["directory"]
-                    self.requires = game["installer_slug"]
+            if index == 0:
+                self.target_path = game["directory"]
+                if not self.installer.extends:
+                    # A 'requires' script is set up on top of the required game's config,
+                    # which the installer looks up by this; it must name the game we
+                    # picked, not the list of alternatives. An 'extends' script just adds
+                    # files to the game it extends, and never looks at 'requires'.
+                    self.installer.requires = game["installer_slug"]
 
     def get_extras(self):
         """Get extras and store them to move them at the end of the install"""
@@ -215,6 +230,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
 
     def launch_install(self, ui_delegate):
         """Launch the install process; returns False if cancelled by the user."""
+        self._unsuppress_runners()
         self.runners_to_install = self.get_runners_to_install()
         self.install_runners(ui_delegate)
         return True
@@ -222,7 +238,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
     def create_game_folder(self):
         """Create the game folder if needed and store if is was created"""
         if (
-            self.installer.files
+            (self.installer.files or self.installer.uses_gamedir_variable)
             and self.target_path
             and not system.path_exists(self.target_path)
             and self.installer.creates_game_folder
@@ -241,6 +257,12 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                     _("Path %s not found, unable to create game folder. Is the disk mounted?"),
                     faulty_data=self.target_path,
                 ) from err
+
+    def _unsuppress_runners(self):
+        """Unsuppress any required runners so the installation can proceed."""
+        runner = self.get_runner_class(self.installer.runner)()
+        if runner.is_suppressed() and runner.is_installed(suppress_allowed=False):
+            runner.unsuppress()
 
     def get_runners_to_install(self):
         """Check if the runner is installed before starting the installation
@@ -318,7 +340,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                 except KeyError as err:
                     raise ScriptingError(_("Installer commands are not formatted correctly")) from err
                 self.current_command += 1
-                method, params = self._map_command(command)
+                command_name, method, params = self._map_command(command)
                 if isinstance(params, dict):
                     status_text = params.pop("description", None)
                 else:
@@ -326,6 +348,22 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                 if status_text:
                     self.interpreter_ui_delegate.report_status(status_text)
                 logger.debug("Installer command: %s", command)
+
+                def run_command():
+                    """Run the command, reporting any error that isn't already meant for the
+                    user as a ScriptingError naming the directive that failed. A malformed
+                    script tends to fail deep inside a command with something like an
+                    AttributeError, which tells the user nothing on its own."""
+                    try:
+                        return method(params)
+                    except (ScriptingError, MissingGameDependencyError):
+                        raise
+                    except Exception as command_error:
+                        raise ScriptingError(
+                            _("Error in the '%(command)s' installer command: %(error)s")
+                            % {"command": command_name, "error": command_error},
+                            faulty_data=params,
+                        ) from command_error
 
                 if self.target_path and os.path.exists(self.target_path):
                     # Establish a CWD for the command, but remove it afterwards
@@ -335,13 +373,13 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                         prev_cwd = os.getcwd()
                         os.chdir(self.target_path)
                         try:
-                            return method(params)
+                            return run_command()
                         finally:
                             os.chdir(prev_cwd)
 
                     AsyncCall(dispatch, self._iter_commands)
                 else:
-                    AsyncCall(method, self._iter_commands, params)
+                    AsyncCall(run_command, self._iter_commands)
             else:
                 logger.debug("Commands %d out of %s completed", self.current_command, len(commands))
                 self._finish_install()
@@ -365,11 +403,11 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
 
     def _map_command(self, command_data):
         """Map a directive from the `installer` section to an internal
-        method."""
+        method. Returns the directive's name along with it, for error reporting."""
         command_name, command_params = self._get_command_name_and_params(command_data)
         if not hasattr(self, command_name):
             raise ScriptingError(_('The command "%s" does not exist.') % command_name)
-        return getattr(self, command_name), command_params
+        return command_name, getattr(self, command_name), command_params
 
     def _finish_install(self):
         game_id, game_config = self.installer.save()
@@ -395,7 +433,11 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
             )
             logger.warning("No executable found at specified location %s", exe_path)
         else:
-            status = self.installer.script.get("install_complete_text") or _("Installation completed!")
+            status = (
+                self.install_complete_text
+                or self.installer.script.get("install_complete_text")
+                or _("Installation completed!")
+            )
         AsyncCall(download_lutris_media, None, self.installer.game_slug)
         self.interpreter_ui_delegate.report_finished(game_id, status)
 

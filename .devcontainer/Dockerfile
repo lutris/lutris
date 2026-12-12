@@ -1,10 +1,14 @@
-FROM mcr.microsoft.com/devcontainers/universal:2-linux
+FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
 # Lutris needs the GObject introspection (GI) bindings and the GTK/WebKit
 # typelibs to import the `gi` module and build the C extension dependencies
 # (PyGObject, pycairo, dbus-python). Install everything here so the image
 # works out of the box and tests/builds run without extra setup.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        python3-dev \
+        python3-pip \
+        libmagic1t64 \
         python3-gi \
         python3-dbus \
         python3-gi-cairo \

@@ -9,16 +9,26 @@ from gi.repository import GObject, Gtk
 from lutris import settings
 from lutris.database.games import get_game_by_field, get_games
 from lutris.game import Game
-from lutris.gui.dialogs import QuestionDialog
+from lutris.gui.dialogs import ErrorDialog, QuestionDialog
 from lutris.gui.widgets.gi_composites import GtkTemplate
 from lutris.gui.widgets.utils import get_required_main_window, get_widget_children
-from lutris.util import datapath
+from lutris.util import datapath, flatpak
 from lutris.util.jobs import AsyncCall
 from lutris.util.library_sync import LibrarySyncer
 from lutris.util.log import logger
 from lutris.util.path_cache import remove_from_path_cache
 from lutris.util.strings import get_natural_sort_key, gtk_safe, human_size
-from lutris.util.system import get_disk_size, is_removeable
+from lutris.util.system import get_disk_size, is_removeable, path_contains
+
+
+def get_installed_games_in_directory(directory: str) -> set[str]:
+    """Return the IDs of the installed games whose directory is 'directory' or anywhere
+    under it; all of these would go if 'directory' were deleted."""
+    return {
+        game["id"]
+        for game in get_games(filters={"installed": 1})
+        if game["directory"] and path_contains(directory, game["directory"])
+    }
 
 
 @GtkTemplate(ui=os.path.join(datapath.get(), "ui", "uninstall-dialog.ui"))
@@ -61,6 +71,7 @@ class UninstallDialog(Gtk.Dialog):
             self.uninstall_game_list.add(row)
             new_rows.append(row)
 
+        self.update_flatpak_checkboxes()
         self.update_deletability()
         self.update_folder_sizes(new_games)
         self.update_subtitle()
@@ -73,6 +84,30 @@ class UninstallDialog(Gtk.Dialog):
         for row in new_rows:
             row.connect("row-updated", self.on_row_updated)
 
+    def update_flatpak_checkboxes(self) -> None:
+        """Only offer to uninstall apps no installed game outside this dialog uses."""
+        rows = [row for row in self.get_game_removal_rows() if row.uninstall_flatpak_checkbox is not None]
+        if not rows:
+            return
+
+        selected_ids = {game.id for game in self.games}
+        shared_apps = set()
+        for db_game in get_games(filters={"runner": "flatpak", "installed": 1}):
+            if db_game["id"] not in selected_ids:
+                config = Game(db_game["id"]).config
+                if config:
+                    shared_apps.add(config.game_config.get("appid"))
+
+        for row in rows:
+            checkbox = row.uninstall_flatpak_checkbox
+            config = row.game.config
+            if checkbox is not None and config:
+                appid = config.game_config.get("appid")
+                visible = bool(appid and appid not in shared_apps)
+                if not visible:
+                    checkbox.set_active(False)
+                checkbox.set_visible(visible)
+
     def update_deletability(self) -> None:
         """Updates the can_delete_files property on each row; adding new rows can set this on existing rows
         (they might no longer violate the 'can't delete shared directory' rule). This also sets flags that
@@ -81,13 +116,19 @@ class UninstallDialog(Gtk.Dialog):
         self.any_protected = False
 
         def is_shared(directory: str) -> bool:
-            dir_users = set(g["id"] for g in get_games(filters={"directory": directory, "installed": 1}))
+            dir_users = get_installed_games_in_directory(directory)
             for g in self.games:
                 dir_users.discard(g.id)
             return bool(dir_users)
 
         for row in self.get_game_removal_rows():
             game = row.game
+            if game.runner_name == "flatpak" and (
+                not game.config or not flatpak.is_game_data_directory(game.directory, game.config.system_config)
+            ):
+                row.can_delete_files = False
+                self.any_protected = self.any_protected or bool(game.directory)
+                continue
             if game.is_installed and game.directory:
                 if game.config and is_removeable(game.directory, game.config.system_config):
                     shared_dir = is_shared(game.directory)
@@ -107,7 +148,7 @@ class UninstallDialog(Gtk.Dialog):
 
         for row in self.get_game_removal_rows():
             game = row.game
-            if game in new_games and game.is_installed and game.directory:
+            if game in new_games and game.is_installed and game.directory and row.can_delete_files:
                 if game.directory not in folders_seen:
                     folders_seen.add(game.directory)
                     folders_to_size.append(game.directory)
@@ -291,6 +332,53 @@ class UninstallDialog(Gtk.Dialog):
             if dlg.result != Gtk.ResponseType.YES:
                 return
 
+        flatpak_rows = [row for row in rows if row.uninstall_flatpak]
+        if flatpak_rows:
+            question = _(
+                "Uninstall the selected user Flatpak applications? "
+                "They may also be used outside Lutris. Personal data will be kept."
+            )
+            dialog = QuestionDialog(
+                {
+                    "parent": self,
+                    "question": question,
+                    "title": _("Uninstall Flatpak applications?"),
+                }
+            )
+            if dialog.result != Gtk.ResponseType.YES:
+                return
+            self.uninstall_button.set_sensitive(False)
+            self.cancel_button.set_sensitive(False)
+
+            def uninstall_apps():
+                removed = set()
+                for row in flatpak_rows:
+                    game_config = row.game.config
+                    if not game_config:
+                        raise RuntimeError(_("The game configuration is unavailable."))
+                    config = game_config.game_config
+                    ref = (
+                        config.get("appid"),
+                        config.get("arch"),
+                        config.get("branch"),
+                    )
+                    if ref not in removed:
+                        row.game.runner.uninstall_app()
+                        removed.add(ref)
+
+            def finished(_result, error):
+                if error:
+                    self.uninstall_button.set_sensitive(True)
+                    self.cancel_button.set_sensitive(True)
+                    ErrorDialog(str(error), parent=self)
+                else:
+                    self._perform_removals(rows)
+
+            AsyncCall(uninstall_apps, finished, callback_target=self)
+            return
+        self._perform_removals(rows)
+
+    def _perform_removals(self, rows):
         library_sync_enabled = settings.read_bool_setting("library_sync_enabled", True)
         games_removed_from_library = []
         library_syncer = LibrarySyncer() if library_sync_enabled else None
@@ -358,6 +446,7 @@ class GameRemovalRow(Gtk.ListBoxRow):
         super().__init__(activatable=False)
         self.game = game
         self._can_delete_files = False
+        self.uninstall_flatpak_checkbox: Gtk.CheckButton | None = None
         self.delete_files_checkbox: Gtk.CheckButton | None = None
         self.folder_size_spinner: Gtk.Spinner | None = None
         self.directory_label: Gtk.Label | None = None
@@ -374,6 +463,15 @@ class GameRemovalRow(Gtk.ListBoxRow):
         self.remove_from_library_checkbox.connect("toggled", self.on_checkbox_toggled)
         hbox.pack_end(self.remove_from_library_checkbox, False, False, 0)
 
+        if game.is_installed and game.runner_name == "flatpak":
+            game_config = game.config
+            config = game_config.game_config if game_config else {}
+            if config.get("install_type") == "user":
+                self.uninstall_flatpak_checkbox = Gtk.CheckButton(label=_("Uninstall Flatpak application"))
+                self.uninstall_flatpak_checkbox.set_no_show_all(True)
+                self.uninstall_flatpak_checkbox.set_active(False)
+                self.uninstall_flatpak_checkbox.connect("toggled", self.on_checkbox_toggled)
+                hbox.pack_end(self.uninstall_flatpak_checkbox, False, False, 0)
         if game.is_installed and self.game.directory:
             self.delete_files_checkbox = Gtk.CheckButton(label=_("Delete Files"))
             self.delete_files_checkbox.set_sensitive(False)
@@ -425,6 +523,10 @@ class GameRemovalRow(Gtk.ListBoxRow):
         if self.folder_size_spinner:
             self.folder_size_spinner.stop()
             self.folder_size_spinner.hide()
+
+    @property
+    def uninstall_flatpak(self) -> bool:
+        return bool(self.uninstall_flatpak_checkbox and self.uninstall_flatpak_checkbox.get_active())
 
     @property
     def delete_files(self) -> bool:

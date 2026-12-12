@@ -69,7 +69,6 @@ python3 -m pip install --no-compile --break-system-packages --target="$TARGET" \
     pypresence \
     PyYAML \
     requests \
-    protobuf \
     'moddb>=0.8.1' \
     setproctitle \
     pycairo \
@@ -107,30 +106,50 @@ while IFS= read -r -d '' so; do
 done < <(find "$TARGET" -maxdepth 3 \( -name '_gi*.so' -o -name '_dbus*.so' -o -name 'gi.repository*.so' \) -print0 2>/dev/null)
 echo "Passing ${#LIB_ARGS[@]} native extensions to linuxdeploy: ${LIB_ARGS[*]}"
 
-# WebKit2 is loaded lazily via gi.repository (only when the user opens a
-# service login dialog), so it never appears in any binary's NEEDED list
-# at build time. Without explicit --library hints linuxdeploy doesn't
-# bundle libwebkit2gtk-4.1 or libjavascriptcoregtk-4.1, and at runtime
-# dlopen() falls through to the host copies — invisible on Ubuntu (same
-# layout), fatal on Fedora/Arch/openSUSE (different versions, different
-# path layouts) with errors like "undefined symbol: webkit_web_context_new".
-WEBKIT_LIB_ARGS=()
-for soname in libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0; do
+# WebKit2 and GnomeDesktop are loaded lazily via gi.repository (WebKit
+# only when the user opens a service login dialog), so they never appear
+# in any binary's NEEDED list at build time. Without explicit --library
+# hints linuxdeploy doesn't bundle them, and at runtime dlopen() falls
+# through to the host copies — invisible on Ubuntu (same layout), fatal
+# on Fedora/Arch/openSUSE (different versions, different path layouts)
+# with errors like "undefined symbol: webkit_web_context_new". For
+# GnomeDesktop the typelib gets bundled anyway, so a host without
+# libgnome-desktop-3.so.20 logs a load failure and display detection
+# falls back to xrandr.
+#
+# libproxy is in the same position: only glib-networking's
+# libgiolibproxy.so GIO module needs it, and we copy the GIO modules in
+# by hand after linuxdeploy has run, so nothing walks their deps. Left
+# to the host, libproxy drags in the host libcurl, which needs newer
+# OpenSSL symbols than the libssl.so.3 we bundle and the stdlib's _ssl
+# has already loaded; the module then fails to load and GIO loses
+# libproxy's proxy configuration (the one KDE users get).
+#
+# libmagic is also dlopen()ed (by lutris/util/magic.py through ctypes),
+# but we deliberately leave it to the host. Lutris loads libmagic's
+# compiled-in default database, and that path differs between distros:
+# Ubuntu's libmagic would look for /usr/share/misc/magic.mgc, which Arch
+# doesn't have, so a bundled copy would break executable detection there.
+# The host's libmagic always comes with a matching database, and every
+# distro installs it as part of the base system (Arch's base and
+# util-linux depend on file; so does rpm).
+GI_LIB_ARGS=()
+for soname in libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0 libgnome-desktop-3.so.20 libproxy.so.1; do
     so_path="$(ldconfig -p | awk -v n="$soname" '$1 == n { print $NF; exit }')"
     if [ -n "$so_path" ] && [ -f "$so_path" ]; then
-        WEBKIT_LIB_ARGS+=(--library "$so_path")
+        GI_LIB_ARGS+=(--library "$so_path")
     else
-        echo "WARNING: $soname not found via ldconfig — WebKit dialogs will use host libs"
+        echo "WARNING: $soname not found via ldconfig — it will be loaded from the host"
     fi
 done
-echo "Passing ${#WEBKIT_LIB_ARGS[@]} WebKit libraries to linuxdeploy: ${WEBKIT_LIB_ARGS[*]}"
+echo "Passing ${#GI_LIB_ARGS[@]} GI-loaded libraries to linuxdeploy: ${GI_LIB_ARGS[*]}"
 
 linuxdeploy \
     --appdir "$APPDIR" \
     --plugin gtk \
     --executable "$APPDIR/usr/bin/python${PY_VER}" \
     "${LIB_ARGS[@]}" \
-    "${WEBKIT_LIB_ARGS[@]}" \
+    "${GI_LIB_ARGS[@]}" \
     --desktop-file "$DESKTOP_FILE" \
     --icon-file "$ICON_FILE"
 
@@ -237,12 +256,23 @@ fi
 # the host's libs at runtime — exactly the ABI mismatch we're trying to
 # avoid. Stamp them with an $ORIGIN-relative RPATH pointing at the bundled
 # $APPDIR/usr/lib so they pick up our libgirepository / libdbus / libglib.
+#
+# The stdlib's lib-dynload modules need the same treatment. linuxdeploy
+# does bundle their deps (libssl, libcrypto, libffi, liblzma, ...) into
+# usr/lib, but stamps the modules with a bare $ORIGIN, which points at
+# lib-dynload itself. That goes unnoticed wherever the host has the same
+# sonames, but on a host without them, e.g. Arch once it moved to
+# OpenSSL 4 and dropped libssl.so.3, `import ssl` fails and Lutris
+# can't start.
 LIB_DIR="$APPDIR/usr/lib"
 while IFS= read -r -d '' so; do
     rel="$(realpath --relative-to="$(dirname "$so")" "$LIB_DIR")"
     patchelf --set-rpath "\$ORIGIN/$rel" "$so"
     echo "  rpath \$ORIGIN/$rel -> $so"
-done < <(find "$TARGET" -maxdepth 3 \( -name '_gi*.so' -o -name '_dbus*.so' \) -print0 2>/dev/null)
+done < <(
+    find "$TARGET" -maxdepth 3 \( -name '_gi*.so' -o -name '_dbus*.so' -o -name '_cairo*.so' \) -print0 2>/dev/null
+    find "$APPDIR/usr/lib/python${PY_VER}/lib-dynload" -name '*.so' -print0
+)
 
 # Finally, pack the AppDir into a single-file AppImage.
 cd "$OUT"
