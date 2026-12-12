@@ -119,14 +119,6 @@ class CabInstaller:
         return (out, arch)
 
     def get_wineprefix_arch(self):
-        registry_path = os.path.join(self.prefix, "system.reg") if self.prefix else None
-        if registry_path and os.path.isfile(registry_path):
-            with open(registry_path, encoding="utf-8") as reg_file:
-                for line in reg_file.readlines():
-                    if line.startswith("#arch=win32"):
-                        return "win32"
-                    if line.startswith("#arch=win64"):
-                        return "win64"
         return detect_arch(self.prefix, self.wine_path)
 
     def get_system32_realdir(self, arch):

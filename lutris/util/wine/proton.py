@@ -3,18 +3,18 @@
 import json
 import os
 import re
-import shutil
 from collections.abc import Generator
 from gettext import gettext as _
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lutris import settings
 from lutris.exceptions import MissingExecutableError
 from lutris.monitored_command import RUNNING_COMMANDS
 from lutris.util import cache_single, system
-from lutris.util.log import logger
 from lutris.util.http import Request
 from lutris.util.linux import LINUX_SYSTEM
+from lutris.util.log import logger
 from lutris.util.steam.config import get_steamapps_dirs
 from lutris.util.strings import get_natural_sort_key
 
@@ -125,32 +125,42 @@ def is_proton_path(wine_path: str | None) -> bool:
 
 
 def ensure_vkd3d_dlls(prefix: str, wine_path: str) -> None:
-    """Ensure the Wine prefix has the libvkd3d DLLs the runner's built-in
-    wined3d depends on.
+    """Supply missing libvkd3d dependencies when switching to a bundled Wine build."""
+    from lutris.util.wine.wine import detect_prefix_arch
 
-    Proton-based runners (GE-Proton and friends) bundle these under
-    ``lib/vkd3d/{x86_64,i386}-windows/`` and expect them to be present in the
-    prefix. When a prefix was created with a different Wine build the DLLs can
-    be missing and DirectX games fail to launch with ``libvkd3d-1.dll not found``.
-    """
-    vkd3d_dir = os.path.join(os.path.dirname(os.path.dirname(wine_path)), "lib", "vkd3d")
-    if not os.path.isdir(vkd3d_dir):
+    wine = Path(wine_path)
+    if not wine.is_absolute() or wine.name not in ("wine", "wine64") or wine.parent.name != "bin":
         return
+    bundle = wine.parent.parent / "lib" / "vkd3d"
+    if not bundle.is_dir():
+        return
+    root = Path(prefix).expanduser()
+    if (root / "pfx" / "system.reg").is_file():
+        root = root / "pfx"
+    if not (root / "system.reg").is_file():
+        return
+    win64 = detect_prefix_arch(str(root)) == "win64"
+    targets = [("i386-windows", "syswow64" if win64 else "system32")]
+    if win64:
+        targets.append(("x86_64-windows", "system32"))
 
-    for arch_subdir, windows_subdir in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
-        source_dir = os.path.join(vkd3d_dir, arch_subdir)
-        if not os.path.isdir(source_dir):
+    for architecture, directory in targets:
+        target = root / "drive_c" / "windows" / directory
+        if not target.is_dir() or target.is_symlink():
             continue
-        destination_dir = os.path.join(prefix, "drive_c", "windows", windows_subdir)
-        os.makedirs(destination_dir, exist_ok=True)
-        for filename in os.listdir(source_dir):
-            if not filename.endswith(".dll"):
+        for source in (bundle / architecture).glob("libvkd3d*.dll"):
+            if not source.is_file():
                 continue
-            destination = os.path.join(destination_dir, filename)
-            if not os.path.exists(destination):
-                shutil.copy2(os.path.join(source_dir, filename), destination)
-                logger.info("Copied %s to the Wine prefix", filename)
-                
+            # As with Proton's own links, prefix cleanup can remove these when
+            # the runner is uninstalled. Never overwrite an existing DLL or link.
+            try:
+                (target / source.name).symlink_to(source)
+            except FileExistsError:
+                continue
+            except OSError as ex:
+                logger.warning("Cannot link %s in %s: %s", source.name, target, ex)
+
+
 def is_wine_only_prefix(prefix_path: str | None) -> bool:
     """True if prefix_path holds a Wine prefix that Proton has never run in; umu and
     Proton leave 'tracked_files' and 'version' files in the prefixes they manage."""

@@ -2,11 +2,7 @@
 
 import logging
 
-try:
-    from nose2.events import MatchPathEvent, Plugin
-except ImportError:
-    MatchPathEvent = object  # type: ignore
-    Plugin = object  # type: ignore
+from nose2.events import MatchPathEvent, Plugin
 
 TEST_TO_SKIP = ["_test_dialogs.py"]
 
@@ -22,7 +18,7 @@ class ExcludeTestCI(Plugin):
         "Skip Test that cannot run on CI due to various reason (missing display, graphics cards, etc...)",
     )
 
-    def matchPath(self, event: "MatchPathEvent") -> bool:
+    def matchPath(self, event: MatchPathEvent) -> bool:
         if event.name in TEST_TO_SKIP:
             log.info(f'Skipping test for module "{event.name}')
             event.handled = True

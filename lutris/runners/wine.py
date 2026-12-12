@@ -3,7 +3,7 @@
 # pylint: disable=too-many-lines
 import os
 import shlex
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +11,7 @@ from lutris import runtime, settings
 from lutris.config import LutrisConfig, is_option_visible
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import (
+    DirectoryNotFoundError,
     EsyncLimitError,
     FsyncUnsupportedError,
     MisconfigurationError,
@@ -54,9 +55,11 @@ from lutris.util.wine.prefix import DEFAULT_DLL_OVERRIDES, WinePrefixManager, fi
 from lutris.util.wine.vkd3d import VKD3DManager
 from lutris.util.wine.wine import (
     GE_PROTON_LATEST,
+    WINE_DEFAULT_ARCH,
     WINE_PATHS,
     are_wine_versions_cached,
     detect_arch,
+    find_wine_runner_dir_for_version,
     get_default_wine_version,
     get_installed_wine_versions,
     get_overrides_env,
@@ -779,7 +782,11 @@ class wine(Runner):
         Get it from the config or detect it from the prefix"""
         arch = self._wine_arch or self.game_config.get("arch") or "auto"
         if arch not in ("win32", "win64"):
-            arch = detect_arch(self.prefix_path, self.get_executable())
+            prefix_path = self.prefix_path
+            if prefix_path:
+                arch = detect_arch(prefix_path, self.get_executable())
+            else:
+                arch = WINE_DEFAULT_ARCH
         return arch
 
     def get_runner_version(self, version: str | None = None) -> "RunnerVersionDict | None":
@@ -894,6 +901,10 @@ class wine(Runner):
 
         return command
 
+    def supports_version_install(self) -> bool:
+        """Wine supports install/uninstall by version"""
+        return True
+
     def check_installed(self, version: str | None = None, fallback: bool = True, **kwargs) -> bool:
         """Check if Wine is installed, optionally checking for a specific version."""
         try:
@@ -903,6 +914,22 @@ class wine(Runner):
             return bool(get_installed_wine_versions())
         except MisconfigurationError:
             return False
+
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
+        """Uninstalls wine runner with the specific version string if installed
+        Invokes the uninstall_callback on successful of the removal of the runner
+
+        If the runner directory does not exist, raises a DirectoryNotFoundError
+        If there is an error removing the runner directory, the TrashPortal raises a RuntimeError
+        """
+        if not version:
+            return super().uninstall(uninstall_callback)
+
+        runner_path = find_wine_runner_dir_for_version(version)
+        if runner_path and os.path.isdir(runner_path):
+            system.remove_folder(runner_path, completion_function=uninstall_callback)
+        else:
+            raise DirectoryNotFoundError(directory=runner_path)
 
     def is_installed_for(self, interpreter):
         try:
@@ -923,7 +950,7 @@ class wine(Runner):
 
     def install(self, install_ui_delegate, version=None, callback=None):
         if is_missing_ge_proton_release(version):
-            self.install_ge_proton(install_ui_delegate, version, callback=callback)
+            self.install_ge_proton(install_ui_delegate, version or "", callback=callback)
             return
         # umu manages Proton on demand; these versions have no downloadable Wine build,
         # so "installing" one is a no-op. Skipping here keeps the installer flow, the
@@ -1050,7 +1077,6 @@ class wine(Runner):
             config=self,
             env=self.get_env(os_env=True),
             runner=self,
-            arch=self.wine_arch,
         )
 
     def run_wineexec(self, *args):
@@ -1221,10 +1247,9 @@ class wine(Runner):
                 logger.warning("No valid prefix detected in %s, creating one...", prefix_path)
                 create_prefix(prefix_path, wine_path=self.get_executable(), arch=self.wine_arch, runner=self)
 
-            proton.ensure_vkd3d_dlls(prefix_path, self.get_executable())
-
             prefix_manager = WinePrefixManager(prefix_path)
             prefix_manager.cleanup_broken_symlinks()
+            proton.ensure_vkd3d_dlls(prefix_path, self.get_executable())
             if self.runner_config.get("autoconf_joypad", False):
                 prefix_manager.configure_joypads()
             prefix_manager.create_user_symlinks()
@@ -1279,7 +1304,7 @@ class wine(Runner):
         logger.info("Waiting %d seconds for client to be ready", wait_time)
         time.sleep(wait_time)
 
-    def get_dll_managers(self, enabled_only=False, wine_path=None):
+    def get_dll_managers(self, enabled_only=False):
         """Returns the DLL managers in a dict; the keys are the managers themselves,
         and the values are the enabled flags for them. If 'enabled_only' is true,
         only enabled managers are returned, so disabled managers are not created."""
@@ -1292,7 +1317,7 @@ class wine(Runner):
         ]
 
         managers = {}
-        wine_exe = wine_path or self.get_executable()
+        wine_exe = self.get_executable()
         is_proton = proton.is_proton_path(wine_exe) or proton.is_umu_path(wine_exe)
 
         for manager_class, enabled_option, version_option in manager_classes:
@@ -1323,7 +1348,7 @@ class wine(Runner):
             overrides = {}
         return overrides
 
-    def get_env(self, os_env=False, disable_runtime=False, wine_path=None):
+    def get_env(self, os_env=False, disable_runtime=False):
         """Return environment variables used by the game"""
         # Always false to runner.get_env, the default value
         # of os_env is inverted in the wine class,
@@ -1341,7 +1366,7 @@ class wine(Runner):
                 env["DXVK_LOG_LEVEL"] = "debug"
                 env["UMU_LOG"] = "debug"
         env["WINEARCH"] = self.wine_arch
-        wine_exe = wine_path or self.get_executable()
+        wine_exe = self.get_executable()
         is_proton = proton.is_proton_path(wine_exe) or proton.is_umu_path(wine_exe)
 
         wine_config_version = self.read_version_from_config()
@@ -1424,7 +1449,7 @@ class wine(Runner):
             if self.runner_config.get("proton_hdr"):
                 env["PROTON_ENABLE_HDR"] = "1"
 
-        for dll_manager in self.get_dll_managers(enabled_only=True, wine_path=wine_path):
+        for dll_manager in self.get_dll_managers(enabled_only=True):
             self.dll_overrides.update(dll_manager.get_enabling_dll_overrides())
 
         overrides = self.get_dll_overrides()

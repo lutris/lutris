@@ -449,14 +449,13 @@ class CommandsMixin:
         else:
             return_code = "0"
 
+        if runner_name == "flatpak" and "appid" not in data:
+            data = {**data, "appid": self.installer.script.get("game", {}).get("appid", "")}
+
         if runner_name.startswith("wine"):
             data["wine_path"] = self.get_wine_path()
             data["prefix"] = data.get("prefix") or self.installer.script.get("game", {}).get("prefix") or "$GAMEDIR"
-            data["arch"] = (
-                data.get("arch")
-                or self.installer.script.get("game", {}).get("arch")
-                or detect_arch(data["prefix"], data["wine_path"])
-            )
+            data["arch"] = data.get("arch") or self.installer.script.get("game", {}).get("arch") or "auto"
             if task_name == "wineexec":
                 data["env"] = self.script_env
 
@@ -473,6 +472,10 @@ class CommandsMixin:
             else:
                 value = self._substitute(data[key])
             data[key] = value
+
+        # Resolve path aliases before inspecting an existing Wine prefix.
+        if runner_name.startswith("wine") and data["arch"] in ("", "auto"):
+            data["arch"] = detect_arch(data["prefix"], data["wine_path"])
 
         task = import_task(runner_name, task_name)
 
@@ -494,6 +497,9 @@ class CommandsMixin:
             if command.return_code not in (normalize_accepted_return_code(command.accepted_return_code), "0"):
                 raise ScriptingError(_("Command exited with code %s") % command.return_code)
 
+            finish = getattr(command, "finish_installation", None)
+            if finish:
+                finish(self)
             self._iter_commands()
             return False
         return True  # keep checking
