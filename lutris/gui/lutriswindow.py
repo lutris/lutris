@@ -11,7 +11,7 @@ from gettext import ngettext
 from typing import cast
 from urllib.parse import unquote, urlparse
 
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from lutris import services, settings
 from lutris.api import (
@@ -1212,12 +1212,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         size = widget.get_size()
         if not self.maximized:
             self.window_size = size
-        # A size request is a minimum and would keep the window wide (#7075); grow
-        # the natural width instead, counted in GtkEntry's own char units.
-        metrics = self.search_entry.get_pango_context().get_metrics(None, None)
-        char_width = max(metrics.get_approximate_char_width(), metrics.get_approximate_digit_width())
-        char_pixels = max(1, (char_width + Pango.SCALE - 1) // Pango.SCALE)
-        self.search_entry.set_max_width_chars(min(max(50, size[0] - 470), 800) // char_pixels)
 
     def on_window_delete(self, *_args):
         app = self.application
