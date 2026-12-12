@@ -318,6 +318,7 @@
                 <property name="halign">center</property>
                 <property name="valign">center</property>
                 <property name="width-chars">30</property>
+                <property name="max-width-chars">90</property>
                 <property name="placeholder-text" translatable="yes">Search games</property>
                 <signal name="key-press-event" handler="on_search_entry_key_press" swapped="no"/>
                 <signal name="search-changed" handler="on_search_entry_changed" swapped="no"/>
