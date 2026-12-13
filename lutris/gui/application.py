@@ -1071,9 +1071,7 @@ class LutrisApplication(Gtk.Application):
                 )
                 return
 
-            if runner.is_installed(
-                flatpak_allowed=not version, suppress_allowed=False, fallback=False, **install_kwargs
-            ):
+            if runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
                 print(_("'%s%s' is already installed.") % (runner_name, version_str))
             else:
                 # libretro.install uses the "version" arg to pass in the core name
@@ -1107,9 +1105,7 @@ class LutrisApplication(Gtk.Application):
                 % (runner_name, runner_name)
             )
             return
-        if not runner.is_installed(
-            flatpak_allowed=not version, suppress_allowed=False, fallback=False, **install_kwargs
-        ):
+        if not runner.is_installed(suppress_allowed=False, fallback=False, **install_kwargs):
             print(_("Runner '%s%s' is not installed.") % (runner_name, version_str))
             return
         if not runner.can_uninstall():

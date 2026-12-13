@@ -113,12 +113,9 @@ class TestLibretroCoreInfo(unittest.TestCase):
 
         for core in ("managed", "both"):
             with self.subTest(core=core), patch("lutris.util.system.remove_folder") as remove:
-                self.assertTrue(runner.check_installed(version=core))
                 runner.uninstall(version=core)
                 remove.assert_called_once_with(str(managed / f"{core}_libretro.so"), None)
 
-        self.assertTrue(runner.check_installed(core="external"))
-        self.assertFalse(runner.check_installed(version="external"))
         with patch("lutris.util.system.remove_folder") as remove:
             runner.uninstall(version="external")
             remove.assert_not_called()

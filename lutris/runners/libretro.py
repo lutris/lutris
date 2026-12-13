@@ -279,14 +279,12 @@ class libretro(Runner):
                 return os.path.expanduser(libretro_directory)
         return lutris_cores_folder
 
-    def get_core_path(self, core, *, managed_only=False):
+    def get_core_path(self, core):
         """Prefer the configured core, falling back to the copy installed by Lutris."""
         core_filename = "{}_libretro.so".format(core)
-        managed = os.path.join(get_default_config_path("cores"), core_filename)
-        if managed_only:
-            return managed
         configured = os.path.join(self.get_cores_directory(), core_filename)
-        if configured != managed and not os.path.isfile(configured) and os.path.isfile(managed):
+        managed = os.path.join(get_default_config_path("cores"), core_filename)
+        if not os.path.isfile(configured) and os.path.isfile(managed):
             return managed
         return configured
 
@@ -294,9 +292,7 @@ class libretro(Runner):
         return self.game_config["core"]
 
     def check_installed(self, core=None, **kwargs) -> bool:
-        # The CLI uses version to install or remove a core in Lutris's own directory.
-        if version := kwargs.get("version"):
-            return os.path.isfile(self.get_core_path(version, managed_only=True))
+        core = core or kwargs.get("version")
         if not core and self.has_explicit_config and self.game_config.get("core"):
             core = self.game_config["core"]
         if not core or self.runner_config.get("runner_executable"):
@@ -343,7 +339,7 @@ class libretro(Runner):
         if not version:
             return super().uninstall(uninstall_callback)
 
-        core_so_path = self.get_core_path(version, managed_only=True)
+        core_so_path = os.path.join(get_default_config_path("cores"), "{}_libretro.so".format(version))
         if os.path.isfile(core_so_path):
             system.remove_folder(core_so_path, uninstall_callback)
 
