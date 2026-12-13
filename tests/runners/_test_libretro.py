@@ -62,6 +62,32 @@ class TestLibretroCoreInfo(unittest.TestCase):
         self.write_core_info("puae", "Amiga")
         self.assertEqual(self.get_platform("puae"), "Amiga")
 
+    def test_prelaunch_installs_firmware_in_configured_system_directory(self):
+        root = Path(self.temp_dir.name)
+        bios = root / "bios"
+        bios.mkdir()
+        (bios / "source.bin").write_bytes(b"test")
+        system_dir = root / "custom system"
+        config = root / "retroarch.cfg"
+        config.write_text(f'system_directory = "{system_dir}"\n')
+        info = Path(self.retroarch_dir) / "info" / "test_libretro.info"
+        info.parent.mkdir()
+        info.write_text(
+            'firmware_count = "1"\n'
+            'firmware0_path = "firmware.bin"\n'
+            'notes = "(!) firmware.bin (md5): 098f6bcd4621d373cade4e832627b4f6"\n'
+        )
+        runner = libretro()
+        runner.config = MagicMock(game_config={"core": "test"}, runner_config={"config_file": str(config)})
+        with (
+            patch.object(libretro_module, "LutrisConfig") as lutris_config,
+            patch("lutris.util.retroarch.firmware.FIRMWARE_CACHE_PATH", str(root / "bios-files.json")),
+        ):
+            lutris_config.return_value.raw_system_config = {"bios_path": str(bios)}
+            runner.prelaunch()
+
+        self.assertEqual((system_dir / "firmware.bin").read_bytes(), b"test")
+
     @patch("lutris.runners.libretro.requests.get")
     def test_failed_download_is_not_cached(self, mock_get):
         mock_get.side_effect = requests.ConnectionError("Read timed out.")
