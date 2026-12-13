@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -119,6 +120,57 @@ class TestWineTask(TestCase):
             interpreter.task({"name": "eject_disc"})
         wineexec.assert_called_once()
         self.assertEqual(wineexec.call_args.kwargs["arch"], "win32")
+
+    def test_task_env_merges_over_script_env(self):
+        """Every wine task gets system/env from the script, with the task's 'env' overriding it."""
+        installer = {
+            "script": {"game": {"arch": "win64"}, "system": {"env": {"SHARED": "script", "SCRIPT_ONLY": "$GAMEDIR"}}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        for task_name in ("wineexec", "winecfg", "set_regedit"):
+            with (
+                self.subTest(task=task_name),
+                patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                patch.object(interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", "/g")),
+                patch("lutris.installer.commands.import_task") as import_task,
+            ):
+                interpreter.task({"name": task_name, "env": {"SHARED": "task", "TASK_ONLY": "$GAMEDIR"}})
+                self.assertEqual(
+                    import_task.return_value.call_args.kwargs["env"],
+                    {"SHARED": "task", "SCRIPT_ONLY": "/g", "TASK_ONLY": "/g"},
+                )
+
+    def test_detects_architecture_after_prefix_substitution(self):
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        with tempfile.TemporaryDirectory() as prefix:
+            with open(os.path.join(prefix, "system.reg"), "w", encoding="utf-8") as registry:
+                registry.write("WINE REGISTRY Version 2\n#arch=win32\n")
+
+            for params, expected in (({}, "win32"), ({"arch": "auto"}, "win32"), ({"arch": "win64"}, "win64")):
+                with (
+                    self.subTest(params=params),
+                    patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                    patch.object(
+                        interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", prefix)
+                    ),
+                    patch("lutris.runners.commands.wine.wineexec") as wineexec,
+                ):
+                    interpreter.task({"name": "eject_disc", **params})
+                    self.assertEqual(wineexec.call_args.kwargs["prefix"], prefix)
+                    self.assertEqual(wineexec.call_args.kwargs["arch"], expected)
 
 
 class TestMonitorTaskReturnCode(TestCase):

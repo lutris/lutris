@@ -1,13 +1,35 @@
 lutris (0.5.24) jammy; urgency=medium
 
+  * Port the user interface to GTK 4; Lutris now requires GTK 4 and WebKitGTK 6.0
+  * Add an editor for launch configs to the Game Options tab of the game configuration
   * Add personal notes to games
-  * Show a game's categories in the game bar, as links to each category's view
-  * Allow local install scripts to use files on disk ('file:' URLs, absolute paths and $SCRIPTDIR)
-  * Ask before an install script writes outside the game directory
-  * Only let install scripts run installer commands, not other internal methods
-  * Add Indonesian translation
   * Hide Flatpak emulators and other runners installed outside of Lutris until you choose to use them;
     this replaces the "Visible in Side Panel" option, so runners Lutris installed can no longer be hidden
+  * Show a game's categories in the game bar, as links to each category's view
+  * Offer an 'Auto' choice for gamescope and Wine virtual desktop resolutions
+  * Add a Flatpak 'install_flatpak' installer task, from Flathub or a downloaded bundle
+  * Install specific Wine versions and libretro cores from the command line ('wine:<version>', 'libretro:<core>')
+  * Select the file, not just its folder, when opening a location in the file manager
+  * Provide the script's environment variables to all Wine installer tasks, merged with any the task sets itself
+  * Use RetroArch's system directory for libretro firmware
+  * Keep the MAME config in the runner's folder instead of creating ~/.mame
+  * Drop the python-magic and protobuf dependencies
+  * Keep the previous service library when reloading it fails
+  * Keep GOG credentials when the token can't be refreshed because GOG is unreachable
+  * Explain why gogdl failed in its error message
+  * Fix itch.io collections being cut short after the first pages
+  * Fix Steam re-importing games installed by a Lutris installer
+  * Fix a service sync relabelling games that belong to another service
+  * Fix games being added twice when the Lutris.net library lists them twice
+  * Fix Wine versions without an architecture not being found, and 'system' Wine being treated as missing
+  * Fix installers ignoring the architecture of an existing Wine prefix
+  * Fix the 'eject_disc' installer task
+  * Fix 'Delete Files' on Flatpak games; it now trashes the game directory and never touches Flatpak's own
+  * Keep user-made links when removing Wine desktop integration
+  * Fix the main window not shrinking back after being maximized
+  * Allow local install scripts to use files on disk ('file:' URLs, absolute paths and $SCRIPTDIR)
+  * Ask before an install script writes outside the game directory
+  * Add Indonesian translation
 
  -- Mathieu Comandon <mathieucomandon@gmail.com>  Thu, 03 Dec 2026 12:00:00 -0800
 

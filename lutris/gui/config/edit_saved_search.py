@@ -12,6 +12,7 @@ from lutris.database import saved_searches
 from lutris.database.saved_searches import SavedSearch
 from lutris.exceptions import InvalidSearchTermError
 from lutris.gui.dialogs import QuestionDialog, SavableModelessDialog
+from lutris.gui.widgets.common import KeyValueDropDown
 from lutris.gui.widgets.stock_icon_image import StockIconImage
 from lutris.search import FLAG_TEXTS, GameSearch
 from lutris.search_predicate import AndPredicate, SearchPredicate, format_flag
@@ -39,11 +40,11 @@ class SearchFiltersBox(Gtk.Box):
         self.search = self.saved_search.search
 
         self.set_homogeneous(False)
-        self.set_margin_top(20)
-        self.set_margin_bottom(20)
-        self.set_margin_start(20)
-        self.set_margin_end(20)
-        self.set_spacing(10)
+        self.set_margin_top(12)
+        self.set_margin_bottom(12)
+        self.set_margin_start(12)
+        self.set_margin_end(12)
+        self.set_spacing(4)
 
         self.name_entry = self._add_entry_box(
             _("Name"),
@@ -58,53 +59,59 @@ class SearchFiltersBox(Gtk.Box):
         self.predicate_widget_functions: dict[str, Callable[[SearchPredicate], None]] = {}
         self.updating_predicate_widgets = False
 
-        predicates_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        predicates_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
 
-        self.flags_grid = Gtk.Grid(row_spacing=6, column_spacing=6)
+        self.flags_grid = Gtk.Grid(row_spacing=2, column_spacing=6)
         self._add_flag_widgets()
 
-        categories_scrolled_window = Gtk.ScrolledWindow(visible=True)
+        categories_scrolled_window = Gtk.ScrolledWindow()
         categories_scrolled_window.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        categories_frame = Gtk.Frame(visible=True)
-        categories_frame.get_style_context().add_class("info-frame")
-        categories_frame.add(categories_scrolled_window)
+        categories_frame = Gtk.Frame()
+        categories_frame.add_css_class("info-frame")
+        categories_frame.set_child(categories_scrolled_window)
         self.categories_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        categories_scrolled_window.add(self.categories_box)
+        categories_scrolled_window.set_child(self.categories_box)
         categories_frame_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        categories_frame_box.pack_start(Gtk.Label(label=_("Categories"), halign=Gtk.Align.START), False, False, 0)
-        categories_frame_box.pack_start(categories_frame, True, True, 0)
+        categories_frame_box.append(Gtk.Label(label=_("Categories"), halign=Gtk.Align.START))
+        categories_frame.set_hexpand(True)
+        categories_frame.set_vexpand(True)
+        categories_frame_box.append(categories_frame)
 
         self._add_category_widgets()
 
         self.update_predicate_widgets()
 
-        predicates_box.pack_start(self.flags_grid, False, False, 0)
-        predicates_box.pack_start(categories_frame_box, True, True, 0)
-        self.pack_start(predicates_box, True, True, 0)
-
-        self.show_all()
+        predicates_box.append(self.flags_grid)
+        categories_frame_box.set_hexpand(True)
+        categories_frame_box.set_vexpand(True)
+        predicates_box.append(categories_frame_box)
+        predicates_box.set_hexpand(True)
+        predicates_box.set_vexpand(True)
+        self.append(predicates_box)
 
     def _add_entry_box(
         self, label: str, text: str, button_icon_names: list[str] | None = None, clicked: Callable | None = None
     ) -> Gtk.Entry:
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        entry_label = Gtk.Label(label=label)
-        entry_label.set_alignment(0, 0.5)
+        entry_label = Gtk.Label(label=label, xalign=0)
+        entry_label.set_halign(Gtk.Align.START)
         entry_label.set_size_request(120, -1)
         entry = Gtk.Entry()
         entry.set_text(text)
-        hbox.pack_start(entry_label, False, False, 0)
-        hbox.pack_start(entry, True, True, 0)
+        hbox.append(entry_label)
+        entry.set_hexpand(True)
+        entry.set_vexpand(True)
+        hbox.append(entry)
 
         if button_icon_names:
             button = Gtk.Button()
-            button.set_image(StockIconImage(button_icon_names, icon_size=Gtk.IconSize.BUTTON))
-            button.get_style_context().add_class("circular")
+            button.set_child(StockIconImage(button_icon_names))
+            button.add_css_class("circular")
             if clicked:
                 button.connect("clicked", clicked)
-            hbox.pack_end(button, False, False, 0)
+            hbox.append(button)
 
-        self.pack_start(hbox, False, False, 0)
+        self.append(hbox)
         return entry
 
     def on_search_entry_changed(self, _widget):
@@ -162,8 +169,7 @@ class SearchFiltersBox(Gtk.Box):
             else:
                 combobox.set_active_id("")
 
-        label = Gtk.Label(label=caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER)
-        label.set_alignment(0, 0.5)
+        label = Gtk.Label(label=caption, halign=Gtk.Align.START, valign=Gtk.Align.CENTER, xalign=0)
         label.set_size_request(120, -1)
         self.flags_grid.attach(label, 0, row, 1, 1)
 
@@ -237,7 +243,7 @@ class SearchFiltersBox(Gtk.Box):
                 self._add_category_widget(category_name, category_name)
 
     def _add_category_widget(self, caption, category_name):
-        checkbox = Gtk.CheckButton(caption)
+        checkbox = Gtk.CheckButton(label=caption)
 
         def on_checkbox_toggled(_widget):
             if not self.updating_predicate_widgets:
@@ -254,25 +260,17 @@ class SearchFiltersBox(Gtk.Box):
             checkbox.set_active(matched)
 
         self.predicate_widget_functions[checkbox] = populate_widget
-        self.categories_box.pack_start(checkbox, False, False, 0)
+        self.categories_box.append(checkbox)
         checkbox.connect("toggled", on_checkbox_toggled)
 
     def _create_combobox(self, options):
-        liststore = Gtk.ListStore(str, str)
-
-        for option in options:
-            liststore.append(option)
-
-        combobox = Gtk.ComboBox.new_with_model(liststore)
-        combobox.set_entry_text_column(0)
-        combobox.set_id_column(1)
-        combobox.set_halign(Gtk.Align.START)
-        combobox.set_valign(Gtk.Align.CENTER)
-        combobox.set_size_request(240, -1)
-        renderer_text = Gtk.CellRendererText()
-        combobox.pack_start(renderer_text, True)
-        combobox.add_attribute(renderer_text, "text", 0)
-        return combobox
+        dropdown = KeyValueDropDown()
+        dropdown.set_halign(Gtk.Align.START)
+        dropdown.set_valign(Gtk.Align.CENTER)
+        dropdown.set_size_request(240, -1)
+        for label, item_id in options:
+            dropdown.append(item_id, label)
+        return dropdown
 
     @property
     def search_name(self):
@@ -323,11 +321,13 @@ class EditSavedSearchDialog(SavableModelessDialog):
         content_area = self.get_content_area()
         content_area.set_homogeneous(False)
         content_area.set_spacing(10)
-        content_area.pack_start(self.filter_box, True, True, 0)
+        self.filter_box.set_hexpand(True)
+        self.filter_box.set_vexpand(True)
+        content_area.append(self.filter_box)
 
-        delete_button = self.add_styled_button(Gtk.STOCK_DELETE, Gtk.ResponseType.NONE, css_class="destructive-action")
+        delete_button = self.add_styled_button(_("Delete"), Gtk.ResponseType.NONE, css_class="destructive-action")
         delete_button.connect("clicked", self.on_delete_clicked)
-        delete_button.show() if self.saved_search.saved_search_id else delete_button.hide()
+        delete_button.set_visible(bool(self.saved_search.saved_search_id))
 
     def on_save(self, button: Gtk.Button) -> None:
         """Save game info and destroy widget."""

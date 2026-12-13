@@ -11,12 +11,21 @@ from lutris import settings
 from lutris.config import LutrisConfig, find_option, make_game_config_id, rename_config
 from lutris.game import Game
 from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
-from lutris.gui.config.boxes import GameBox, RunnerBox, SystemConfigBox
+from lutris.gui.config.boxes import RunnerBox, SystemConfigBox
+from lutris.gui.config.game_config_box import GameBox
 from lutris.gui.config.game_info_box import GameInfoBox
 from lutris.gui.config.widget_generator import WidgetWarningMessageBox
-from lutris.gui.dialogs import DirectoryDialog, ErrorDialog, QuestionDialog, SavableModelessDialog, display_error
+from lutris.gui.dialogs import (
+    Dialog,
+    DirectoryDialog,
+    ErrorDialog,
+    QuestionDialog,
+    SavableModelessDialog,
+    display_error,
+)
 from lutris.gui.dialogs.delegates import DialogInstallUIDelegate
 from lutris.gui.dialogs.move_game import MoveDialog
+from lutris.gui.widgets.common import KeyValueDropDown
 from lutris.gui.widgets.notifications import send_notification
 from lutris.runners import import_runner
 from lutris.services.lutris import download_lutris_media
@@ -38,7 +47,6 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         super().__init__(title, parent=parent, border_width=0)
         self.config_level = config_level
         self.set_default_size(DIALOG_WIDTH, DIALOG_HEIGHT)
-        self.vbox.set_border_width(0)
 
         self.notebook: Gtk.Notebook = None
 
@@ -64,16 +72,18 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
     @staticmethod
     def build_scrolled_window(widget: Gtk.Widget) -> Gtk.ScrolledWindow:
         """Return a scrolled window containing config widgets"""
-        scrolled_window = Gtk.ScrolledWindow(visible=True)
+        scrolled_window = Gtk.ScrolledWindow()
         scrolled_window.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scrolled_window.add(widget)
+        scrolled_window.set_child(widget)
         return scrolled_window
 
     def build_notebook(self) -> None:
-        self.notebook = Gtk.Notebook(visible=True)
+        self.notebook = Gtk.Notebook()
         self.notebook.set_show_border(False)
         self.notebook.connect("switch-page", self.on_notebook_switch_page)
-        self.vbox.pack_start(self.notebook, True, True, 0)
+        self.notebook.set_hexpand(True)
+        self.notebook.set_vexpand(True)
+        self.vbox.append(self.notebook)
 
     def on_notebook_switch_page(self, notebook: Gtk.Notebook, page: Gtk.Widget, index: int) -> None:
         generator = self.notebook_page_generators.get(index)
@@ -123,11 +133,11 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         """Explicitly shows or hides the search entry; can also update the placeholder text."""
         header_bar = self.get_header_bar()
         if show_search and self.search_entry:
-            header_bar.set_custom_title(self.search_entry)
+            header_bar.set_title_widget(self.search_entry)
             self.search_entry.set_placeholder_text(placeholder_text or self.get_search_entry_placeholder())
             self.search_entry.set_tooltip_markup(tooltip_markup)
         else:
-            header_bar.set_custom_title(None)
+            header_bar.set_title_widget(None)
 
     def get_search_entry_placeholder(self) -> str:
         if self.game and self.game.name:
@@ -149,6 +159,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             return
         move_dialog = MoveDialog(self.game, new_location.folder, parent=self)
         move_dialog.connect("game-moved", self.on_game_moved)
+        move_dialog.present()
         move_dialog.move()
 
     def on_game_moved(self, dialog: MoveDialog) -> None:
@@ -180,7 +191,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self.game_box = self._build_options_tab(
                 _("Game options"),
                 lambda: GameBox(self.config_level, self.lutris_config, self.game),
-                advanced=has_advanced(self.game),
+                # Override advanced visibility to True, since the Launch Configs will be editable by this tab
+                advanced=True,
                 searchable=is_searchable(self.game),
             )
         elif self.runner_name:
@@ -244,19 +256,18 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
     def build_header_bar(self) -> None:
         self.search_entry = Gtk.SearchEntry(width_chars=30, placeholder_text=_("Search options"))
         self.search_entry.connect("search-changed", self.on_search_entry_changed)
-        self.search_entry.show_all()
 
         # Advanced settings toggle
-        switch_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5, no_show_all=True, visible=True)
+        switch_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         switch_box.set_tooltip_text(_("Show advanced options"))
 
-        switch_label = Gtk.Label(label=_("Advanced"), no_show_all=True, visible=True)
-        switch = Gtk.Switch(no_show_all=True, visible=True, valign=Gtk.Align.CENTER)
-        switch.set_state(settings.read_setting("show_advanced_options") == "True")
+        switch_label = Gtk.Label(label=_("Advanced"))
+        switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        switch.set_active(settings.read_setting("show_advanced_options") == "True")
         switch.connect("state-set", lambda _w, s: self.on_show_advanced_options_toggled(bool(s)))
 
-        switch_box.pack_start(switch_label, False, False, 0)
-        switch_box.pack_end(switch, False, False, 0)
+        switch_box.append(switch_label)
+        switch_box.append(switch)
 
         header_bar = self.get_header_bar()
 
@@ -298,11 +309,11 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if self.game_box:
             self.game_box.filter = value
 
-    def on_runner_changed(self, widget: Gtk.ComboBox) -> None:
+    def on_runner_changed(self, widget: KeyValueDropDown) -> None:
         """Action called when runner drop down is changed."""
-        new_runner_index = widget.get_active()
+        new_runner_id = widget.get_active_id() or ""
         game_info_box = self.info_box
-        if game_info_box.runner_index and new_runner_index != game_info_box.runner_index:
+        if game_info_box.runner_id and new_runner_id != game_info_box.runner_id:
             dlg = QuestionDialog(
                 {
                     "parent": self,
@@ -316,30 +327,29 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             )
 
             if dlg.result == Gtk.ResponseType.YES:
-                self._switch_runner(widget, new_runner_index)
+                self._switch_runner(widget, new_runner_id)
             else:
                 # Revert the dropdown menu to the previously selected runner
-                widget.set_active(game_info_box.runner_index)
+                widget.set_active_id(game_info_box.runner_id)
         else:
-            self._switch_runner(widget, new_runner_index)
+            self._switch_runner(widget, new_runner_id)
 
-    def _switch_runner(self, widget: Gtk.ComboBox, new_runner_index: int) -> None:
+    def _switch_runner(self, widget: KeyValueDropDown, new_runner_id: str) -> None:
         """Rebuilds the UI on runner change"""
         current_page = self.notebook.get_current_page()
         game_info_box = self.info_box
-        game_info_box.runner_index = new_runner_index
-        if new_runner_index == 0:
+        game_info_box.runner_id = new_runner_id
+        if not new_runner_id:
             logger.info("No runner selected, resetting configuration")
             self.runner_name = None
             # Like AddGameDialog with no runner: the system options still need a config.
             self.lutris_config = LutrisConfig(level="game")
         else:
-            runner_name = widget.get_model()[new_runner_index][1]
-            if runner_name == self.runner_name:
+            if new_runner_id == self.runner_name:
                 logger.debug("Runner unchanged, not creating a new config")
                 return
-            logger.info("Creating new configuration with runner %s", runner_name)
-            self.runner_name = runner_name
+            logger.info("Creating new configuration with runner %s", new_runner_id)
+            self.runner_name = new_runner_id
             self.lutris_config = LutrisConfig(runner_slug=self.runner_name, level="game")
         self._rebuild_tabs()
         self.notebook.set_current_page(current_page)
@@ -353,9 +363,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         self._build_game_tab()
         self._build_runner_tab()
         self._build_system_tab()
-        self.show_all()
 
-    def on_response(self, _widget: Gtk.Dialog, response: Gtk.ResponseType) -> None:
+    def on_response(self, _widget: Dialog, response: Gtk.ResponseType) -> None:
         if response in (Gtk.ResponseType.CANCEL, Gtk.ResponseType.DELETE_EVENT):
             # Reload the config to clean out any changes we may have made
             if self.game:
@@ -455,8 +464,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             self.game.runner.extract_icon(game_info_box.slug)
 
         self.game.save()
-        self.destroy()
         self.saved = True
+        self.response(Gtk.ResponseType.OK)
         return True  # stop signal propagation
 
 

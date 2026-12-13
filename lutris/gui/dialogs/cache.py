@@ -9,17 +9,23 @@ from lutris.gui.widgets.common import FileChooserEntry
 
 class CacheConfigurationDialog(ModalDialog):
     def __init__(self, parent=None):
-        super().__init__(_("Download cache configuration"), parent=parent, flags=Gtk.DialogFlags.MODAL, border_width=10)
+        super().__init__(_("Download cache configuration"), parent=parent, border_width=10)
         self.timer_id = None
         self.set_size_request(480, 150)
 
         self.cache_path = get_custom_cache_path() or ""
-        self.get_content_area().add(self.get_cache_config())
+        self.get_content_area().append(self.get_cache_config())
 
-        self.add_button(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL)
-        self.add_default_button(Gtk.STOCK_OK, Gtk.ResponseType.OK)
+        self.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
+        ok_button = self.add_default_button(_("_OK"), Gtk.ResponseType.OK)
 
-        self.show_all()
+        action_area = ok_button.get_parent()
+        action_area.set_spacing(6)
+        action_area.set_margin_top(6)
+        action_area.set_margin_bottom(10)
+        action_area.set_margin_start(10)
+        action_area.set_margin_end(10)
+
         result = self.run()
 
         if result == Gtk.ResponseType.OK:
@@ -29,11 +35,11 @@ class CacheConfigurationDialog(ModalDialog):
 
     def get_cache_config(self):
         """Return the widgets for the cache configuration"""
-        prefs_box = Gtk.VBox()
+        prefs_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
         label = Gtk.Label(label=_("Cache path"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         path_chooser = FileChooserEntry(
             title=_("Set the folder for the cache path"),
             action=Gtk.FileChooserAction.SELECT_FOLDER,
@@ -42,10 +48,14 @@ class CacheConfigurationDialog(ModalDialog):
             activates_default=True,
         )
         path_chooser.connect("changed", self._on_cache_path_set)
-        box.pack_start(path_chooser, True, True, 0)
+        path_chooser.set_hexpand(True)
+        path_chooser.set_vexpand(True)
+        box.append(path_chooser)
 
-        prefs_box.pack_start(box, False, False, 6)
-        cache_help_label = Gtk.Label(visible=True)
+        box.set_margin_top(6)
+        box.set_margin_bottom(6)
+        prefs_box.append(box)
+        cache_help_label = Gtk.Label()
         cache_help_label.set_size_request(400, -1)
         cache_help_label.set_markup(
             _(
@@ -54,7 +64,9 @@ class CacheConfigurationDialog(ModalDialog):
                 "installer files are discarded after the install completion."
             )
         )
-        prefs_box.pack_start(cache_help_label, False, False, 6)
+        cache_help_label.set_margin_top(6)
+        cache_help_label.set_margin_bottom(6)
+        prefs_box.append(cache_help_label)
         return prefs_box
 
     def _on_cache_path_set(self, entry):

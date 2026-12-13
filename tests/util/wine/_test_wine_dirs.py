@@ -85,3 +85,17 @@ class TestNormalizeWineVersion(unittest.TestCase):
     def test_empty_version_is_empty(self):
         self.assertEqual(normalize_wine_version(None), "")
         self.assertEqual(normalize_wine_version(""), "")
+
+
+class TestDetectPrefixArchitecture(unittest.TestCase):
+    def test_existing_32_bit_prefix_with_64_bit_wine(self):
+        with tempfile.TemporaryDirectory() as prefix:
+            with open(os.path.join(prefix, "system.reg"), "w", encoding="utf-8") as registry:
+                registry.write("WINE REGISTRY Version 2\n#arch=win32\n")
+            with patch.object(wine.system, "path_exists", return_value=True):
+                self.assertEqual(wine.detect_arch(prefix, "/opt/wine/bin/wine"), "win32")
+
+    def test_missing_prefix_with_64_bit_wine(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(wine.system, "path_exists", return_value=True):
+                self.assertEqual(wine.detect_arch(os.path.join(root, "missing"), "/opt/wine/bin/wine"), "win64")
