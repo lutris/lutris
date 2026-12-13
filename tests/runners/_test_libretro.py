@@ -70,6 +70,59 @@ class TestLibretroCoreInfo(unittest.TestCase):
         self.write_core_info("mgba", "Game Boy Advance")
         self.assertEqual(get_libretro_cores(), [("mgba", "mgba", "Game Boy Advance")])
 
+    def test_use_managed_core_when_missing_from_configured_directory(self):
+        retroarch = Path(self.retroarch_dir)
+        (retroarch / "retroarch").touch()
+        rom = retroarch / "game.gba"
+        rom.touch()
+        configured = Path(self.temp_dir.name) / "custom cores"
+        configured.mkdir()
+        config = retroarch / "retroarch.cfg"
+        config.write_text(f'libretro_directory = "{configured}"\n')
+        runner = libretro()
+        runner.config = MagicMock(
+            game_config={"core": "mgba", "main_file": str(rom)}, runner_config={}, system_config={}
+        )
+        self.assertFalse(runner.check_installed())
+
+        managed_core = retroarch / "cores" / "mgba_libretro.so"
+        managed_core.parent.mkdir()
+        managed_core.touch()
+        self.assertTrue(runner.check_installed())
+        self.assertIn(f"--libretro={managed_core}", runner.play()["command"])
+
+        custom_core = configured / "mgba_libretro.so"
+        custom_core.touch()
+        self.assertIn(f"--libretro={custom_core}", runner.play()["command"])
+
+    def test_version_uninstall_only_targets_cores_installed_by_lutris(self):
+        retroarch = Path(self.retroarch_dir)
+        (retroarch / "retroarch").touch()
+        managed = retroarch / "cores"
+        managed.mkdir()
+        configured = Path(self.temp_dir.name) / "custom cores"
+        configured.mkdir()
+        (retroarch / "retroarch.cfg").write_text(f'libretro_directory = "{configured}"\n')
+        runner = libretro()
+        runner.config = MagicMock(runner_config={}, game_config={})
+
+        for core in ("managed", "both"):
+            (managed / f"{core}_libretro.so").touch()
+        for core in ("external", "both"):
+            (configured / f"{core}_libretro.so").touch()
+
+        for core in ("managed", "both"):
+            with self.subTest(core=core), patch("lutris.util.system.remove_folder") as remove:
+                self.assertTrue(runner.check_installed(version=core))
+                runner.uninstall(version=core)
+                remove.assert_called_once_with(str(managed / f"{core}_libretro.so"), None)
+
+        self.assertTrue(runner.check_installed(core="external"))
+        self.assertFalse(runner.check_installed(version="external"))
+        with patch("lutris.util.system.remove_folder") as remove:
+            runner.uninstall(version="external")
+            remove.assert_not_called()
+
     @staticmethod
     def _create_tarfile(arcpath, file_info, data: bytes):
         with tarfile.open(arcpath, "w:gz") as archive:
