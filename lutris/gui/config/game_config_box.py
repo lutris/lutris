@@ -16,13 +16,12 @@ from lutris.config import LutrisConfig
 from lutris.game import Game
 from lutris.gui.config.boxes import ConfigBox, ConfigWidgetGenerator
 from lutris.gui.widgets.common import Label
-from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.log import logger
 
 LAUNCH_CONFIG_KEYS = ["command", "exe", "args", "working_dir"]
 
 
-def _check_executable_exists(_option_key: str, lutris_config: LutrisConfig, *_args, **kwargs) -> str | None:
+def _check_executable_exists(_option_key: str, *_args, **kwargs) -> str | None:
     """
     The launch configs executable paths are resolved based on the configured runner for the game
     Wine has its own logic for determining the executable path
@@ -30,19 +29,17 @@ def _check_executable_exists(_option_key: str, lutris_config: LutrisConfig, *_ar
     An empty executable path is OK for validation as the "exe" option is optional as it
     is appended to the "command" option after word splitting
     """
-    try:
-        runner = import_runner(lutris_config.runner_slug)() if lutris_config.runner_slug else None
-    except InvalidRunnerError:
-        runner = None
+
+    runner = kwargs.get("runner")
     if not runner:
         # If the runner is not available, the executable path can't be validated
         return None
 
     launch_config = kwargs.get("active_config", {})
-    exe = runner.get_launch_config_exe(launch_config) or ""
+    exe = launch_config.get("exe") or ""
     if not exe:
         return None
-    exe_path = Path(exe)
+    exe_path = Path(runner.resolve_config_path(exe, runner.get_launch_config_exe_dir(launch_config)))
     if not exe_path.is_file():
         return _("<b>Warning</b> Executable file '%s' does not exist") % (str(exe_path.resolve()),)
 
@@ -380,7 +377,7 @@ class GameBox(ConfigBox):
                 option_def = container.lutris_option  # type:ignore[attr-defined]
                 wrapper = self._launch_config_widget_generator.wrappers[option_key]
                 self._launch_config_widget_generator.generate_widget(option_def, wrapper)
-            # Fix the reset button visibility for eachoption widget
+            # Fix the reset button visibility for each option widget
             for option_key, reset_button in self._launch_config_widget_generator.reset_buttons.items():
                 show_button = option_key in self._launch_config_widget_generator.raw_config_view
                 reset_button.set_visible(show_button)
@@ -402,14 +399,21 @@ class GameBox(ConfigBox):
             # if a negative index is passed in
             if index < 0:
                 self._launch_config_widget_generator.callback_kwargs.pop("active_config", None)
+                self._launch_config_widget_generator.callback_kwargs.pop("runner", None)
                 return
 
             raw_launch_configs = self._launch_config_widget_generator.raw_config.get("launch_configs", [])
             if index < len(raw_launch_configs):
                 self._launch_config_widget_generator.raw_config_view = raw_launch_configs[index]
                 self._launch_config_widget_generator.config_view = raw_launch_configs[index]
-                # Used to pass in the active launch configs to any callbacks that the widget generator performs
+                # Used to pass in the active launch configs and the runner instance used for this game
+                # to any callbacks that the widget generator performs
+                self._launch_config_widget_generator.callback_kwargs["runner"] = self.runner
                 self._launch_config_widget_generator.callback_kwargs["active_config"] = raw_launch_configs[index]
+                # Set the default directory file chooser directory to the resolved launch config dir
+                self._launch_config_widget_generator.default_directory = self.runner.get_launch_config_exe_dir(
+                    raw_launch_configs[index]
+                )
 
     def _on_launch_config_option_changed(self, option_key, new_value) -> None:
         """Updates the launch config list with the name"""
