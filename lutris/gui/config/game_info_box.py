@@ -13,15 +13,21 @@ from typing import Any
 import requests
 
 # Third Party Libraries
-from gi.repository import GdkPixbuf, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 # Lutris Modules
 from lutris import settings
 from lutris.game import Game
 from lutris.gui.config.boxes import AdvancedSettingsBox
-from lutris.gui.widgets.common import Label, NumberEntry, SlugEntry
-from lutris.gui.widgets.scaled_image import ScaledImage
-from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_image_file_extension
+from lutris.gui.dialogs import ModalDialog
+from lutris.gui.widgets.common import KeyValueDropDown, Label, NumberEntry, SlugEntry
+from lutris.gui.widgets.utils import (
+    MEDIA_CACHE_INVALIDATED,
+    get_default_icon_path,
+    get_image_file_extension,
+    get_pixbuf_by_path,
+    get_required_pixbuf_by_path,
+)
 from lutris.runners import InvalidRunnerError, get_installed, import_runner
 from lutris.services.lutris import LutrisBanner, LutrisCoverart, LutrisIcon, download_lutris_media
 from lutris.services.service_media import resolve_media_path
@@ -38,7 +44,7 @@ class GameInfoBox(AdvancedSettingsBox):
     """Generate a vbox for the Game Info tab."""
 
     def __init__(self, parent_widget: Any, game: Game | None, **kwargs) -> None:
-        super().__init__(**kwargs)
+        super().__init__(spacing=6, margin_bottom=9, **kwargs)
         self.parent_widget = parent_widget
 
         self.game = game
@@ -49,7 +55,7 @@ class GameInfoBox(AdvancedSettingsBox):
         self.name_entry: Gtk.Entry = None
         self.sortname_entry: Gtk.Entry = None
         self.runner_dropdown = None
-        self.runner_index = None
+        self.runner_id: str | None = None
         self.slug_entry = None
         self.slug_change_button = None
         self.directory_entry = None
@@ -64,29 +70,30 @@ class GameInfoBox(AdvancedSettingsBox):
         self._game_config_location_entry = None
 
         if self.game:
-            centering_container = Gtk.HBox()
+            centering_container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            centering_container.set_halign(Gtk.Align.CENTER)
             banner_box = self._get_banner_box()
-            centering_container.pack_start(banner_box, True, False, 0)
-            self.pack_start(centering_container, False, False, 0)  # Banner
+            centering_container.append(banner_box)
+            self.append(centering_container)  # Banner
             self._get_banner_entries()  # Cover Browse, Banner Browse, Icon Browse
 
-        self.pack_start(self._get_name_box(), False, False, 6)  # Game name
-        self.pack_start(self._get_sortname_box(), False, False, 6)  # Game sort name
+        self.append(self._get_name_box())  # Game name
+        self.append(self._get_sortname_box())  # Game sort name
 
-        self.pack_start(self._get_runner_box(), False, False, 6)  # Runner
+        self.append(self._get_runner_box())  # Runner
 
-        self.pack_start(self._get_year_box(), False, False, 6)  # Year
+        self.append(self._get_year_box())  # Year
 
-        self.pack_start(self._get_playtime_box(), False, False, 6)  # Playtime
+        self.append(self._get_playtime_box())  # Playtime
 
         if self.game:
-            self.pack_start(self._get_slug_box(), False, False, 6)
-            self.pack_start(self._get_directory_box(), False, False, 6)
-            self.pack_start(self._get_launch_config_box(), False, False, 6)
+            self.append(self._get_slug_box())
+            self.append(self._get_directory_box())
+            self.append(self._get_launch_config_box())
             self._game_config_location_entry = self._get_game_config_location_box()
-            self.pack_start(self._game_config_location_entry, False, False, 6)
+            self.append(self._game_config_location_entry)
 
-        self.pack_start(self._get_notes_box(), False, False, 6)  # Notes
+        self.append(self._get_notes_box())  # Notes
 
         # Read the show advanced options from the settings before updating the widget to have
         # it show correctly
@@ -97,72 +104,72 @@ class GameInfoBox(AdvancedSettingsBox):
     def update_widgets(self):
         if self.game:
             self._cover_entry.set_visible(self._advanced_visibility)
-            self._cover_entry.set_no_show_all(not self._advanced_visibility)
             self._banner_entry.set_visible(self._advanced_visibility)
-            self._banner_entry.set_no_show_all(not self._advanced_visibility)
             self._icon_entry.set_visible(self._advanced_visibility)
-            self._icon_entry.set_no_show_all(not self._advanced_visibility)
 
         if self._game_config_location_entry:
             self._game_config_location_entry.set_visible(self._advanced_visibility)
-            self._game_config_location_entry.set_no_show_all(not self._advanced_visibility)
 
     def _get_name_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
         label = Label(_("Name"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         self.name_entry = Gtk.Entry()
         self.name_entry.set_max_length(150)
         if self.game:
             self.name_entry.set_text(self.game.name)
-        box.pack_start(self.name_entry, True, True, 0)
+        self.name_entry.set_hexpand(True)
+        box.append(self.name_entry)
         return box
 
     def _get_sortname_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
         label = Label(_("Sort name"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         self.sortname_entry = Gtk.Entry()
         self.sortname_entry.set_max_length(150)
         if self.game:
             self.sortname_entry.set_placeholder_text(self.game.name)
             if self.game.sortname:
                 self.sortname_entry.set_text(self.game.sortname)
-        box.pack_start(self.sortname_entry, True, True, 0)
+        self.sortname_entry.set_hexpand(True)
+        box.append(self.sortname_entry)
         return box
 
     def _get_year_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         label = Label(_("Release year"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         self.year_entry = NumberEntry()
         self.year_entry.set_max_length(10)
         if self.game:
             self.year_entry.set_text(str(self.game.year or ""))
-        box.pack_start(self.year_entry, True, True, 0)
+        self.year_entry.set_hexpand(True)
+        box.append(self.year_entry)
 
         return box
 
     def _get_playtime_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         label = Label(_("Playtime"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         self.playtime_entry = Gtk.Entry()
 
         if self.game:
             self.playtime_entry.set_text(self.game.formatted_playtime)
-        box.pack_start(self.playtime_entry, True, True, 0)
+        self.playtime_entry.set_hexpand(True)
+        box.append(self.playtime_entry)
 
         return box
 
     def _get_notes_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         label = Label(_("Notes"))
         label.set_valign(Gtk.Align.START)
-        box.pack_start(label, False, False, 0)
+        box.append(label)
         self.notes_textview = Gtk.TextView()
         self.notes_textview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.notes_textview.set_left_margin(8)
@@ -173,55 +180,59 @@ class GameInfoBox(AdvancedSettingsBox):
             self.notes_textview.get_buffer().set_text(self.game.notes)
         notes_scroll = Gtk.ScrolledWindow()
         notes_scroll.set_min_content_height(130)
-        notes_scroll.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
-        notes_scroll.get_style_context().add_class("notes-frame")
-        notes_scroll.add(self.notes_textview)
-        box.pack_start(notes_scroll, True, True, 0)
+        notes_scroll.set_has_frame(True)
+        notes_scroll.add_css_class("notes-frame")
+        notes_scroll.set_child(self.notes_textview)
+        notes_scroll.set_hexpand(True)
+        box.append(notes_scroll)
 
         return box
 
     def _get_slug_box(self):
-        slug_box = Gtk.VBox(spacing=12, margin_right=12, margin_left=12)
+        slug_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_end=12, margin_start=12)
 
-        slug_entry_box = Gtk.Box(spacing=12, margin_right=0, margin_left=0)
+        slug_entry_box = Gtk.Box(spacing=12)
         slug_label = Label()
         slug_label.set_markup(
             _("Identifier\n<span size='x-small'>(Internal ID: %s)</span>") % (self.game.id if self.game else '""')
         )
-        slug_entry_box.pack_start(slug_label, False, False, 0)
+        slug_entry_box.append(slug_label)
 
         self.slug_entry = SlugEntry()
         if self.game:
             self.slug_entry.set_text(self.game.slug)
         self.slug_entry.set_sensitive(False)
         self.slug_entry.connect("activate", self.on_slug_entry_activate)
-        slug_entry_box.pack_start(self.slug_entry, True, True, 0)
+        self.slug_entry.set_hexpand(True)
+        slug_entry_box.append(self.slug_entry)
 
-        self.slug_change_button = Gtk.Button(_("Change"))
+        self.slug_change_button = Gtk.Button(label=_("Change"))
         self.slug_change_button.connect("clicked", self.on_slug_change_clicked)
-        slug_entry_box.pack_start(self.slug_change_button, False, False, 0)
+        slug_entry_box.append(self.slug_change_button)
 
-        slug_box.pack_start(slug_entry_box, True, True, 0)
+        slug_entry_box.set_hexpand(True)
+        slug_box.append(slug_entry_box)
 
         return slug_box
 
     def _get_directory_box(self):
         """Return widget displaying the location of the game and allowing to move it"""
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12, visible=True)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
         label = Label(_("Directory"))
-        box.pack_start(label, False, False, 0)
-        self.directory_entry = Gtk.Entry(visible=True)
+        box.append(label)
+        self.directory_entry = Gtk.Entry()
         if self.game:
             self.directory_entry.set_text(self.game.directory)
         self.directory_entry.set_sensitive(False)
-        box.pack_start(self.directory_entry, True, True, 0)
-        move_button = Gtk.Button(_("Move"), visible=True)
+        self.directory_entry.set_hexpand(True)
+        box.append(self.directory_entry)
+        move_button = Gtk.Button(label=_("Move"))
         move_button.connect("clicked", self.parent_widget.on_move_clicked)
-        box.pack_start(move_button, False, False, 0)
+        box.append(move_button)
         return box
 
     def _get_launch_config_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12, visible=True)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         if self.game and self.game.config:
             game_config = self.game.config.game_level.get("game", {})
@@ -232,47 +243,48 @@ class GameInfoBox(AdvancedSettingsBox):
         if preferred_name:
             spacer = Gtk.Box()
             spacer.set_size_request(230, -1)
-            box.pack_start(spacer, False, False, 0)
+            box.append(spacer)
 
             if preferred_name == Game.PRIMARY_LAUNCH_CONFIG_NAME:
                 text = _("The default launch option will be used for this game")
             else:
                 text = _("The '%s' launch option will be used for this game") % preferred_name
             label = Gtk.Label(label=text)
-            label.set_line_wrap(True)
+            label.set_wrap(True)
             label.set_halign(Gtk.Align.START)
             label.set_xalign(0.0)
             label.set_valign(Gtk.Align.CENTER)
-            box.pack_start(label, True, True, 0)
-            button = Gtk.Button(_("Reset"))
+            label.set_hexpand(True)
+            box.append(label)
+            button = Gtk.Button(label=_("Reset"))
             button.connect("clicked", self.on_reset_preferred_launch_config_clicked, box)
             button.set_valign(Gtk.Align.CENTER)
-            box.pack_start(button, False, False, 0)
+            box.append(button)
         else:
-            box.hide()
+            box.set_visible(False)
         return box
 
     def _get_game_config_location_box(self):
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12, visible=True)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         game_config_path = ""
         if self.game and self.game.config and isinstance(self.game.config.game_config_path, str):
             game_config_path = self.game.config.game_config_path
 
         label = Label(_("Game Config"))
-        box.pack_start(label, False, False, 0)
+        box.append(label)
 
         # Get the current entry path for the image type and set it as the text
-        path_entry = Gtk.Entry(visible=True)
+        path_entry = Gtk.Entry()
         path_entry.set_text(game_config_path)
         path_entry.set_tooltip_text(_("Path to the game config file (readonly)"))
         path_entry.set_sensitive(False)
-        box.pack_start(path_entry, True, True, 0)
+        path_entry.set_hexpand(True)
+        box.append(path_entry)
 
-        open_dir_button = Gtk.Button.new_from_icon_name("folder-symbolic", Gtk.IconSize.BUTTON)
-        open_dir_button.show()
+        open_dir_button = Gtk.Button.new_from_icon_name("folder-symbolic")
         open_dir_button.set_tooltip_text(_("Open in file browser"))
-        open_dir_button.get_style_context().add_class("circular")
+        open_dir_button.add_css_class("circular")
 
         def open_in_file_browser(_widget, game_info_box):
             if (
@@ -283,23 +295,24 @@ class GameInfoBox(AdvancedSettingsBox):
                 FileManagerPortal().show_items([Path(game_info_box.game.config.game_config_path)])
 
         open_dir_button.connect("clicked", open_in_file_browser, self)
-        box.pack_start(open_dir_button, False, False, 0)
+        box.append(open_dir_button)
         return box
 
     def on_reset_preferred_launch_config_clicked(self, _button, launch_config_box):
         game_config = self.game.config.game_level.get("game", {}) if self.game and self.game.config else {}
         game_config.pop("preferred_launch_config_name", None)
         game_config.pop("preferred_launch_config_index", None)
-        launch_config_box.hide()
+        launch_config_box.set_visible(False)
 
     def _get_runner_box(self):
-        runner_box = Gtk.Box(spacing=12, margin_right=12, margin_left=12)
+        runner_box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
 
         runner_label = Label(_("Runner"))
-        runner_box.pack_start(runner_label, False, False, 0)
+        runner_box.append(runner_label)
 
         self.runner_dropdown = self._get_runner_dropdown()
-        runner_box.pack_start(self.runner_dropdown, True, True, 0)
+        self.runner_dropdown.set_hexpand(True)
+        runner_box.append(self.runner_dropdown)
 
         return runner_box
 
@@ -308,6 +321,7 @@ class GameInfoBox(AdvancedSettingsBox):
         banner_box.set_margin_top(12)
         banner_box.set_column_spacing(12)
         banner_box.set_row_spacing(4)
+        self._banner_column = 0
 
         self._create_image_button(
             banner_box,
@@ -327,37 +341,37 @@ class GameInfoBox(AdvancedSettingsBox):
 
     def _get_banner_entries(self):
         self._cover_entry = self._create_image_entry(COVERART_KEY, _("Cover"), _("Location of custom cover art"))
-        self.pack_start(self._cover_entry, False, False, 6)  # Cover
+        self.append(self._cover_entry)  # Cover
 
         self._banner_entry = self._create_image_entry(BANNER_KEY, _("Banner"), _("Location of custom banner"))
-        self.pack_start(self._banner_entry, False, False, 6)  # Banner
+        self.append(self._banner_entry)  # Banner
 
         self._icon_entry = self._create_image_entry(ICON_KEY, _("Icon"), _("Location of custom icon"))
-        self.pack_start(self._icon_entry, False, False, 6)  # Icon
+        self.append(self._icon_entry)  # Icon
 
     def _create_image_entry(self, image_type, image_label, image_entry_tooltip):
         """Return widget displaying the location of the coverart, banner or icon image"""
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12, visible=True)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12)
         label = Label(image_label)
-        box.pack_start(label, False, False, 0)
+        box.append(label)
 
         # Get the current entry path for the image type and set it as the text
-        path_entry = Gtk.Entry(visible=True)
+        path_entry = Gtk.Entry()
         path_entry.set_tooltip_text(image_entry_tooltip)
         path_entry.set_sensitive(False)
 
-        box.pack_start(path_entry, True, True, 0)
+        path_entry.set_hexpand(True)
+        box.append(path_entry)
 
-        open_button = Gtk.Button.new_from_icon_name("folder-symbolic", Gtk.IconSize.BUTTON)
-        open_button.show()
+        open_button = Gtk.Button.new_from_icon_name("folder-symbolic")
         open_button.set_tooltip_text(_("Open in file browser"))
-        open_button.get_style_context().add_class("circular")
+        open_button.add_css_class("circular")
         open_button.connect("clicked", self.on_open_image_location_in_file_browser_clicked, image_type)
         self.image_path_open_button[image_type] = open_button
 
         path_entry.connect("changed", lambda _: self.refresh_image_path_entry(image_type))
 
-        box.pack_start(open_button, False, False, 0)
+        box.append(open_button)
 
         self.image_path_entries[image_type] = path_entry
         # Refresh the path entry in the image text entry after it has been added to the image_path_entries dict
@@ -368,71 +382,73 @@ class GameInfoBox(AdvancedSettingsBox):
         """This adds an image button and its reset button to the box given,
         and adds the image button to self.image_buttons for future reference."""
 
-        image_button_container = Gtk.VBox()
-        button_container = Gtk.HBox()
+        image_button_container = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER
+        )
+        button_container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, halign=Gtk.Align.CENTER)
 
         image_button = Gtk.Button()
         self._set_image(image_type, image_button)
         image_button.set_valign(Gtk.Align.CENTER)
         image_button.set_tooltip_text(image_tooltip)
         image_button.connect("clicked", self.on_custom_image_select, image_type)
-        image_button_container.pack_start(image_button, True, True, 0)
+        image_button_container.append(image_button)
 
-        reset_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic", Gtk.IconSize.MENU)
-        reset_button.set_relief(Gtk.ReliefStyle.NONE)
+        reset_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
+        reset_button.set_has_frame(False)
         reset_button.set_tooltip_text(reset_tooltip)
         reset_button.connect("clicked", self.on_custom_image_reset_clicked, image_type)
         reset_button.set_valign(Gtk.Align.CENTER)
-        button_container.pack_start(reset_button, True, False, 0)
+        button_container.append(reset_button)
 
-        download_button = Gtk.Button.new_from_icon_name("web-browser-symbolic", Gtk.IconSize.MENU)
-        download_button.set_relief(Gtk.ReliefStyle.NONE)
+        download_button = Gtk.Button.new_from_icon_name("web-browser-symbolic")
+        download_button.set_has_frame(False)
         download_button.set_tooltip_text(download_tooltip)
         download_button.connect("clicked", self.on_custom_image_download_clicked, image_type)
         download_button.set_valign(Gtk.Align.CENTER)
-        button_container.pack_end(download_button, True, False, 0)
+        button_container.append(download_button)
 
-        banner_box.add(image_button_container)
-        banner_box.attach_next_to(button_container, image_button_container, Gtk.PositionType.BOTTOM, 1, 1)
+        col = self._banner_column
+        self._banner_column += 1
+        banner_box.attach(image_button_container, col, 0, 1, 1)
+        banner_box.attach(button_container, col, 1, 1, 1)
 
         self.image_buttons[image_type] = image_button
 
     def _set_image(self, image_format, image_button):
-        scale_factor = self.get_scale_factor()
         service_media = self.service_medias[image_format]
         game_slug = self.slug or (self.game.slug if self.game else "")
         media_path = resolve_media_path(service_media.get_possible_media_paths(game_slug)).path
+        size = service_media.config_ui_size
         try:
-            image = ScaledImage.new_from_media_path(media_path, service_media.config_ui_size, scale_factor)
-            image_button.set_image(image)
+            pixbuf = get_pixbuf_by_path(media_path, size)
+            if not pixbuf:
+                default_icon = get_default_icon_path(size)
+                pixbuf = get_required_pixbuf_by_path(default_icon, size, preserve_aspect_ratio=False)
+            texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+            picture = Gtk.Picture.new_for_paintable(texture)
+            picture.set_size_request(size[0], size[1])
+            picture.set_can_shrink(False)
+            image_button.set_child(picture)
         except Exception as ex:
             # We need to survive nasty data in the media files, so the user can replace
             # them.
             logger.exception("Unable to load media '%s': %s", image_format, ex)
 
     def _get_runner_dropdown(self):
-        runner_liststore = self._get_runner_liststore(self.parent_widget.runner_name)
-        runner_dropdown = Gtk.ComboBox.new_with_model(runner_liststore)
-        runner_dropdown.set_id_column(1)
-        runner_index = 0
-        if self.parent_widget.runner_name:
-            for runner in runner_liststore:
-                if self.parent_widget.runner_name == str(runner[1]):
-                    break
-                runner_index += 1
-        self.runner_index = runner_index
-        runner_dropdown.set_active(self.runner_index)
+        runner_dropdown = KeyValueDropDown()
+        for runner_name, label in self._get_runner_choices(self.parent_widget.runner_name):
+            runner_dropdown.append(runner_name, label)
+
+        self.runner_id = self.parent_widget.runner_name or ""
+        runner_dropdown.set_active_id(self.runner_id)
         runner_dropdown.connect("changed", self.parent_widget.on_runner_changed)
-        cell = Gtk.CellRendererText()
-        cell.props.ellipsize = Pango.EllipsizeMode.END
-        runner_dropdown.pack_start(cell, True)
-        runner_dropdown.add_attribute(cell, "text", 0)
         return runner_dropdown
 
     @staticmethod
-    def _get_runner_liststore(selected_runner_name: str | None = None):
-        """Build a ListStore with available runners. The selected runner is listed even if
-        it is suppressed or missing, so a game using one does not show a blank runner."""
+    def _get_runner_choices(selected_runner_name: str | None = None) -> list[tuple[str, str]]:
+        """Return (runner name, label) pairs for the available runners. The selected runner is
+        listed even if it is suppressed or missing, so a game using one does not show a blank runner."""
         runners = get_installed(sort=False)
         if selected_runner_name and selected_runner_name not in (r.name for r in runners):
             try:
@@ -440,12 +456,10 @@ class GameInfoBox(AdvancedSettingsBox):
             except InvalidRunnerError:
                 logger.warning("The selected runner '%s' does not exist", selected_runner_name)
 
-        runner_liststore = Gtk.ListStore(str, str)
-        runner_liststore.append((_("Select a runner from the list"), ""))
+        choices = [("", _("Select a runner from the list"))]
         for runner in sorted(runners):
-            description = runner.description
-            runner_liststore.append(("%s (%s)" % (runner.human_name, description), runner.name))
-        return runner_liststore
+            choices.append((runner.name, "%s (%s)" % (runner.human_name, runner.description)))
+        return choices
 
     def on_slug_change_clicked(self, widget):
         if not self.slug_entry:
@@ -492,29 +506,37 @@ class GameInfoBox(AdvancedSettingsBox):
             FileManagerPortal().show_items([path])
 
     def refresh_image_path_entry(self, image_type):
-        image_path = str(self.get_image_path(image_type) or "")
-        if image_path_entry := self.image_path_entries.get(image_type):
-            image_path_entry.set_text(image_path)
-            self.image_path_open_button[image_type].set_sensitive(bool(image_path))
+        if getattr(self, "_refreshing_image_path", False):
+            return
+        self._refreshing_image_path = True
+        try:
+            image_path = str(self.get_image_path(image_type) or "")
+            if image_path_entry := self.image_path_entries.get(image_type):
+                image_path_entry.set_text(image_path)
+                self.image_path_open_button[image_type].set_sensitive(bool(image_path))
+        finally:
+            self._refreshing_image_path = False
 
     def on_custom_image_select(self, _widget, image_type):
-        dialog = Gtk.FileChooserNative.new(
-            _("Please choose a custom image"),
-            self.parent_widget,
-            Gtk.FileChooserAction.OPEN,
-            None,
-            None,
-        )
+        dialog = Gtk.FileDialog()
+        dialog.set_title(_("Please choose a custom image"))
 
         image_filter = Gtk.FileFilter()
         image_filter.set_name(_("Images"))
         image_filter.add_pixbuf_formats()
-        dialog.add_filter(image_filter)
-        response = dialog.run()
-        if response == Gtk.ResponseType.ACCEPT:
-            image_path = dialog.get_filename()
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(image_filter)
+        dialog.set_filters(filters)
+
+        def on_finish(_dialog, async_result):
+            try:
+                gfile = _dialog.open_finish(async_result)
+            except GLib.Error:
+                return
+            image_path = gfile.get_path()
             self.save_custom_media(image_type, image_path)
-        dialog.destroy()
+
+        dialog.open(self.parent_widget, None, on_finish)
 
     def on_custom_image_reset_clicked(self, _widget, image_type):
         self.refresh_image(image_type)
@@ -654,19 +676,22 @@ class GameInfoBox(AdvancedSettingsBox):
             self.refresh_image_path_entry(image_type)
 
 
-class UrlDialog(Gtk.Dialog):
+class UrlDialog(ModalDialog):
     def __init__(self, parent):
-        super().__init__(title=_("Enter URL"), transient_for=parent, flags=0)
-        self.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
+        super().__init__(title=_("Enter URL"), parent=parent)
+        self.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
+        self.add_default_button(_("_OK"), Gtk.ResponseType.OK)
 
         self.set_default_size(300, 100)
 
         box = self.get_content_area()
-        self.entry = Gtk.Entry()
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        self.entry = Gtk.Entry(activates_default=True)
         self.entry.set_placeholder_text("https://example.com/image.png")
-        box.add(self.entry)
-
-        self.show_all()
+        box.append(self.entry)
 
     def get_url(self):
         return self.entry.get_text()

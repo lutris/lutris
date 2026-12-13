@@ -6,7 +6,7 @@ import threading
 import traceback
 from gettext import gettext as _
 
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gio, GLib, GObject, Gtk, Pango
 
 from lutris import settings
 from lutris.config import LutrisConfig
@@ -24,10 +24,10 @@ from lutris.gui.download_queue import DOWNLOAD_QUEUE_COMPLETED
 from lutris.gui.installer.files_box import InstallerFilesBox
 from lutris.gui.installer.script_picker import InstallerPicker
 from lutris.gui.widgets import NotificationSource
-from lutris.gui.widgets.common import FileChooserEntry
+from lutris.gui.widgets.common import FileChooserEntry, KeyValueDropDown
 from lutris.gui.widgets.log_text_view import LogTextView
 from lutris.gui.widgets.navigation_stack import NavigationStack
-from lutris.gui.widgets.utils import get_main_window
+from lutris.gui.widgets.utils import get_main_window, get_widget_children
 from lutris.installer import InstallationKind, interpreter
 from lutris.installer.errors import MissingGameDependencyError, ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
@@ -49,7 +49,31 @@ class MarkupLabel(Gtk.Label):
 
     def __init__(self, markup=None, **kwargs):
         super().__init__(label=markup, use_markup=True, wrap=True, justify=Gtk.Justification.CENTER, **kwargs)
-        self.set_alignment(0.5, 0)
+        self.set_xalign(0.5)
+
+
+def _iter_list_store(store):
+    """Iterate items of a Gio.ListStore — Python-for-loop convenience, since
+    the GTK 4 list-model API is index-based."""
+    for i in range(store.get_n_items()):
+        yield store.get_item(i)
+
+
+class ExtraNode(GObject.Object):
+    """One node in the extras tree — either a source (with ``children``) or a
+    leaf extra (``children is None``).
+
+    The extras UI is a two-level ``Gtk.TreeListModel``: the root holds one
+    ``ExtraNode`` per source, and each source's ``children`` Gio.ListStore holds
+    leaf nodes for its individual extras. The source's ``active`` mirrors
+    "all children checked" and ``inconsistent`` mirrors "some but not all".
+    """
+
+    label = GObject.Property(type=str, default="")
+    extra = GObject.Property(type=object)
+    children = GObject.Property(type=object)
+    active = GObject.Property(type=bool, default=False)
+    inconsistent = GObject.Property(type=bool, default=False)
 
 
 class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter.InterpreterUIDelegate):  # type:ignore[misc]
@@ -80,51 +104,54 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.continue_handler = None
         self._progress_pulse_task = None
 
-        self.accelerators = Gtk.AccelGroup()
-        self.add_accel_group(self.accelerators)
+        shortcut_controller = Gtk.ShortcutController()
+        shortcut_controller.set_scope(Gtk.ShortcutScope.LOCAL)
+        shortcut_controller.add_shortcut(
+            Gtk.Shortcut(
+                trigger=Gtk.ShortcutTrigger.parse_string("<Alt>Left"),
+                action=Gtk.CallbackAction.new(lambda w, _: self.on_back_clicked(None)),
+            )
+        )
+        shortcut_controller.add_shortcut(
+            Gtk.Shortcut(
+                trigger=Gtk.ShortcutTrigger.parse_string("<Alt>Home"),
+                action=Gtk.CallbackAction.new(lambda w, _: self.on_navigate_home()),
+            )
+        )
+        self.add_controller(shortcut_controller)
 
         content_area = self.get_content_area()
 
         content_area.set_margin_top(18)
         content_area.set_margin_bottom(18)
-        content_area.set_margin_right(18)
-        content_area.set_margin_left(18)
+        content_area.set_margin_end(18)
+        content_area.set_margin_start(18)
         content_area.set_spacing(12)
 
         # Header labels
-        self.status_label = MarkupLabel(no_show_all=True)
-        content_area.pack_start(self.status_label, False, False, 0)
+        self.status_label = MarkupLabel(visible=False)
+        content_area.append(self.status_label)
 
         # Header bar buttons
         self.back_button = self.add_start_button(_("Back"), self.on_back_clicked)
-        self.back_button.set_no_show_all(True)
-        key, mod = Gtk.accelerator_parse("<Alt>Left")
-        self.back_button.add_accelerator("clicked", self.accelerators, key, mod, Gtk.AccelFlags.VISIBLE)
-        key, mod = Gtk.accelerator_parse("<Alt>Home")
-        self.accelerators.connect(key, mod, Gtk.AccelFlags.VISIBLE, self.on_navigate_home)
+        self.back_button.set_visible(False)
 
         self.cancel_button = self.add_start_button(_("Cancel"), self.on_cancel_clicked)
-        self.get_header_bar().set_show_close_button(False)
+        self.get_header_bar().set_show_title_buttons(False)
 
         self.continue_button = self.add_end_button(_("_Continue"))
-
-        # The cancel button doubles as 'Close' and 'Abort' depending on the state of the install
-        key, mod = Gtk.accelerator_parse("Escape")
-        self.cancel_button.add_accelerator("clicked", self.accelerators, key, mod, Gtk.AccelFlags.VISIBLE)
 
         # Navigation stack
         self.stack = NavigationStack(self.back_button, cancel_button=self.cancel_button)
         self.register_page_creators()
-        content_area.pack_start(self.stack, True, True, 0)
+        self.stack.set_vexpand(True)
+        content_area.append(self.stack)
 
         # Menu buttons
-        menu_icon = Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU)
+        menu_icon = Gtk.Image.new_from_icon_name("open-menu-symbolic")
         self.menu_button = Gtk.MenuButton(child=menu_icon)
-        self.menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True, halign=Gtk.Align.END)
-        self.menu_box.set_border_width(9)
-        self.menu_box.set_spacing(3)
-        self.menu_box.set_can_focus(False)
-        self.menu_button.set_popover(Gtk.Popover(child=self.menu_box, can_focus=False, relative_to=self.menu_button))
+        self.menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.menu_button.set_popover(Gtk.Popover(child=self.menu_box))
         self.get_header_bar().pack_end(self.menu_button)
 
         self.cache_button = self.add_menu_button(
@@ -139,12 +166,10 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         # Pre-create some UI bits we need to refer to in several places.
         # (We lazy allocate more of it, but these are a pain.)
 
-        self.extras_tree_store = Gtk.TreeStore(
-            bool,  # is selected?
-            bool,  # is inconsistent?
-            object,  # extras dict
-            str,  # label
-        )
+        self.extras_root = Gio.ListStore.new(ExtraNode)
+        # Set True while we propagate a click across sibling rows so the
+        # cascading `toggled` signals don't re-enter the click handler.
+        self._extras_updating = False
 
         self.location_entry = FileChooserEntry(
             "Select folder",
@@ -160,19 +185,18 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.installer_files_box.connect("files-ready", self.on_files_ready)
 
         self.log_buffer = Gtk.TextBuffer()
-        self.error_details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, no_show_all=True)
+        self.error_details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
         self.error_details_buffer = Gtk.TextBuffer()
         self.error_reporter = self.load_error_page
 
         # And... go!
         self.load_first_page()
-        self.show_all()
         self.present()
 
     def add_start_button(self, label, handler=None, tooltip=None, sensitive=True):
         button = Gtk.Button.new_with_mnemonic(label)
         button.set_sensitive(sensitive)
-        button.set_no_show_all(True)
+        button.set_visible(False)
         if tooltip:
             button.set_tooltip_text(tooltip)
         if handler:
@@ -186,7 +210,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         """Add a button to the action buttons box"""
         button = Gtk.Button.new_with_mnemonic(label)
         button.set_sensitive(sensitive)
-        button.set_no_show_all(True)
+        button.set_visible(False)
         if tooltip:
             button.set_tooltip_text(tooltip)
         if handler:
@@ -198,19 +222,29 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def add_menu_button(self, label, handler=None, tooltip=None, sensitive=True):
         """Add a button to the menu in the header bar"""
-        button = Gtk.ModelButton(label, visible=True, xalign=0.0)
+        button = Gtk.Button(label=label)
+        # `flat` is GTK's built-in equivalent of set_has_frame(False); using
+        # the class instead lets popover-menu-button compose with it via CSS.
+        # halign defaults to FILL on Gtk.Button, so no explicit call needed.
+        button.add_css_class("popover-menu-button")
+        button.add_css_class("flat")
+        child = button.get_child()
+        if child and isinstance(child, Gtk.Label):
+            child.set_halign(Gtk.Align.START)
         button.set_sensitive(sensitive)
-        button.set_no_show_all(True)
         if tooltip:
             button.set_tooltip_text(tooltip)
         if handler:
             button.connect("clicked", handler)
 
-        self.menu_box.pack_start(button, False, False, 0)
+        self.menu_box.append(button)
         return button
 
     def on_cache_clicked(self, _button):
         """Open the cache configuration dialog"""
+        popover = self.menu_button.get_popover()
+        if popover:
+            popover.popdown()
         CacheConfigurationDialog(parent=self)
 
     def on_response(self, dialog, response: Gtk.ResponseType) -> None:
@@ -222,7 +256,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     def on_back_clicked(self, _button):
         self.stack.navigate_back()
 
-    def on_navigate_home(self, _accel_group, _window, _keyval, _modifier):
+    def on_navigate_home(self):
         self.stack.navigate_home()
 
     def on_cancel_clicked(self, _button=None):
@@ -251,7 +285,6 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
                 and is_removeable(self.interpreter.target_path, LutrisConfig().system_config)
             ):
                 remove_checkbox.set_active(self.interpreter.game_dir_created)
-                remove_checkbox.show()
                 widgets.append(remove_checkbox)
 
             confirm_cancel_dialog = QuestionDialog(
@@ -281,7 +314,13 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             on_cancelled()
 
     def on_source_clicked(self, _button):
-        InstallerSourceDialog(self.interpreter.installer.script_pretty, self.interpreter.installer.game_name, self)
+        popover = self.menu_button.get_popover()
+        if popover:
+            popover.popdown()
+        dialog = InstallerSourceDialog(
+            self.interpreter.installer.script_pretty, self.interpreter.installer.game_name, self
+        )
+        dialog.present()
 
     def on_signal_error(self, error):
         self._handle_callback_error(error)
@@ -362,7 +401,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             self._progress_pulse_task.unschedule()
             self._progress_pulse_task = None
         if fraction is None:
-            self.install_progress_bar.hide()
+            self.install_progress_bar.set_visible(False)
             return
         if fraction < 0:
             self._progress_pulse_task = schedule_repeating_at_idle(self._pulse_progress, interval_seconds=0.1)
@@ -371,7 +410,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         if text:
             self.install_progress_bar.set_text(text)
             self.install_progress_bar.set_show_text(True)
-        self.install_progress_bar.show()
+        self.install_progress_bar.set_visible(True)
 
     def _pulse_progress(self):
         self.install_progress_bar.pulse()
@@ -440,9 +479,9 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
     def create_choose_installer_page(self):
         installer_picker = InstallerPicker(self.installers)
         installer_picker.connect("installer-selected", self.on_installer_selected)
-        return Gtk.ScrolledWindow(
-            hexpand=True, vexpand=True, child=installer_picker, shadow_type=Gtk.ShadowType.ETCHED_IN
-        )
+        scrolled = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=installer_picker)
+        frame = Gtk.Frame(child=scrolled)
+        return frame
 
     def present_choose_installer_page(self):
         """Stage where we choose an install script."""
@@ -518,29 +557,29 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         installer_create_menu_shortcut = settings.read_bool_setting("installer_create_menu_shortcut", False)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        vbox.pack_start(self.location_entry, False, False, 0)
+        vbox.append(self.location_entry)
 
-        desktop_shortcut_button = Gtk.CheckButton(_("Create desktop shortcut"), visible=True)
+        desktop_shortcut_button = Gtk.CheckButton(label=_("Create desktop shortcut"))
         desktop_shortcut_button.set_active(installer_create_desktop_shortcut)
-        desktop_shortcut_button.connect("clicked", self.on_create_desktop_shortcut_clicked)
+        desktop_shortcut_button.connect("toggled", self.on_create_desktop_shortcut_clicked)
         self.config["create_desktop_shortcut"] = installer_create_desktop_shortcut
 
-        vbox.pack_start(desktop_shortcut_button, False, False, 0)
+        vbox.append(desktop_shortcut_button)
 
-        menu_shortcut_button = Gtk.CheckButton(_("Create application menu shortcut"), visible=True)
+        menu_shortcut_button = Gtk.CheckButton(label=_("Create application menu shortcut"))
         menu_shortcut_button.set_active(installer_create_menu_shortcut)
-        menu_shortcut_button.connect("clicked", self.on_create_menu_shortcut_clicked)
+        menu_shortcut_button.connect("toggled", self.on_create_menu_shortcut_clicked)
         self.config["create_menu_shortcut"] = installer_create_menu_shortcut
 
-        vbox.pack_start(menu_shortcut_button, False, False, 0)
+        vbox.append(menu_shortcut_button)
 
         if steam_shortcut.vdf_file_exists():
             installer_create_steam_shortcut = settings.read_bool_setting("installer_create_steam_shortcut", False)
-            steam_shortcut_button = Gtk.CheckButton(_("Create Steam shortcut"), visible=True)
+            steam_shortcut_button = Gtk.CheckButton(label=_("Create Steam shortcut"))
             steam_shortcut_button.set_active(installer_create_steam_shortcut)
-            steam_shortcut_button.connect("clicked", self.on_create_steam_shortcut_clicked)
+            steam_shortcut_button.connect("toggled", self.on_create_steam_shortcut_clicked)
             self.config["create_steam_shortcut"] = installer_create_steam_shortcut
-            vbox.pack_start(steam_shortcut_button, False, False, 0)
+            vbox.append(steam_shortcut_button)
         return vbox
 
     def present_destination_page(self):
@@ -611,42 +650,132 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             return
 
         if all_extras:
-            self.extras_tree_store.clear()
-            for extra_source, extras in all_extras.items():
-                parent = self.extras_tree_store.append(None, (None, None, None, extra_source))
+            self.extras_root.remove_all()
+            for source_name, extras in all_extras.items():
+                children = Gio.ListStore.new(ExtraNode)
                 for extra in extras:
-                    self.extras_tree_store.append(parent, (False, False, extra, self.get_extra_label(extra)))
+                    children.append(ExtraNode(label=self.get_extra_label(extra), extra=extra))
+                self.extras_root.append(ExtraNode(label=source_name, children=children))
 
             self.stack.navigate_to_page(self.present_extras_page)
         else:
             self.on_extras_ready()
 
     def create_extras_page(self):
-        treeview = Gtk.TreeView(self.extras_tree_store)
-        treeview.set_headers_visible(False)
-        treeview.expand_all()
-        renderer_toggle = Gtk.CellRendererToggle()
-        renderer_toggle.connect("toggled", self.on_extra_toggled, self.extras_tree_store)
-        renderer_text = Gtk.CellRendererText()
-
-        installed_column = Gtk.TreeViewColumn(None, renderer_toggle, active=0, inconsistent=1)
-        treeview.append_column(installed_column)
-
-        label_column = Gtk.TreeViewColumn(None, renderer_text)
-        label_column.add_attribute(renderer_text, "text", 3)
-        label_column.set_property("min-width", 80)
-        treeview.append_column(label_column)
-
-        return Gtk.ScrolledWindow(
-            hexpand=True, vexpand=True, child=treeview, visible=True, shadow_type=Gtk.ShadowType.ETCHED_IN
+        tree_model = Gtk.TreeListModel.new(
+            self.extras_root,
+            False,  # passthrough: keep Gtk.TreeListRow wrappers visible to the factory
+            True,  # autoexpand: open every source node on creation
+            self._make_extras_child_model,
         )
+        selection = Gtk.NoSelection.new(tree_model)
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._on_extra_row_setup)
+        factory.connect("bind", self._on_extra_row_bind)
+        factory.connect("unbind", self._on_extra_row_unbind)
+
+        list_view = Gtk.ListView.new(selection, factory)
+
+        scrolled = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=list_view)
+        frame = Gtk.Frame(child=scrolled)
+        return frame
+
+    @staticmethod
+    def _make_extras_child_model(item, _user_data=None):
+        """Called by Gtk.TreeListModel to materialise a node's children."""
+        return item.children
+
+    def _on_extra_row_setup(self, _factory, list_item):
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        check = Gtk.CheckButton()
+        expander = Gtk.TreeExpander()
+        label = Gtk.Label(xalign=0, use_markup=True, ellipsize=Pango.EllipsizeMode.END, hexpand=True)
+        expander.set_child(label)
+        box.append(check)
+        box.append(expander)
+        list_item.set_child(box)
+
+    def _on_extra_row_bind(self, _factory, list_item):
+        box = list_item.get_child()
+        check = box.get_first_child()
+        expander = check.get_next_sibling()
+        label = expander.get_child()
+
+        tree_row = list_item.get_item()
+        expander.set_list_row(tree_row)
+        node = tree_row.get_item()
+
+        escaped = GLib.markup_escape_text(node.label)
+        is_source = node.children is not None
+        label.set_markup(f"<b>{escaped}</b>" if is_source else escaped)
+
+        active_binding = node.bind_property("active", check, "active", GObject.BindingFlags.SYNC_CREATE)
+        inconsistent_binding = node.bind_property(
+            "inconsistent", check, "inconsistent", GObject.BindingFlags.SYNC_CREATE
+        )
+        toggled_handler = check.connect("toggled", self._on_extra_check_toggled, node)
+        list_item._bindings = (active_binding, inconsistent_binding, toggled_handler)  # type: ignore[attr-defined]
+
+    def _on_extra_row_unbind(self, _factory, list_item):
+        box = list_item.get_child()
+        check = box.get_first_child()
+        bindings = getattr(list_item, "_bindings", None)
+        if bindings is not None:
+            active_binding, inconsistent_binding, toggled_handler = bindings
+            active_binding.unbind()
+            inconsistent_binding.unbind()
+            check.disconnect(toggled_handler)
+            list_item._bindings = None  # type: ignore[attr-defined]
+
+    def _on_extra_check_toggled(self, check, node):
+        """Propagate a click to the rest of the section.
+
+        Fires both from user clicks and from our own programmatic updates to
+        sibling nodes (the node→check binding re-emits ``toggled`` when we sync
+        the view). ``_extras_updating`` suppresses the re-entry."""
+        if self._extras_updating:
+            return
+
+        self._extras_updating = True
+        try:
+            node.active = check.get_active()
+            node.inconsistent = False
+            if node.children is not None:
+                for child in _iter_list_store(node.children):
+                    child.active = node.active
+                    child.inconsistent = False
+            else:
+                parent = self._find_parent_extras_node(node)
+                if parent is not None:
+                    self._refresh_parent_extras_node(parent)
+        finally:
+            self._extras_updating = False
+
+    def _find_parent_extras_node(self, leaf):
+        for source in _iter_list_store(self.extras_root):
+            if source.children is None:
+                continue
+            for child in _iter_list_store(source.children):
+                if child is leaf:
+                    return source
+        return None
+
+    @staticmethod
+    def _refresh_parent_extras_node(parent):
+        all_active = True
+        any_active = False
+        for child in _iter_list_store(parent.children):
+            if child.active:
+                any_active = True
+            else:
+                all_active = False
+        parent.active = all_active
+        parent.inconsistent = any_active and not all_active
 
     def present_extras_page(self):
         """Show installer screen with the extras picker"""
         logger.debug("Showing extras page")
-
-        def on_continue(_button):
-            self.on_extras_confirmed(self.extras_tree_store)
 
         self.set_status(
             _(
@@ -656,47 +785,19 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             )
         )
         self.stack.present_page("extras")
-        self.display_continue_button(on_continue, extra_buttons=[self.cache_button, self.source_button])
+        self.display_continue_button(
+            lambda _b: self.on_extras_confirmed(), extra_buttons=[self.cache_button, self.source_button]
+        )
 
-    def on_extra_toggled(self, _widget, path, model):
-        toggled_row = model[path]
-        toggled_row_iter = model.get_iter(path)
-
-        toggled_row[0] = not toggled_row[0]
-        toggled_row[1] = False
-
-        if model.iter_has_child(toggled_row_iter):
-            extra_iter = model.iter_children(toggled_row_iter)
-            while extra_iter:
-                extra_row = model[extra_iter]
-                extra_row[0] = toggled_row[0]
-                extra_iter = model.iter_next(extra_iter)
-        else:
-            for heading_row in model:
-                all_extras_active = True
-                any_extras_active = False
-                extra_iter = model.iter_children(heading_row.iter)
-                while extra_iter:
-                    extra_row = model[extra_iter]
-                    if extra_row[0]:
-                        any_extras_active = True
-                    else:
-                        all_extras_active = False
-                    extra_iter = model.iter_next(extra_iter)
-
-                heading_row[0] = all_extras_active
-                heading_row[1] = any_extras_active
-
-    def on_extras_confirmed(self, extra_store):
-        """Resume install when user has selected extras to download"""
+    def on_extras_confirmed(self):
+        """Resume install with the user's extras selection."""
         selected_extras = []
-
-        def save_extra(model, path, iter_):
-            selected, _inconsistent, extra, _label = model[iter_]
-            if selected and extra:
-                selected_extras.append(extra)
-
-        extra_store.foreach(save_extra)
+        for source in _iter_list_store(self.extras_root):
+            if source.children is None:
+                continue
+            for child in _iter_list_store(source.children):
+                if child.active and child.extra is not None:
+                    selected_extras.append(child.extra)
 
         self.selected_extras = selected_extras
         GLib.idle_add(self.on_extras_ready)
@@ -735,13 +836,9 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.stack.navigate_to_page(self.present_installer_files_page)
 
     def create_installer_files_page(self):
-        return Gtk.ScrolledWindow(
-            hexpand=True,
-            vexpand=True,
-            child=self.installer_files_box,
-            visible=True,
-            shadow_type=Gtk.ShadowType.ETCHED_IN,
-        )
+        scrolled = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self.installer_files_box)
+        frame = Gtk.Frame(child=scrolled)
+        return frame
 
     def present_installer_files_page(self):
         """Show installer screen with the file picker / downloader"""
@@ -823,12 +920,12 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
         spinner = Gtk.Spinner(halign=Gtk.Align.CENTER)
         spinner.start()
-        box.pack_start(spinner, False, False, 0)
+        box.append(spinner)
 
         self.install_progress_bar = Gtk.ProgressBar()
-        self.install_progress_bar.set_no_show_all(True)
+        self.install_progress_bar.set_visible(False)
         self.install_progress_bar.set_size_request(400, -1)
-        box.pack_start(self.install_progress_bar, False, False, 0)
+        box.append(self.install_progress_bar)
 
         return box
 
@@ -842,7 +939,9 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
     def create_log_page(self):
         log_textview = LogTextView(self.log_buffer)
-        return Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=log_textview, shadow_type=Gtk.ShadowType.ETCHED_IN)
+        scrolled = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=log_textview)
+        frame = Gtk.Frame(child=scrolled)
+        return frame
 
     def present_log_page(self):
         """Creates a TextBuffer and attach it to a command"""
@@ -878,17 +977,10 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
                     # to run, so we'll go to error page.
                     self.load_error_page(err)
 
-            model = Gtk.ListStore(str, str)
-
+            combobox = KeyValueDropDown()
             for option in options:
                 key, label = option.popitem()
-                model.append([key, label])
-
-            combobox = Gtk.ComboBox.new_with_model(model)
-            renderer_text = Gtk.CellRendererText()
-            combobox.pack_start(renderer_text, True)
-            combobox.add_attribute(renderer_text, "text", 1)
-            combobox.set_id_column(0)
+                combobox.append(key, label)
             combobox.set_halign(Gtk.Align.CENTER)
             combobox.set_valign(Gtk.Align.START)
             combobox.set_active_id(preselect)
@@ -928,35 +1020,40 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
 
             vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             label = MarkupLabel(message_markup)
-            vbox.pack_start(label, False, False, 0)
+            vbox.append(label)
 
             buttons_box = Gtk.Box()
             buttons_box.set_margin_top(40)
             buttons_box.set_margin_bottom(40)
-            vbox.pack_start(buttons_box, False, False, 0)
+            vbox.append(buttons_box)
 
             if not LINUX_SYSTEM.is_flatpak():
                 # Lutris flatplak doesn't autodetect files on CD-ROM properly
                 # and selecting this option doesn't let the user click "Back"
                 # so the only option is to cancel the install.
                 autodetect_button = Gtk.Button(label=_("Autodetect"))
+                autodetect_button.set_hexpand(True)
+                autodetect_button.set_margin_start(40)
+                autodetect_button.set_margin_end(40)
                 autodetect_button.connect("clicked", wrapped_callback, requires)
                 autodetect_button.grab_focus()
-                buttons_box.pack_start(autodetect_button, True, True, 40)
+                buttons_box.append(autodetect_button)
 
             browse_button = Gtk.Button(label=_("Browse…"))
+            browse_button.set_hexpand(True)
+            browse_button.set_margin_start(40)
+            browse_button.set_margin_end(40)
             callback_data = {"callback": wrapped_callback, "requires": requires}
             browse_button.connect("clicked", self.on_browse_clicked, callback_data)
-            buttons_box.pack_start(browse_button, True, True, 40)
+            buttons_box.append(browse_button)
 
             self.stack.present_replacement_page("ask_for_disc", vbox)
             if installer.runner == "wine":
-                eject_button = Gtk.Button(_("Eject"), halign=Gtk.Align.END)
+                eject_button = Gtk.Button(label=_("Eject"), halign=Gtk.Align.END)
                 eject_button.connect("clicked", self.on_eject_clicked)
-                vbox.pack_end(eject_button, False, False, 0)
-                vbox.pack_end(Gtk.Separator(), False, False, 0)
+                vbox.append(Gtk.Separator())
+                vbox.append(eject_button)
 
-            vbox.show_all()
             self.display_cancel_button()
 
         previous_page = self.stack.save_current_page()
@@ -1009,15 +1106,12 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
                 self.error_details_buffer.get_start_iter(), self.error_details_buffer.get_end_iter(), True
             )
             text = f"{status}\n\n{details}"
-            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-            clipboard.set_text(text, -1)
+            clipboard = self.get_clipboard()
+            clipboard.set(text)
 
         error_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
-        # The details box is no_show_all so that show_all() on the page can't reveal it,
-        # but that also skips everything inside it, so its contents are created visible.
-        # They stay hidden along with the box until it is made visible.
-        label = Gtk.Label(xalign=0.0, wrap=True, visible=True)
+        label = Gtk.Label(xalign=0.0, wrap=True)
         label.set_markup(
             _(
                 "An unexpected error has occurred while installing this game. "
@@ -1026,20 +1120,22 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
                 "<a href='https://discordapp.com/invite/Pnt5CuY'>Discord</a>."
             )
         )
-        self.error_details_box.pack_start(label, False, False, 0)
+        self.error_details_box.append(label)
 
-        frame = Gtk.Frame(shadow_type=Gtk.ShadowType.ETCHED_IN, visible=True)
+        frame = Gtk.Frame()
 
-        details_textview = Gtk.TextView(editable=False, buffer=self.error_details_buffer, visible=True)
+        details_textview = Gtk.TextView(editable=False, buffer=self.error_details_buffer)
 
-        scrolledwindow = Gtk.ScrolledWindow(visible=True)
-        scrolledwindow.add(details_textview)
-        frame.add(scrolledwindow)
-        self.error_details_box.pack_start(frame, True, True, 0)
-        error_box.pack_start(self.error_details_box, True, True, 0)
+        scrolledwindow = Gtk.ScrolledWindow()
+        scrolledwindow.set_child(details_textview)
+        frame.set_child(scrolledwindow)
+        frame.set_vexpand(True)
+        self.error_details_box.append(frame)
+        self.error_details_box.set_vexpand(True)
+        error_box.append(self.error_details_box)
 
         copy_button = Gtk.Button(label=_("Copy Details to Clipboard"), halign=Gtk.Align.START)
-        error_box.pack_end(copy_button, False, True, 0)
+        error_box.append(copy_button)
         copy_button.connect("clicked", on_copy_clicked)
 
         return error_box
@@ -1072,9 +1168,12 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.stack.discard_navigation()
         self.cancel_button.grab_focus()
 
-        if not self.is_active():
-            self.set_urgency_hint(True)  # Blink in taskbar
-            self.connect("focus-in-event", self.on_window_focus)
+        # If Lutris is in the background, ask for attention. No window of ours has the focus
+        # for the compositor to hand over, so it flags this one instead- flashing it in the
+        # taskbar, or showing a notification. If Lutris is in use, we don't take the focus.
+        application = self.get_application()
+        if application and not any(w.is_active() for w in application.get_windows()):
+            self.present()
 
     def present_finished_page(self, game_id, status):
         self.set_status(status)
@@ -1093,10 +1192,6 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         else:
             logger.error("Game has no ID, launch button should not be drawn")
         self.on_cancel_clicked(button)
-
-    def on_window_focus(self, _widget, *_args):
-        """Remove urgency hint (flashing indicator) when window receives focus"""
-        self.set_urgency_hint(False)
 
     def create_shortcut(self, desktop=False):
         """Create desktop or global menu shortcuts."""
@@ -1125,12 +1220,10 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.continue_button.set_label(continue_button_label)
         self.continue_button.set_sensitive(sensitive)
 
-        style_context = self.continue_button.get_style_context()
-
         if suggested_action:
-            style_context.add_class("suggested-action")
+            self.continue_button.add_css_class("suggested-action")
         else:
-            style_context.remove_class("suggested-action")
+            self.continue_button.remove_css_class("suggested-action")
 
         if self.continue_handler:
             self.continue_button.disconnect(self.continue_handler)
@@ -1159,16 +1252,14 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         Buttons may have an optional is_available() method; if present and it
         returns False, the button is hidden even if it is in the list."""
 
-        style_context = self.cancel_button.get_style_context()
-
         if self.install_in_progress:
             self.cancel_button.set_label(_("_Abort"))
             self.cancel_button.set_tooltip_text(_("Abort and revert the installation"))
-            style_context.add_class("destructive-action")
+            self.cancel_button.add_css_class("destructive-action")
         else:
             self.cancel_button.set_label(_("_Close") if self.install_complete else _("Cancel"))
             self.cancel_button.set_tooltip_text("")
-            style_context.remove_class("destructive-action")
+            self.cancel_button.remove_css_class("destructive-action")
 
         self.cancel_button.set_sensitive(cancel_sensitive)
 
@@ -1178,9 +1269,5 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             available = not hasattr(b, "is_available") or b.is_available()
             b.set_visible(b in buttons and available)
 
-        any_visible = False
-        for b in self.menu_box.get_children():
-            if b.get_visible():
-                any_visible = True
-                break
+        any_visible = any(c.get_visible() for c in get_widget_children(self.menu_box))
         self.menu_button.set_visible(any_visible)

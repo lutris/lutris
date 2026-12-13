@@ -6,7 +6,8 @@ from gettext import gettext as _
 from gi.repository import GObject, Gtk
 
 from lutris.gui.installer.widgets import InstallerLabel
-from lutris.gui.widgets.common import FileChooserEntry
+from lutris.gui.widgets.common import FileChooserEntry, KeyValueDropDown
+from lutris.gui.widgets.utils import get_widget_children
 from lutris.installer.installer_file_collection import InstallerFileCollection
 from lutris.installer.steam_installer import SteamInstaller
 from lutris.util import system
@@ -14,7 +15,7 @@ from lutris.util.log import logger
 from lutris.util.strings import gtk_safe
 
 
-class InstallerFileBox(Gtk.VBox):
+class InstallerFileBox(Gtk.Box):
     """Container for an installer file downloader / selector"""
 
     __gsignals__ = {
@@ -24,18 +25,18 @@ class InstallerFileBox(Gtk.VBox):
     }
 
     def __init__(self, installer_file):
-        super().__init__()
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.installer_file = installer_file
         self.cache_to_pga = self.installer_file.uses_pga_cache()
         self.started = False
         self.start_func = None
         self.stop_func = None
         self.state_label = None  # Use this label to display status update
-        self.set_margin_left(12)
-        self.set_margin_right(12)
+        self.set_margin_start(12)
+        self.set_margin_end(12)
         self.provider = self.installer_file.default_provider
         self.file_provider_widget = None
-        self.add(self.get_widgets())
+        self.append(self.get_widgets())
 
     @property
     def is_ready(self):
@@ -48,26 +49,25 @@ class InstallerFileBox(Gtk.VBox):
         download_progress.connect("complete", self.on_download_complete)
         download_progress.connect("cancel", self.on_download_cancelled)
         download_progress.connect("error", self.on_download_error)
-        download_progress.show()
         self.installer_file.remove_previous()
         return download_progress
 
     def get_file_provider_widget(self):
         """Return the widget used to track progress of file"""
-        box = Gtk.VBox(spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         if self.provider == "download":
             download_progress = self.get_download_progress()
             self.start_func = download_progress.start
             self.stop_func = download_progress.on_cancel_clicked
-            box.pack_start(download_progress, False, False, 0)
+            box.append(download_progress)
             return box
         if self.provider == "pga":
             url_label = InstallerLabel("In cache: %s" % self.installer_file.get_label(), wrap=False)
-            box.pack_start(url_label, False, False, 6)
+            box.append(url_label)
             return box
         if self.provider == "user":
             user_label = InstallerLabel(gtk_safe(self.installer_file.human_url))
-            box.pack_start(user_label, False, False, 0)
+            box.append(user_label)
             return box
         # InstallerFileCollection should not have steam provider
         if self.provider == "steam":
@@ -79,62 +79,50 @@ class InstallerFileBox(Gtk.VBox):
             self.start_func = steam_installer.install_steam_game
             self.stop_func = steam_installer.stop_func
 
-            steam_box = Gtk.HBox(spacing=6)
-            info_box = Gtk.VBox(spacing=6)
+            steam_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             steam_label = InstallerLabel(_("Steam game <b>{appid}</b>").format(appid=steam_installer.appid))
-            info_box.add(steam_label)
+            info_box.append(steam_label)
             self.state_label = InstallerLabel("")
-            info_box.add(self.state_label)
-            steam_box.add(info_box)
+            info_box.append(self.state_label)
+            steam_box.append(info_box)
             return steam_box
         raise ValueError("Invalid provider %s" % self.provider)
 
-    def get_combobox_model(self):
-        """ "Return the combobox's model"""
-        model = Gtk.ListStore(str, str)
-        if "download" in self.installer_file.providers:
-            model.append(["download", _("Download")])
-        if "pga" in self.installer_file.providers:
-            model.append(["pga", _("Use Cache")])
-        if "steam" in self.installer_file.providers:
-            model.append(["steam", _("Steam")])
-        if not (isinstance(self.installer_file, InstallerFileCollection) and self.installer_file.service == "amazon"):
-            model.append(["user", _("Select File")])
-        return model
-
     def get_combobox(self):
-        """Return the combobox widget to select file source"""
-        combobox = Gtk.ComboBox.new_with_model(self.get_combobox_model())
-        combobox.set_id_column(0)
-        renderer_text = Gtk.CellRendererText()
-        combobox.pack_start(renderer_text, True)
-        combobox.add_attribute(renderer_text, "text", 1)
-        combobox.connect("changed", self.on_source_changed)
-        combobox.set_active_id(self.provider)
-        return combobox
+        """Return the dropdown widget to select file source"""
+        dropdown = KeyValueDropDown()
+        if "download" in self.installer_file.providers:
+            dropdown.append("download", _("Download"))
+        if "pga" in self.installer_file.providers:
+            dropdown.append("pga", _("Use Cache"))
+        if "steam" in self.installer_file.providers:
+            dropdown.append("steam", _("Steam"))
+        if not (isinstance(self.installer_file, InstallerFileCollection) and self.installer_file.service == "amazon"):
+            dropdown.append("user", _("Select File"))
+        dropdown.connect("changed", self.on_source_changed)
+        dropdown.set_active_id(self.provider)
+        return dropdown
 
     def replace_file_provider_widget(self):
         """Replace the file provider label and the source button with the actual widget"""
-        self.file_provider_widget.destroy()
-        widget_box = self.get_children()[0]
+        self.file_provider_widget.unparent()
+        widget_box = self.get_first_child()
         if self.started:
             self.file_provider_widget = self.get_file_provider_widget()
             # Also remove the the source button
-            for child in widget_box.get_children():
-                child.destroy()
+            for child in get_widget_children(widget_box):
+                child.unparent()
         else:
             self.file_provider_widget = self.get_file_provider_label()
-        widget_box.pack_start(self.file_provider_widget, True, True, 0)
-        widget_box.reorder_child(self.file_provider_widget, 0)
-        widget_box.show_all()
+        self.file_provider_widget.set_hexpand(True)
+        widget_box.prepend(self.file_provider_widget)
 
-    def on_source_changed(self, combobox):
+    def on_source_changed(self, dropdown):
         """Change the source to a new provider, emit a new state"""
-        tree_iter = combobox.get_active_iter()
-        if tree_iter is None:
+        source = dropdown.get_active_id()
+        if source is None:
             return
-        model = combobox.get_model()
-        source = model[tree_iter][0]
         if source == self.provider:
             return
         self.provider = source
@@ -147,37 +135,37 @@ class InstallerFileBox(Gtk.VBox):
     def get_file_provider_label(self):
         """Return the label displayed before the download starts"""
         if self.provider == "user":
-            box = Gtk.VBox(spacing=6)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             label = InstallerLabel(self.installer_file.get_label())
             label.props.can_focus = True
-            box.pack_start(label, False, False, 0)
+            box.append(label)
             location_entry = FileChooserEntry(self.installer_file.human_url, Gtk.FileChooserAction.OPEN)
             location_entry.connect("changed", self.on_location_changed)
-            location_entry.show()
-            box.pack_start(location_entry, False, False, 0)
+            box.append(location_entry)
             if self.installer_file.is_user_pga_caching_allowed:
-                cache_option = Gtk.CheckButton(_("Cache file for future installations"))
+                cache_option = Gtk.CheckButton(label=_("Cache file for future installations"))
                 cache_option.set_active(self.cache_to_pga)
                 cache_option.connect("toggled", self.on_user_file_cached)
-                box.pack_start(cache_option, False, False, 0)
+                box.append(cache_option)
             return box
         return InstallerLabel(self.installer_file.get_label())
 
     def get_widgets(self):
         """Return the widget with the source of the file and a way to change its source"""
-        box = Gtk.HBox(spacing=12, margin_top=6, margin_bottom=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, margin_top=6, margin_bottom=6)
         self.file_provider_widget = self.get_file_provider_label()
-        box.pack_start(self.file_provider_widget, True, True, 0)
-        source_box = Gtk.HBox()
+        self.file_provider_widget.set_hexpand(True)
+        box.append(self.file_provider_widget)
+        source_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         source_box.props.valign = Gtk.Align.START
-        box.pack_start(source_box, False, False, 0)
+        box.append(source_box)
 
         aux_info = self.installer_file.auxiliary_info
         if aux_info:
-            source_box.pack_start(InstallerLabel(aux_info), False, False, 0)
-        source_box.pack_start(InstallerLabel(_("Source:")), False, False, 0)
+            source_box.append(InstallerLabel(aux_info))
+        source_box.append(InstallerLabel(_("Source:")))
         combobox = self.get_combobox()
-        source_box.pack_start(combobox, False, False, 0)
+        source_box.append(combobox)
         return box
 
     def on_location_changed(self, widget):

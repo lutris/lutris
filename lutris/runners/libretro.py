@@ -391,17 +391,17 @@ class libretro(Runner):
         core = self.game_config.get("core")
         info_file = os.path.join(RETROARCH_DIR, f"info/{core}_libretro.info")
         if system.path_exists(info_file):
-            retro_config = RetroConfig(info_file)
+            core_info = RetroConfig(info_file)
             try:
-                firmware_count = int(retro_config["firmware_count"])
+                firmware_count = int(core_info["firmware_count"])
                 mandatory_firmware_count = sum(
-                    1 for i in range(firmware_count) if not retro_config.get("firmware%d_opt" % i)
+                    1 for i in range(firmware_count) if not core_info.get("firmware%d_opt" % i)
                 )
             except (ValueError, TypeError):
                 firmware_count = 0
                 mandatory_firmware_count = 0
             system_path = self.get_system_directory(retro_config)
-            notes = str(retro_config["notes"] or "")
+            notes = str(core_info["notes"] or "")
             checksums = {}
             if notes.startswith("(!)"):
                 parts = notes.split("|")
@@ -426,8 +426,8 @@ class libretro(Runner):
                 scan_firmware_directory(firmware_directory)
 
             for index in range(firmware_count):
-                optional_prefix = "Optional firmware" if retro_config.get("firmware%d_opt" % index) else "Firmware"
-                firmware_filename = retro_config["firmware%d_path" % index]
+                optional_prefix = "Optional firmware" if core_info.get("firmware%d_opt" % index) else "Firmware"
+                firmware_filename = core_info["firmware%d_path" % index]
                 firmware_path = os.path.join(system_path, firmware_filename)
                 firmware_name = firmware_filename.split("/")[-1]
                 firmware_checksum = checksums.get(firmware_name)

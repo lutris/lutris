@@ -28,7 +28,7 @@ class RunnerBoxActionButtonTest(TestCase):
             patch.object(Runner, "is_installed", side_effect=installed_only_as_flatpak),
         ):
             box = RunnerBox(runner_name)
-        return box.action_alignment.get_child()
+        return box.action_button_box.get_first_child()
 
     def test_flatpak_only_runner_offers_lutris_version(self):
         self.assertIsInstance(self.get_action_button("dolphin"), Gtk.MenuButton)
@@ -37,4 +37,4 @@ class RunnerBoxActionButtonTest(TestCase):
         """Lutris can't install Steam, so there's no 'Install Lutris version' menu."""
         button = self.get_action_button("steam")
         self.assertNotIsInstance(button, Gtk.MenuButton)
-        self.assertEqual(button.get_image().get_icon_name()[0], "edit-delete-symbolic")
+        self.assertEqual(button.get_icon_name(), "edit-delete-symbolic")
