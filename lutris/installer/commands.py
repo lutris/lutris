@@ -456,8 +456,6 @@ class CommandsMixin:
             data["wine_path"] = self.get_wine_path()
             data["prefix"] = data.get("prefix") or self.installer.script.get("game", {}).get("prefix") or "$GAMEDIR"
             data["arch"] = data.get("arch") or self.installer.script.get("game", {}).get("arch") or "auto"
-            if task_name == "wineexec":
-                data["env"] = self.script_env
 
         for key in data:
             value = data[key]
@@ -473,9 +471,15 @@ class CommandsMixin:
                 value = self._substitute(data[key])
             data[key] = value
 
-        # Resolve path aliases before inspecting an existing Wine prefix.
-        if runner_name.startswith("wine") and data["arch"] in ("", "auto"):
-            data["arch"] = detect_arch(data["prefix"], data["wine_path"])
+        if runner_name.startswith("wine"):
+            # Every wine task gets the script's environment, with the task's own 'env'
+            # overriding it key by key. script_env is substituted already, so this
+            # comes after the loop above.
+            data["env"] = {**self.script_env, **(data.get("env") or {})}
+
+            # Resolve path aliases before inspecting an existing Wine prefix.
+            if data["arch"] in ("", "auto"):
+                data["arch"] = detect_arch(data["prefix"], data["wine_path"])
 
         task = import_task(runner_name, task_name)
 

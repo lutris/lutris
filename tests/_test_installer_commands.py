@@ -121,6 +121,30 @@ class TestWineTask(TestCase):
         wineexec.assert_called_once()
         self.assertEqual(wineexec.call_args.kwargs["arch"], "win32")
 
+    def test_task_env_merges_over_script_env(self):
+        """Every wine task gets system/env from the script, with the task's 'env' overriding it."""
+        installer = {
+            "script": {"game": {"arch": "win64"}, "system": {"env": {"SHARED": "script", "SCRIPT_ONLY": "$GAMEDIR"}}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        for task_name in ("wineexec", "winecfg", "set_regedit"):
+            with (
+                self.subTest(task=task_name),
+                patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                patch.object(interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", "/g")),
+                patch("lutris.installer.commands.import_task") as import_task,
+            ):
+                interpreter.task({"name": task_name, "env": {"SHARED": "task", "TASK_ONLY": "$GAMEDIR"}})
+                self.assertEqual(
+                    import_task.return_value.call_args.kwargs["env"],
+                    {"SHARED": "task", "SCRIPT_ONLY": "/g", "TASK_ONLY": "/g"},
+                )
+
     def test_detects_architecture_after_prefix_substitution(self):
         installer = {
             "script": {"game": {}},
