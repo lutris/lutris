@@ -1,72 +1,84 @@
-import time
+from typing import TYPE_CHECKING
 
 from gi.repository import Gdk, GObject, Gtk
 
 from lutris.database.games import get_game_for_service
 from lutris.database.services import ServiceGameCollection
-from lutris.game import GAME_START, Game
+from lutris.game import GAME_START, GAME_STARTED, GAME_STOPPED, Game
 from lutris.game_actions import GameActions, get_game_actions
 from lutris.gui.widgets import EMPTY_NOTIFICATION_REGISTRATION
 from lutris.gui.widgets.contextual_menu import ContextualMenu
-from lutris.gui.widgets.utils import MEDIA_CACHE_INVALIDATED, get_application
-from lutris.util.jobs import schedule_repeating_at_idle
+from lutris.gui.widgets.utils import get_application
 from lutris.util.log import logger
-from lutris.util.path_cache import MISSING_GAMES
 
 
 class GameView:
     # pylint: disable=no-member
+
+    if TYPE_CHECKING:
+        # GameView is a mixin always used with Gtk.Widget subclasses;
+        # declare get_root so mypy can resolve it.
+        def get_root(self) -> Gtk.Root | None: ...
+
     __gsignals__ = {
         "game-selected": (GObject.SIGNAL_RUN_FIRST, None, (object,)),
         "game-activated": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
     }
 
+    # Subclasses that paint platform/missing badges override this; the list
+    # view leaves it False because badges only make sense at cover sizes.
+    show_badges = False
+
+    if TYPE_CHECKING:
+        # Implemented by each concrete view; declared here so on_game_start
+        # can call it via the mixin.
+        def set_launching(self, game_id: str, launching: bool) -> None: ...
+
     def __init__(self):
         self.game_store = None
         self.service = None
         self.service_media = None
-        self.cache_notification_registration = EMPTY_NOTIFICATION_REGISTRATION
-        self.missing_games_updated_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.game_start_registration = EMPTY_NOTIFICATION_REGISTRATION
-        self.image_renderer = None
+        self.game_started_registration = EMPTY_NOTIFICATION_REGISTRATION
+        self.game_stopped_registration = EMPTY_NOTIFICATION_REGISTRATION
 
     def connect_signals(self):
-        """Signal handlers common to all views"""
-        self.cache_notification_registration = MEDIA_CACHE_INVALIDATED.register(self.on_media_cache_invalidated)
-        self.missing_games_updated_registration = MISSING_GAMES.updated.register(self.on_missing_games_updated)
+        """Signal handlers common to all views.
 
-        self.connect("destroy", self.on_destroy)
-        self.connect("button-press-event", self.popup_contextual_menu)
-        self.connect("key-press-event", self.handle_key_press)
+        Cell-level concerns (MEDIA_CACHE_INVALIDATED, MISSING_GAMES.updated)
+        are registered per-cover in GameCoverWidget — a view-level
+        queue_draw doesn't reach factory children's snapshots in GTK 4."""
+        click_gesture = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        click_gesture.connect("pressed", self.popup_contextual_menu)
+        self.add_controller(click_gesture)
+
+        key_controller = Gtk.EventControllerKey()
+        key_controller.connect("key-pressed", self.handle_key_press)
+        self.add_controller(key_controller)
 
         self.game_start_registration = GAME_START.register(self.on_game_start)
+        self.game_started_registration = GAME_STARTED.register(self.on_game_finished_launching)
+        self.game_stopped_registration = GAME_STOPPED.register(self.on_game_finished_launching)
 
     def set_game_store(self, game_store):
         self.game_store = game_store
         self.service = game_store.service
         self.service_media = game_store.service_media
 
-        if self.image_renderer:
-            self.image_renderer.service = self.service
+    def disconnect_notifications(self) -> None:
+        """Unregister the NotificationSource subscriptions this view holds.
 
-    def on_media_cache_invalidated(self):
-        self.queue_draw()
-
-    def on_missing_games_updated(self):
-        if self.image_renderer and self.image_renderer.show_badges:
-            self.queue_draw()
-
-    def on_destroy(self, _widget) -> None:
-        self.cache_notification_registration.unregister()
-        self.missing_games_updated_registration.unregister()
+        Must be called before unparenting the view — otherwise the registrations
+        keep the view alive and its callbacks continue firing on a detached widget.
+        """
         self.game_start_registration.unregister()
+        self.game_started_registration.unregister()
+        self.game_stopped_registration.unregister()
 
-    def popup_contextual_menu(self, view, event):
+    def popup_contextual_menu(self, gesture, _n_press, x, y):
         """Contextual menu."""
-        if event.button != Gdk.BUTTON_SECONDARY:
-            return
-        current_path = self.get_path_at(event.x, event.y)
-        if current_path:
+        current_path = self.get_path_at(x, y)
+        if current_path is not None:
             selection = self.get_selected()
             if current_path not in selection:
                 selection = [current_path]
@@ -74,7 +86,7 @@ class GameView:
 
             game_actions = self.get_game_actions_for_paths(selection)
             contextual_menu = ContextualMenu(game_actions.get_game_actions())
-            contextual_menu.popup(event, game_actions)
+            contextual_menu.popup_at(self, x, y, game_actions)
             return True
 
     def get_selected_game_actions(self) -> GameActions:
@@ -86,7 +98,7 @@ class GameView:
         game_ids = [self.get_game_id_for_path(path) for path in paths]
         games = self._get_games_by_ids(game_ids)
 
-        window = self.get_toplevel()
+        window = self.get_root()
         if not isinstance(window, LutrisWindow):
             raise TypeError("GameView must be contained in a LutrisWindow, not %s" % type(window).__name__)
         return get_game_actions(games, window=window)
@@ -124,9 +136,9 @@ class GameView:
             return self.get_game_id_for_path(selected[0])
         return None
 
-    def handle_key_press(self, widget, event):  # pylint: disable=unused-argument
+    def handle_key_press(self, _controller, keyval, _keycode, _state):  # pylint: disable=unused-argument
         try:
-            key = event.keyval
+            key = keyval
             if key == Gdk.KEY_Delete:
                 game_actions = self.get_selected_game_actions()
                 if game_actions.is_game_removable:
@@ -154,60 +166,12 @@ class GameView:
         raise NotImplementedError()
 
     def on_game_start(self, game: Game) -> None:
-        """On game start, we trigger an animation to show the game is starting; it runs at least
-        one cycle, but continues until the game exits the STATE_LAUNCHING state."""
+        """Turn on the launch-bounce animation for this game.
 
-        # We animate by looking at how long the animation has been running;
-        # This keeps things on track even if drawing is low or the timeout we use
-        # is not quite regular.
+        Cleared by GAME_STARTED (transition to STATE_RUNNING) or GAME_STOPPED.
+        The view drives the actual animation in CSS via the `.launching` class
+        toggled by set_launching()."""
+        self.set_launching(game.id, True)
 
-        start_time = time.monotonic()
-        cycle_time = 0.375
-        max_indent = 0.1
-        toplevel = self.get_toplevel()
-        paused = False
-
-        def is_modally_blocked():
-            # Is there a modal dialog that is blocking our top-level parent?
-            # if so we want to pause the animation.
-            for w in Gtk.Window.list_toplevels():
-                if w != toplevel and isinstance(w, Gtk.Dialog):
-                    if w.get_modal() and w.get_transient_for() == toplevel:
-                        return True
-
-        def animate():
-            nonlocal paused, start_time
-
-            now = time.monotonic()
-            elapsed = now - start_time
-
-            if elapsed > cycle_time:
-                # Check for stopping and pausing only at cycle end, so we don't do it too often,
-                # and to avoid a janky looking visible snap-back to full size.
-                if game.state != game.STATE_LAUNCHING:
-                    if self.image_renderer.inset_game(game.id, 0.0):
-                        self.queue_draw()
-                    return False
-
-                start_time = now
-                paused = is_modally_blocked()
-
-            cycle = elapsed % cycle_time
-
-            # After 1/2 the cycle, start counting down instead of up
-            if cycle > cycle_time / 2:
-                cycle = cycle_time - cycle
-
-            # scale to achieve the max_indent at cycle_time/2.
-            if paused:
-                fraction = 0.0
-            else:
-                fraction = max_indent * (cycle * 2 / cycle_time)
-
-            if self.image_renderer.inset_game(game.id, fraction):
-                self.queue_draw()
-
-            return True  # Return True to call again after another timeout
-
-        if self.image_renderer:
-            schedule_repeating_at_idle(animate, interval_seconds=0.025)
+    def on_game_finished_launching(self, game: Game) -> None:
+        self.set_launching(game.id, False)

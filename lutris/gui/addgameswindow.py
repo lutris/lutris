@@ -2,14 +2,14 @@ import os
 from gettext import gettext as _
 from gettext import ngettext
 
-from gi.repository import GdkPixbuf, Gio, Gtk
+from gi.repository import Gdk, Gio, Gtk
 
 from lutris import api, sysoptions
 from lutris.config import LutrisConfig
 from lutris.gui.config.add_game_dialog import AddGameDialog
 from lutris.gui.dialogs import ErrorDialog, ModelessDialog
 from lutris.gui.dialogs.game_import import ImportGameDialog
-from lutris.gui.widgets.common import FileChooserEntry
+from lutris.gui.widgets.common import FileChooserEntry, KeyValueDropDown
 from lutris.gui.widgets.navigation_stack import NavigationStack
 from lutris.installer import AUTO_WIN32_EXE, get_installers
 from lutris.scanners import playtron as playtron_scanner
@@ -82,41 +82,49 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
 
         content_area = self.get_content_area()
 
-        self.page_title_label = Gtk.Label(visible=True)
-        content_area.pack_start(self.page_title_label, False, False, 0)
+        self.page_title_label = Gtk.Label()
+        content_area.append(self.page_title_label)
 
-        self.accelerators = Gtk.AccelGroup()
-        self.add_accel_group(self.accelerators)
+        shortcut_controller = Gtk.ShortcutController()
+        shortcut_controller.set_scope(Gtk.ShortcutScope.LOCAL)
+        shortcut_controller.add_shortcut(
+            Gtk.Shortcut(
+                trigger=Gtk.ShortcutTrigger.parse_string("<Alt>Left"),
+                action=Gtk.CallbackAction.new(lambda w, _: self.on_back_clicked(None)),
+            )
+        )
+        shortcut_controller.add_shortcut(
+            Gtk.Shortcut(
+                trigger=Gtk.ShortcutTrigger.parse_string("<Alt>Home"),
+                action=Gtk.CallbackAction.new(lambda w, _: self.on_navigate_home()),
+            )
+        )
+        self.add_controller(shortcut_controller)
 
         header_bar = self.get_header_bar()
 
-        self.back_button = Gtk.Button(_("Back"), no_show_all=True)
+        self.back_button = Gtk.Button(label=_("Back"), visible=False)
         self.back_button.connect("clicked", self.on_back_clicked)
-        key, mod = Gtk.accelerator_parse("<Alt>Left")
-        self.back_button.add_accelerator("clicked", self.accelerators, key, mod, Gtk.AccelFlags.VISIBLE)
-        key, mod = Gtk.accelerator_parse("<Alt>Home")
-        self.accelerators.connect(key, mod, Gtk.AccelFlags.VISIBLE, self.on_navigate_home)
         header_bar.pack_start(self.back_button)
 
-        self.continue_button = Gtk.Button(_("_Continue"), no_show_all=True, use_underline=True)
+        self.continue_button = Gtk.Button(label=_("_Continue"), visible=False, use_underline=True)
         header_bar.pack_end(self.continue_button)
         self.continue_handler = None
 
-        self.cancel_button = Gtk.Button(_("Cancel"), use_underline=True)
+        self.cancel_button = Gtk.Button(label=_("Cancel"), use_underline=True)
         self.cancel_button.connect("clicked", self.on_cancel_clicked)
-        key, mod = Gtk.accelerator_parse("Escape")
-        self.cancel_button.add_accelerator("clicked", self.accelerators, key, mod, Gtk.AccelFlags.VISIBLE)
         header_bar.pack_start(self.cancel_button)
-        header_bar.set_show_close_button(False)
+        header_bar.set_show_title_buttons(False)
 
         content_area.set_margin_top(18)
         content_area.set_margin_bottom(18)
-        content_area.set_margin_right(18)
-        content_area.set_margin_left(18)
+        content_area.set_margin_end(18)
+        content_area.set_margin_start(18)
         content_area.set_spacing(12)
 
         self.stack = NavigationStack(self.back_button, cancel_button=self.cancel_button)
-        content_area.pack_start(self.stack, True, True, 0)
+        self.stack.set_vexpand(True)
+        content_area.append(self.stack)
 
         # Pre-create some controls so they can be used in signal handlers
 
@@ -127,13 +135,11 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         self.install_from_setup_game_name_entry = Gtk.Entry()
         self.install_from_setup_game_slug_checkbox = Gtk.CheckButton(label=_("Identifier"))
         self.install_from_setup_game_slug_entry = Gtk.Entry(sensitive=False)
-        self.install_from_setup_game_slug_entry.connect(
-            "focus-out-event", self.on_install_from_setup_game_slug_entry_focus_out
-        )
-        self.installer_presets = Gtk.ListStore(str, str)
-        self.install_preset_dropdown = Gtk.ComboBox.new_with_model(self.installer_presets)
-        self.installer_locale = Gtk.ListStore(str, str)
-        self.install_locale_dropdown = Gtk.ComboBox.new_with_model(self.installer_locale)
+        focus_controller = Gtk.EventControllerFocus()
+        focus_controller.connect("leave", self.on_install_from_setup_game_slug_entry_focus_out)
+        self.install_from_setup_game_slug_entry.add_controller(focus_controller)
+        self.install_preset_dropdown = KeyValueDropDown()
+        self.install_locale_dropdown = KeyValueDropDown()
 
         self.install_script_file_chooser = FileChooserEntry(title=_("Select script"), action=Gtk.FileChooserAction.OPEN)
 
@@ -150,14 +156,14 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         self.stack.add_named_factory("import_rom", self.create_import_rom_page)
         self.stack.add_named_factory("import_playtron", self.create_import_playtron_page)
 
-        self.show_all()
+        self.present()
 
         self.load_initial_page()
 
     def on_back_clicked(self, _widget):
         self.stack.navigate_back()
 
-    def on_navigate_home(self, _accel_group, _window, _keyval, _modifier):
+    def on_navigate_home(self):
         self.stack.navigate_home()
 
     def on_cancel_clicked(self, _widget):
@@ -169,16 +175,16 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         self.stack.navigate_to_page(self.present_inital_page)
 
     def create_initial_page(self):
-        frame = Gtk.Frame(shadow_type=Gtk.ShadowType.ETCHED_IN)
+        frame = Gtk.Frame()
         listbox = Gtk.ListBox()
         listbox.set_activate_on_single_click(True)
         for icon, next_icon, text, subtext, callback_name in self.sections:
             row = self._get_listbox_row(icon, text, subtext, next_icon)
             row.callback_name = callback_name
 
-            listbox.add(row)
+            listbox.append(row)
         listbox.connect("row-activated", self.on_row_activated)
-        frame.add(listbox)
+        frame.set_child(listbox)
         return frame
 
     def present_inital_page(self):
@@ -198,22 +204,24 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         if self.search_entry:
             self.search_entry.set_text("")
             self.search_result_label.set_text("")
-            self.search_result_label.hide()
-            self.search_frame.hide()
-            self.search_explanation_label.show()
+            self.search_result_label.set_visible(False)
+            self.search_frame.set_visible(False)
+            self.search_explanation_label.set_visible(True)
         self.stack.navigate_to_page(self.present_search_installers_page)
 
     def create_search_installers_page(self):
-        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, no_show_all=True, spacing=6, visible=True)
-        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, visible=True)
-        self.search_entry = Gtk.SearchEntry(visible=True)
-        hbox.pack_start(self.search_entry, True, True, 0)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_hexpand(True)
+        hbox.append(self.search_entry)
         self.search_spinner = Gtk.Spinner(visible=False)
-        hbox.pack_end(self.search_spinner, False, False, 6)
-        vbox.pack_start(hbox, False, False, 0)
+        self.search_spinner.set_margin_start(6)
+        hbox.append(self.search_spinner)
+        vbox.append(hbox)
         self.search_result_label = self._get_label("")
-        self.search_result_label.hide()
-        vbox.pack_start(self.search_result_label, False, False, 0)
+        self.search_result_label.set_visible(False)
+        vbox.append(self.search_result_label)
         self.search_entry.connect("changed", self._on_search_updated)
 
         explanation = _(
@@ -224,17 +232,18 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         )
 
         self.search_explanation_label = self._get_explanation_label(explanation)
-        vbox.add(self.search_explanation_label)
+        vbox.append(self.search_explanation_label)
 
-        self.search_frame = Gtk.Frame(shadow_type=Gtk.ShadowType.ETCHED_IN)
-        self.search_listbox = Gtk.ListBox(visible=True)
+        self.search_frame = Gtk.Frame()
+        self.search_listbox = Gtk.ListBox()
         self.search_listbox.connect("row-activated", self._on_game_selected)
-        scroll = Gtk.ScrolledWindow(visible=True)
+        scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
-        scroll.add(self.search_listbox)
-        self.search_frame.add(scroll)
+        scroll.set_child(self.search_listbox)
+        self.search_frame.set_child(scroll)
 
-        vbox.pack_start(self.search_frame, True, True, 0)
+        self.search_frame.set_vexpand(True)
+        vbox.append(self.search_frame)
         return vbox
 
     def present_search_installers_page(self):
@@ -255,7 +264,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
             return
 
         if self.text_query:
-            self.search_spinner.show()
+            self.search_spinner.set_visible(True)
             self.search_spinner.start()
             AsyncCall(api.search_games, self.update_search_results_cb, self.text_query)
 
@@ -264,7 +273,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
             raise error
 
         self.search_spinner.stop()
-        self.search_spinner.hide()
+        self.search_spinner.set_visible(False)
         total_count = api_games.get("count", 0)
         count = len(api_games.get("results", []))
 
@@ -275,8 +284,8 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
             self.search_result_label.set_markup(text)
         else:
             self.search_result_label.set_markup(_("<b>%s</b> results, only displaying first %s") % (total_count, count))
-        for row in self.search_listbox.get_children():
-            row.destroy()
+        while (row := self.search_listbox.get_row_at_index(0)) is not None:
+            self.search_listbox.remove(row)
         for game in api_games.get("results", []):
             platforms = ",".join(gtk_safe(platform["name"]) for platform in game["platforms"])
             year = game["year"] or ""
@@ -285,10 +294,10 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
 
             row = self._get_listbox_row("", gtk_safe(game["name"]), f"{year}{platforms}")
             row.api_info = game
-            self.search_listbox.add(row)
-        self.search_result_label.show()
-        self.search_frame.show()
-        self.search_explanation_label.hide()
+            self.search_listbox.append(row)
+        self.search_result_label.set_visible(True)
+        self.search_frame.set_visible(True)
+        self.search_explanation_label.set_visible(False)
 
     def _on_game_selected(self, listbox, row):
         game_slug = row.api_info["slug"]
@@ -328,40 +337,32 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
 
         grid.attach(self._get_explanation_label(explanation), 0, 2, 2, 1)
 
-        preset_label = Gtk.Label(label=_("Installer preset:"), visible=True)
+        preset_label = Gtk.Label(label=_("Installer preset:"))
         grid.attach(preset_label, 0, 3, 1, 1)
 
-        self.installer_presets.append(["win11", _("Windows 11 64-bit")])
-        self.installer_presets.append(["win10", _("Windows 10 64-bit (Default)")])
-        self.installer_presets.append(["win7", _("Windows 7 64-bit")])
+        self.install_preset_dropdown.append("win11", _("Windows 11 64-bit"))
+        self.install_preset_dropdown.append("win10", _("Windows 10 64-bit (Default)"))
+        self.install_preset_dropdown.append("win7", _("Windows 7 64-bit"))
 
         wine_version = LutrisConfig(runner_slug="wine").runner_config.get("version")
         if wine_version != GE_PROTON_LATEST and not is_proton_version(wine_version):
-            self.installer_presets.append(["winxp", _("Windows XP 32-bit")])
-            self.installer_presets.append(["win98", _("Windows 98 32-bit")])
+            self.install_preset_dropdown.append("winxp", _("Windows XP 32-bit"))
+            self.install_preset_dropdown.append("win98", _("Windows 98 32-bit"))
 
-        renderer_text = Gtk.CellRendererText()
-        self.install_preset_dropdown.pack_start(renderer_text, True)
-        self.install_preset_dropdown.add_attribute(renderer_text, "text", 1)
-        self.install_preset_dropdown.set_id_column(0)
         self.install_preset_dropdown.set_active_id("win10")
 
         grid.attach(self.install_preset_dropdown, 1, 3, 1, 1)
         self.install_preset_dropdown.set_halign(Gtk.Align.START)
 
-        locale_label = Gtk.Label(label=_("Locale:"), visible=True)
+        locale_label = Gtk.Label(label=_("Locale:"))
         locale_label.set_xalign(0)
         grid.attach(locale_label, 0, 4, 1, 1)
 
         locale_list = sysoptions.get_locale_choices()
         for locale_humanized, locale in locale_list:
-            self.installer_locale.append([locale, _(locale_humanized)])
+            self.install_locale_dropdown.append(locale, _(locale_humanized))
 
-        locale_renderer_text = Gtk.CellRendererText()
-        self.install_locale_dropdown.pack_start(locale_renderer_text, True)
-        self.install_locale_dropdown.add_attribute(locale_renderer_text, "text", 1)
-        self.install_locale_dropdown.set_id_column(0)
-        self.install_locale_dropdown.set_active(0)
+        self.install_locale_dropdown.set_selected(0)
 
         grid.attach(self.install_locale_dropdown, 1, 4, 1, 1)
         self.install_locale_dropdown.set_halign(Gtk.Align.START)
@@ -400,7 +401,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         else:
             game_slug = slugify(name)
 
-        installer_preset = self.installer_presets[self.install_preset_dropdown.get_active()][0]
+        installer_preset = self.install_preset_dropdown.get_active_id() or "win10"
         arch = "win32" if installer_preset.startswith(("win98", "winxp")) else "win64"
         win_ver = installer_preset.split("-")[0]
         if win_ver != "win10":
@@ -408,7 +409,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         else:
             win_ver_task = None
 
-        locale_selected = self.installer_locale[self.install_locale_dropdown.get_active()][0]
+        locale_selected = self.install_locale_dropdown.get_active_id() or ""
 
         installer = {
             "name": name,
@@ -510,7 +511,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         else:
             application = Gio.Application.get_default()
             dialog = ImportGameDialog(paths, parent=application.window)
-            dialog.show()
+            dialog.present()
             self.destroy()
 
     # Import Playtron Page
@@ -584,7 +585,7 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         # This does center the AddGameDialog over the main window, which
         # isn't terrible.
         application = Gio.Application.get_default()
-        AddGameDialog(parent=application.window)
+        AddGameDialog(parent=application.window).present()
         self.destroy()
 
     # Subtitle Label
@@ -593,37 +594,36 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
         """Places some text at the top of the page; set markup to 'None' to remove it."""
         if markup:
             self.page_title_label.set_markup(markup)
-            self.page_title_label.show()
+            self.page_title_label.set_visible(True)
         else:
-            self.page_title_label.hide()
+            self.page_title_label.set_visible(False)
 
     # Continue Button
 
     def display_continue_button(self, handler, label=_("_Continue"), suggested_action=True):
         self.continue_button.set_label(label)
-        style_context = self.continue_button.get_style_context()
 
         if suggested_action:
-            style_context.add_class("suggested-action")
+            self.continue_button.add_css_class("suggested-action")
         else:
-            style_context.remove_class("suggested-action")
+            self.continue_button.remove_css_class("suggested-action")
 
         if self.continue_handler:
             self.continue_button.disconnect(self.continue_handler)
 
         self.continue_handler = self.continue_button.connect("clicked", handler)
 
-        self.continue_button.show()
+        self.continue_button.set_visible(True)
         self.cancel_button.set_label(_("Cancel"))
         self.stack.set_cancel_allowed(True)
 
     def display_cancel_button(self, label=_("Cancel")):
         self.cancel_button.set_label(label)
         self.stack.set_cancel_allowed(True)
-        self.continue_button.hide()
+        self.continue_button.set_visible(False)
 
     def display_no_continue_button(self):
-        self.continue_button.hide()
+        self.continue_button.set_visible(False)
         self.stack.set_cancel_allowed(False)
 
         if self.continue_handler:
@@ -634,10 +634,8 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
 
     def _get_icon(self, name, small=False):
         if small:
-            size = Gtk.IconSize.MENU
             pixel_size = 16
         else:
-            size = Gtk.IconSize.DND
             pixel_size = 32
 
         # Check if it's a media file reference (e.g., "media:playtron")
@@ -652,41 +650,45 @@ class AddGamesWindow(ModelessDialog):  # pylint: disable=too-many-public-methods
             if not os.path.exists(icon_path):
                 icon_path = os.path.join(datapath.get(), "media", f"{media_name}.svg")
             if os.path.exists(icon_path):
-                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(icon_path, pixel_size, pixel_size)
-                icon = Gtk.Image.new_from_pixbuf(pixbuf)
-                icon.show()
+                texture = Gdk.Texture.new_from_filename(icon_path)
+                icon = Gtk.Image.new_from_paintable(texture)
+                icon.set_pixel_size(pixel_size)
+                icon.set_visible(True)
                 return icon
 
-        icon = Gtk.Image.new_from_icon_name(name, size)
-        icon.show()
+        icon = Gtk.Image.new_from_icon_name(name)
+        if not small:
+            icon.set_icon_size(Gtk.IconSize.LARGE)
+        icon.set_pixel_size(pixel_size)
         return icon
 
     def _get_label(self, text):
-        label = Gtk.Label(visible=True)
+        label = Gtk.Label()
         label.set_markup(text)
-        label.set_alignment(0, 0.5)
+        label.set_xalign(0)
         return label
 
     def _get_explanation_label(self, markup):
-        label = Gtk.Label(visible=True, margin_right=12, margin_left=12, margin_top=12, margin_bottom=12)
+        label = Gtk.Label(margin_end=12, margin_start=12, margin_top=12, margin_bottom=12)
         label.set_markup(markup)
-        label.set_line_wrap(True)
+        label.set_wrap(True)
         return label
 
     def _get_listbox_row(self, left_icon_name, text, subtext, right_icon_name=""):
-        row = Gtk.ListBoxRow(visible=True)
+        row = Gtk.ListBoxRow()
         row.set_selectable(False)
         row.set_activatable(True)
 
-        box = Gtk.Box(spacing=12, margin_right=12, margin_left=12, margin_top=12, margin_bottom=12, visible=True)
+        box = Gtk.Box(spacing=12, margin_end=12, margin_start=12, margin_top=12, margin_bottom=12)
 
         if left_icon_name:
             icon = self._get_icon(left_icon_name)
-            box.pack_start(icon, False, False, 0)
+            box.append(icon)
         label = self._get_label(f"<b>{text}</b>\n{subtext}")
-        box.pack_start(label, True, True, 0)
+        label.set_hexpand(True)
+        box.append(label)
         if left_icon_name:
             next_icon = self._get_icon(right_icon_name, small=True)
-            box.pack_start(next_icon, False, False, 0)
-        row.add(box)
+            box.append(next_icon)
+        row.set_child(box)
         return row

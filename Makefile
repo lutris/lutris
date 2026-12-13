@@ -12,9 +12,16 @@ PIP:=$(PYTHON) -m pip
 
 .DEFAULT_GOAL := help
 
+# None of these targets builds a file of its own name; without this, a stray
+# file called 'test' or 'check' would make that target silently do nothing.
+.PHONY: help test cover smoke req-python install-hooks dev-ruff dev style format check \
+	ruff_lint syntax-compat annotation-compat po-check mypy mypy-reset-baseline appimage \
+	sc styles checks
+
 help:
 	@echo "Common developer tasks:"
 	@echo "  make dev            Install development dependencies"
+	@echo "  make dev-ruff       Install only the pinned Ruff version"
 	@echo "  make test           Run the unit test suite"
 	@echo "  make smoke          Run the end-to-end release smoke test"
 	@echo "  make cover          Run the test suite with a coverage report"
@@ -57,9 +64,14 @@ req-python:
 install-hooks:
 	ln -sf -t .git/hooks/ ../../.hooks/pre-commit
 
-dev: install-hooks
-	pip3 install ruff==0.12.1 mypy==1.16.1 mypy-baseline nose2 types-requests types-PyYAML
-	pip3 install 'pygobject-stubs>=2.18.0' --no-cache-dir --config-settings=config=Gtk3,Gdk3,Soup2
+dev-ruff:
+	pip3 install ruff==0.12.1
+
+# pygobject-stubs needs --force-reinstall: if the stubs are already installed, pip skips the
+# install and the GTK 4 config never applies, leaving the default GTK 3 stubs in place.
+dev: install-hooks dev-ruff
+	pip3 install mypy==1.16.1 mypy-baseline nose2 types-requests types-PyYAML
+	pip3 install --force-reinstall --no-deps 'pygobject-stubs>=2.18.0' --no-cache-dir --config-settings=config=Gtk4,Gdk4,Soup2
 
 # ============
 # Style checks

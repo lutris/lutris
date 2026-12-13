@@ -26,9 +26,9 @@ import types
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from gettext import gettext as _
-from typing import TYPE_CHECKING, Any, Type, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Type, TypeVar
 
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from lutris import settings
 from lutris.api import get_runners, parse_installer_url
@@ -37,12 +37,13 @@ from lutris.database.services import ServiceGameCollection
 from lutris.exception_backstops import init_exception_backstops
 from lutris.exceptions import DirectoryNotFoundError
 from lutris.game import GAME_START, GAME_STOPPED, Game, export_game, import_game
-from lutris.gui.dialogs import ErrorDialog, InstallOrPlayDialog, NoticeDialog, display_error
+from lutris.gui.dialogs import Dialog, ErrorDialog, InstallOrPlayDialog, NoticeDialog, display_error
 from lutris.gui.dialogs.delegates import CommandLineUIDelegate, InstallUIDelegate, LaunchUIDelegate
 from lutris.gui.dialogs.issue import IssueReportWindow
 from lutris.gui.download_queue import DOWNLOAD_QUEUE_COMPLETED
 from lutris.gui.installerwindow import INSTALLATION_COMPLETED, INSTALLATION_FAILED, InstallerWindow
 from lutris.gui.widgets.status_icon import LutrisStatusIcon
+from lutris.gui.widgets.utils import reraise_window
 from lutris.installer import InstallationKind, get_installers
 from lutris.migrations import migrate
 from lutris.monitored_command import exec_command
@@ -53,6 +54,7 @@ from lutris.style_manager import StyleManager
 from lutris.util import datapath, log, resources
 from lutris.util.download_cache import sweep_installer_cache
 from lutris.util.http import HTTPError, Request
+from lutris.util.jobs import schedule_at_idle
 from lutris.util.log import file_handler, logger
 from lutris.util.savesync import save_check, show_save_stats, upload_save
 from lutris.util.steam.appmanifest import AppManifest, get_appmanifests
@@ -91,6 +93,7 @@ class LutrisApplication(Gtk.Application):
         INSTALLATION_COMPLETED.register(self.on_install_ended)
         INSTALLATION_FAILED.register(self.on_install_ended)
         DOWNLOAD_QUEUE_COMPLETED.register(self.on_download_queue_completed)
+        self.connect("window-removed", self.on_window_removed)
 
         GLib.set_application_name(_("Lutris"))
         GLib.set_prgname("net.lutris.Lutris")
@@ -99,7 +102,6 @@ class LutrisApplication(Gtk.Application):
         self.window: LutrisWindow | None = None
 
         self._running_games = []
-        self.app_windows: dict[str, Gtk.Window] = {}
         self.tray = None
 
         self.quit_on_game_exit = False
@@ -345,13 +347,16 @@ class LutrisApplication(Gtk.Application):
         action = Gio.SimpleAction.new("quit")
         action.connect("activate", lambda *x: self.quit())
         self.add_action(action)
-        self.add_accelerator("<Primary>q", "app.quit")
+        self.set_accels_for_action("app.quit", ["<Primary>q"])
 
     def do_activate(self) -> None:  # pylint: disable=arguments-differ
         if not self.window:
             self.window = LutrisWindow(application=self)
-            screen = self.window.props.screen  # pylint: disable=no-member
-            Gtk.StyleContext.add_provider_for_screen(screen, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            display = Gdk.Display.get_default()
+            if display:
+                Gtk.StyleContext.add_provider_for_display(
+                    display, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
+                )
 
     def start_runtime_updates(self) -> None:
         if os.environ.get("LUTRIS_SKIP_INIT"):
@@ -373,6 +378,13 @@ class LutrisApplication(Gtk.Application):
             return str(kwargs["game"].id)
         return str(kwargs)
 
+    def _find_window(self, window_class: Type["GtkWindowType"], window_key: str) -> "GtkWindowType | None":
+        """Linear scan of application windows to find one that matches the given class and key."""
+        for existing in self.get_windows():
+            if isinstance(existing, window_class) and getattr(existing, "_app_window_key", None) == window_key:
+                return existing
+        return None
+
     def show_window(
         self,
         window_class: Type["GtkWindowType"],
@@ -389,26 +401,26 @@ class LutrisApplication(Gtk.Application):
         Returns:
             Gtk.Window: the existing window instance or a newly created one
         """
-        window_key = str(window_class.__name__) + self.get_window_key(**kwargs)
-        if self.app_windows.get(window_key):
-            self.app_windows[window_key].present()
-            window_inst = cast("GtkWindowType", self.app_windows[window_key])
+        window_key = self.get_window_key(**kwargs)
+        existing = self._find_window(window_class, window_key)
+        if existing:
+            reraise_window(existing)
             if update_function:
-                update_function(window_inst)
-            return window_inst
-        if issubclass(window_class, Gtk.Dialog):
+                update_function(existing)
+            return existing
+
+        if issubclass(window_class, Gtk.ApplicationWindow):
+            window_inst: "GtkWindowType" = window_class(application=self, **kwargs)
+        else:
             if "parent" in kwargs or not self.window:
                 window_inst: "GtkWindowType" = window_class(**kwargs)
             else:
-                window_inst: "GtkWindowType" = window_class(parent=self.window, **kwargs)
+                window_inst: "GtkWindowType" = window_class(parent=self.window, **kwargs)  # type: ignore[call-arg]
             window_inst.set_application(self)
-        else:
-            window_inst = window_class(application=self, **kwargs)
-        window_inst.connect("destroy", self.on_app_window_destroyed, self.get_window_key(**kwargs))
+
+        window_inst._app_window_key = window_key  # type: ignore[attr-defined]
         if update_function:
             update_function(window_inst)
-        self.app_windows[window_key] = window_inst
-        window_inst.show()
         window_inst.present()
         return window_inst
 
@@ -433,17 +445,6 @@ class LutrisApplication(Gtk.Application):
                 ErrorDialog(_("No installer available."), parent=self.window)
 
         BusyAsyncCall(get_installers, on_installers_ready, game_slug=game_slug)
-
-    def on_app_window_destroyed(self, app_window: Gtk.Window, window_key: str) -> bool:
-        """Remove the reference to the window when it has been destroyed"""
-        window_key = str(app_window.__class__.__name__) + window_key
-        try:
-            del self.app_windows[window_key]
-        except KeyError:
-            logger.warning("Failed to remove window %s", window_key)
-            logger.info("Available windows: %s", ", ".join(self.app_windows.keys()))
-
-        return True  # stop signal propagation
 
     @staticmethod
     def _print(command_line: Gio.ApplicationCommandLine, string: str) -> None:
@@ -642,7 +643,7 @@ class LutrisApplication(Gtk.Application):
             return self.execute_command(command)
 
         if options.contains("submit-issue"):
-            IssueReportWindow(application=self)
+            IssueReportWindow(application=self).present()
             return 0
 
         url = options.lookup_value(GLib.OPTION_REMAINING)
@@ -809,7 +810,7 @@ class LutrisApplication(Gtk.Application):
     def on_game_start(self, game: Game) -> None:
         self._running_games.append(game)
         if self.window and settings.read_bool_setting("hide_client_on_game_start"):
-            self.window.hide()  # Hide launcher window
+            self.window.set_visible(False)  # Hide launcher window
 
     def on_game_stopped(self, game: Game) -> None:
         """Callback to quit Lutris is last game stops while the window is hidden."""
@@ -826,7 +827,7 @@ class LutrisApplication(Gtk.Application):
             logger.debug("Game has already been removed from running IDs?")
 
         if self.window and settings.read_bool_setting("hide_client_on_game_start") and not self.quit_on_game_exit:
-            self.window.show()  # Show launcher window
+            self.window.present()  # Show launcher window
         else:
             self._quit_if_hidden_and_idle()
 
@@ -835,6 +836,13 @@ class LutrisApplication(Gtk.Application):
 
     def on_download_queue_completed(self, _widget: Gtk.Widget = None) -> None:
         self._quit_if_hidden_and_idle()
+
+    def on_window_removed(self, _app: Gtk.Application, window: Gtk.Window) -> None:
+        # GTK 4's gtk_window_destroy() only drops GTK's own reference; a reference cycle
+        # through a child's signal handler bound to the window then keeps it alive.
+        # Force dispose like GTK 3 did; Dialog.destroy() already does this itself.
+        if not isinstance(window, Dialog):
+            schedule_at_idle(window.run_dispose)
 
     def _quit_if_hidden_and_idle(self) -> None:
         """Quits Lutris if the window is not visible and there is no ongoing activity

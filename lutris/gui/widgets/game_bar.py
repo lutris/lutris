@@ -9,7 +9,8 @@ from lutris.database.categories import is_reserved_category
 from lutris.database.games import get_game_for_service
 from lutris.game import GAME_INSTALLED, GAME_START, GAME_STARTED, GAME_STOPPED, GAME_UPDATED, Game
 from lutris.game_actions import get_game_actions
-from lutris.gui.widgets.contextual_menu import update_action_widget_visibility
+from lutris.gui.widgets.contextual_menu import get_menu_item, get_menu_popover, update_action_widget_visibility
+from lutris.gui.widgets.utils import get_widget_children
 from lutris.util.strings import gtk_safe
 
 if TYPE_CHECKING:
@@ -27,11 +28,10 @@ class GameBar(Gtk.Box):
         from the games DB or a DBServiceGame from the service games DB."""
         super().__init__(
             orientation=Gtk.Orientation.VERTICAL,
-            visible=True,
             margin_top=12,
-            margin_left=12,
+            margin_start=12,
             margin_bottom=12,
-            margin_right=12,
+            margin_end=12,
             spacing=6,
         )
 
@@ -83,24 +83,23 @@ class GameBar(Gtk.Box):
 
         game_label = self.get_game_name_label()
         game_label.set_halign(Gtk.Align.START)
-        self.pack_start(game_label, False, False, 0)
+        self.append(game_label)
 
-        hbox = Gtk.Box(Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.pack_start(hbox, False, False, 0)
+        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.append(hbox)
 
         self.play_button = self.get_play_button(game_actions)
-        hbox.pack_start(self.play_button, False, False, 0)
+        hbox.append(self.play_button)
 
-        hbox.pack_start(self.get_runner_button(), False, False, 0)
-        hbox.pack_start(self.get_platform_label(), False, False, 0)
+        hbox.append(self.get_runner_button())
+        hbox.append(self.get_platform_label())
         if self.game.lastplayed:
-            hbox.pack_start(self.get_last_played_label(), False, False, 0)
+            hbox.append(self.get_last_played_label())
         if self.game.playtime:
-            hbox.pack_start(self.get_playtime_label(), False, False, 0)
+            hbox.append(self.get_playtime_label())
         visible_categories = [c for c in self.game.get_categories() if not is_reserved_category(c)]
         if visible_categories:
-            hbox.pack_start(self.get_categories_label(visible_categories), False, False, 0)
-        hbox.show_all()
+            hbox.append(self.get_categories_label(visible_categories))
 
     @staticmethod
     def get_popover_box(primary_button, popover_buttons, primary_opens_popover=False):
@@ -111,54 +110,25 @@ class GameBar(Gtk.Box):
         If primary_opens_popover is true, this method also handled the 'clicked' signal
         of the primary button to trigger the popover as well."""
 
-        def get_popover(parent):
-            # Creates the popover widget containing the list of link buttons
-            pop = Gtk.Popover()
-            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True)
-            vbox.set_border_width(9)
-            vbox.set_spacing(3)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        box.add_css_class("linked")
 
-            for button in popover_buttons:
-                vbox.pack_end(button, False, False, 0)
-
-            pop.add(vbox)
-            pop.set_position(Gtk.PositionType.TOP)
-            pop.set_constrain_to(Gtk.PopoverConstraint.NONE)
-            pop.set_relative_to(parent)
-            return pop
-
-        box = Gtk.HBox(visible=True)
-        style_context = box.get_style_context()
-        style_context.add_class("linked")
-
-        box.pack_start(primary_button, False, False, 0)
+        box.append(primary_button)
 
         if popover_buttons:
-            popover_button = Gtk.MenuButton(direction=Gtk.ArrowType.UP, visible=True)
+            popover_button = Gtk.MenuButton(direction=Gtk.ArrowType.UP)
             popover_button.set_size_request(32, 32)
-            popover = get_popover(popover_button)
-            popover_button.set_popover(popover)
-            box.pack_start(popover_button, False, False, 0)
+            popover_button.set_popover(get_menu_popover(popover_buttons, position=Gtk.PositionType.TOP))
+            box.append(popover_button)
 
             if primary_opens_popover:
                 primary_button.connect("clicked", lambda _x: popover_button.emit("clicked"))
 
         return box
 
-    def get_link_button(self, text, callback=None):
-        """Return a suitable button for a menu popover; this must be
-        a ModelButton to be styled correctly."""
-        if text == "-":
-            return Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, visible=True)
-
-        button = Gtk.ModelButton(text, visible=True, xalign=0.0)
-        if callback:
-            button.connect("clicked", self.on_link_button_clicked, callback)
-        return button
-
     def get_game_name_label(self):
         """Return the label with the game's title"""
-        title_label = Gtk.Label(visible=True)
+        title_label = Gtk.Label()
         title_label.set_ellipsize(Pango.EllipsizeMode.END)
         title_label.set_markup("<span font_desc='16'><b>%s</b></span>" % gtk_safe(self.game.name))
         return title_label
@@ -167,22 +137,22 @@ class GameBar(Gtk.Box):
         if not self.game.has_runner:
             return Gtk.Box()
         icon_name = self.game.runner.name + "-symbolic"
-        runner_icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        runner_icon = Gtk.Image.new_from_icon_name(icon_name)
         runner_popover_buttons = self.get_runner_buttons()
         if runner_popover_buttons:
-            runner_button = Gtk.Button(image=runner_icon, visible=True)
+            runner_button = Gtk.Button(child=runner_icon)
             return GameBar.get_popover_box(runner_button, runner_popover_buttons, primary_opens_popover=True)
 
-        runner_icon.set_margin_left(49)
-        runner_icon.set_margin_right(6)
+        runner_icon.set_margin_start(49)
+        runner_icon.set_margin_end(6)
         return runner_icon
 
     def get_platform_label(self):
-        platform_label = Gtk.Label(visible=True)
+        platform_label = Gtk.Label()
         if not self.game.platform:
             return platform_label
         platform_label.set_size_request(120, -1)
-        platform_label.set_alignment(0, 0.5)
+        platform_label.set_xalign(0)
         platform = gtk_safe(self.game.platform)
         platform_label.set_tooltip_markup(platform)
         platform_label.set_markup(_("Platform:\n<b>%s</b>") % platform)
@@ -191,17 +161,17 @@ class GameBar(Gtk.Box):
 
     def get_playtime_label(self):
         """Return the label containing the playtime info"""
-        playtime_label = Gtk.Label(visible=True)
+        playtime_label = Gtk.Label()
         playtime_label.set_size_request(120, -1)
-        playtime_label.set_alignment(0, 0.5)
+        playtime_label.set_xalign(0)
         playtime_label.set_markup(_("Time played:\n<b>%s</b>") % self.game.formatted_playtime)
         return playtime_label
 
     def get_categories_label(self, categories):
         """Return a label showing categories as clickable links that navigate the sidebar"""
-        label = Gtk.Label(visible=True, ellipsize=Pango.EllipsizeMode.END)
+        label = Gtk.Label(ellipsize=Pango.EllipsizeMode.END)
         label.set_size_request(120, -1)
-        label.set_alignment(0, 0.5)
+        label.set_xalign(0)
         sorted_cats = sorted(categories)
         links = ", ".join('<a href="%s">%s</a>' % (gtk_safe(c), gtk_safe(c)) for c in sorted_cats)
         label.set_markup(_("Categories:\n<b>%s</b>") % links)
@@ -209,11 +179,11 @@ class GameBar(Gtk.Box):
         # Gtk.Label internally resets has-tooltip during layout via the undocumented
         # gtk_label_ensure_has_tooltip(), which sets it based solely on whether any
         # <a> tag has a title attribute. This silently overrides set_tooltip_text().
-        # The EventBox is unaffected and reliably shows the full category list,
+        # The wrapper box is unaffected and reliably shows the full category list,
         # including any names hidden by ellipsization.
-        wrapper = Gtk.EventBox(visible=True)
+        wrapper = Gtk.Box()
         wrapper.set_tooltip_text(", ".join(sorted_cats))
-        wrapper.add(label)
+        wrapper.append(label)
         return wrapper
 
     def on_category_link_clicked(self, _label, uri):
@@ -222,22 +192,20 @@ class GameBar(Gtk.Box):
 
     def get_last_played_label(self):
         """Return the label containing the last played info"""
-        last_played_label = Gtk.Label(visible=True)
+        last_played_label = Gtk.Label()
         last_played_label.set_size_request(120, -1)
-        last_played_label.set_alignment(0, 0.5)
+        last_played_label.set_xalign(0)
         lastplayed = datetime.fromtimestamp(self.game.lastplayed)
         last_played_label.set_markup(_("Last played:\n<b>%s</b>") % lastplayed.strftime("%b %-d %Y"))
         return last_played_label
 
     def get_locate_installed_game_button(self, game_actions):
         """Return a button to locate an existing install"""
-        button = self.get_link_button(_("Locate installed game"))
-        button.connect("clicked", game_actions.on_locate_installed_game)
-        return button
+        return get_menu_item(_("Locate installed game"), game_actions.on_locate_installed_game)
 
     def get_play_button(self, game_actions):
         """Return the widget for install/play/stop and game config"""
-        button = Gtk.Button(visible=True)
+        button = Gtk.Button()
         button.set_size_request(120, 32)
         game_buttons = None
 
@@ -279,7 +247,7 @@ class GameBar(Gtk.Box):
         for action_id, label, callback in game_actions.get_game_actions():
             if action_id in ("play", "stop", "install"):
                 continue
-            button = self.get_link_button(label, callback)
+            button = get_menu_item(label, callback)
             if action_id:
                 button_visibility[button] = displayed.get(action_id, True)
             buttons.append(button)
@@ -292,15 +260,9 @@ class GameBar(Gtk.Box):
         if self.game.has_runner and self.game.is_installed:
             runner = runners.import_runner(self.game.runner_name)(self.game.config)
             for _name, label, callback in runner.context_menu_entries:
-                button = self.get_link_button(label, callback)
+                button = get_menu_item(label, callback)
                 buttons.append(button)
         return buttons
-
-    def on_link_button_clicked(self, button, callback):
-        """Callback for link buttons. Closes the popover then runs the actual action"""
-        popover = button.get_parent().get_parent()
-        popover.popdown()
-        callback(button)
 
     def on_install_clicked(self, button):
         """Handler for installing service games"""
@@ -313,6 +275,6 @@ class GameBar(Gtk.Box):
         elif self.game != game:
             return
 
-        for child in self.get_children():
-            child.destroy()
+        for child in get_widget_children(self):
+            self.remove(child)
         self.update_view()

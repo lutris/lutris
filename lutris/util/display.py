@@ -3,26 +3,11 @@
 from __future__ import annotations
 
 # isort:skip_file
+import abc
 import enum
 import os
 import subprocess
-from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
-
-import gi
-
-try:
-    gi.require_version("GnomeDesktop", "3.0")
-    from gi.repository import GnomeDesktop  # type: ignore
-
-    # check for AttributeError on newer systems on which the
-    # deprecated attributes have been removed
-    GnomeDesktop.RRScreen  # type: ignore  # noqa: B018
-
-    LIB_GNOME_DESKTOP_AVAILABLE = True
-except (ValueError, AttributeError):
-    LIB_GNOME_DESKTOP_AVAILABLE = False
-    GnomeDesktop = None
 
 try:
     from dbus.exceptions import DBusException
@@ -35,8 +20,6 @@ from gi.repository import Gdk, GLib, Gio, Gtk
 
 from lutris.util import cache_single
 from lutris.settings import DEFAULT_RESOLUTION_HEIGHT, DEFAULT_RESOLUTION_WIDTH
-from lutris.util.graphics.displayconfig import MutterDisplayManager
-from lutris.util.graphics.xrandr import LegacyDisplayManager, change_resolution, get_outputs, Output
 from lutris.util.log import logger
 
 if TYPE_CHECKING:
@@ -48,8 +31,11 @@ def get_default_dpi() -> int:
     which we pass to WINE."""
     display = Gdk.Display.get_default()
     if display:
-        monitor = display.get_primary_monitor()
-        if monitor:
+        monitors = display.get_monitors()
+        if monitors.get_n_items() > 0:
+            monitor = monitors.get_item(0)
+            if not monitor:
+                return 96
             scale = monitor.get_scale_factor()
             dpi = 96 * scale
             return int(dpi)
@@ -58,70 +44,81 @@ def get_default_dpi() -> int:
 
 @cache_single
 def is_display_x11() -> bool:
-    """True if"""
+    """True if the default GDK display is X11-based (native X11 or XWayland)."""
     display = Gdk.Display.get_default()
     return "x11" in type(display).__name__.casefold()
 
 
-class DisplayManager:
-    """Get display and resolution using GnomeDesktop"""
+class DisplayManager(abc.ABC):
+    """Abstract interface implemented by the supported display backends:
+    MutterDisplayManager (DBus, Wayland-aware) and LegacyDisplayManager (xrandr, X11).
 
-    def __init__(self, screen: Gdk.Screen):
-        if GnomeDesktop:
-            self.rr_screen = GnomeDesktop.RRScreen.new(screen)
-            self.rr_config = GnomeDesktop.RRConfig.new_current(self.rr_screen)
-            self.rr_config.load_current()
+    Default implementations of get_display_names and get_current_resolution use
+    GDK; the concrete backends override both to stay self-consistent with the
+    same data source they use for the abstract methods below."""
 
     def get_display_names(self) -> list[str]:
-        """Return names of connected displays"""
-        return [output_info.get_display_name() for output_info in self.rr_config.get_outputs()]
+        """Return connector names of connected displays."""
+        display = Gdk.Display.get_default()
+        if not display:
+            return []
+        monitors = display.get_monitors()
+        names: list[str] = []
+        for i in range(monitors.get_n_items()):
+            monitor = monitors.get_item(i)
+            if monitor and (connector := monitor.get_connector()):
+                names.append(connector)
+        return names
 
+    @abc.abstractmethod
     def get_resolutions(self) -> list[str]:
-        """Return available resolutions"""
-        resolutions = ["%sx%s" % (mode.get_width(), mode.get_height()) for mode in self.rr_screen.list_modes()]
-        if not resolutions:
-            logger.error("Failed to generate resolution list from default GdkScreen")
-            return ["%sx%s" % (DEFAULT_RESOLUTION_WIDTH, DEFAULT_RESOLUTION_HEIGHT)]
-        return sorted(set(resolutions), key=lambda x: int(x.split("x")[0]), reverse=True)
-
-    def _get_primary_output(self) -> GnomeDesktop.RROutput | None:
-        """Return the RROutput used as a primary display"""
-        for output in self.rr_screen.list_outputs():
-            if output.get_is_primary():
-                return output
-        return None
+        """Return available resolutions, formatted "WIDTHxHEIGHT"."""
 
     def get_current_resolution(self) -> tuple[str, str]:
-        """Return the current resolution for the primary display"""
-        output = self._get_primary_output()
-        if not output:
-            logger.error("Failed to get a default output")
-            return str(DEFAULT_RESOLUTION_WIDTH), str(DEFAULT_RESOLUTION_HEIGHT)
-        current_mode = output.get_current_mode()
-        return str(current_mode.get_width()), str(current_mode.get_height())
+        """Return the current resolution (width, height) of the primary display.
 
-    @staticmethod
-    def set_resolution(resolution: str | Iterable[Output]) -> None:
-        """Set the resolution of one or more displays.
-        The resolution can either be a string, which will be applied to the
-        primary display or a list of configurations as returned by `get_config`.
-        This method uses XrandR and will not work on Wayland.
-        """
-        return change_resolution(resolution)
+        BUG: under fractional desktop scaling this reports the wrong number.
+        GDK 4.10 exposes only the integer scale_factor (Gdk.Monitor.get_scale,
+        a float, was added in GDK 4.14). For 125% scaling on a 1080p panel,
+        get_geometry returns a 1536x864 logical size and get_scale_factor
+        returns 1, so width*scale_factor = 1536x864 instead of the physical
+        1920x1080. KDE/Wayland exposes the same bug from the other side via
+        XWayland's upscaled virtual canvas. Both concrete subclasses override
+        this with backend-specific logic that recovers the physical mode
+        (xrandr uses XWayland's EDID preferred_mode; Mutter pulls the current
+        mode list from DBus)."""
+        display = Gdk.Display.get_default()
+        if display:
+            monitors = display.get_monitors()
+            if monitors.get_n_items() > 0:
+                monitor = monitors.get_item(0)
+                if monitor:
+                    geom = monitor.get_geometry()
+                    scale = monitor.get_scale_factor()
+                    return str(geom.width * scale), str(geom.height * scale)
+        return str(DEFAULT_RESOLUTION_WIDTH), str(DEFAULT_RESOLUTION_HEIGHT)
 
-    @staticmethod
-    def get_config() -> list[Output]:
-        """Return the current display resolution
-        This method uses XrandR and will not work on wayland
-        The output can be fed in `set_resolution`
-        """
-        return get_outputs()
+    @abc.abstractmethod
+    def set_resolution(self, resolution: Any) -> None:
+        """Apply a resolution string to the primary display, or a backend-specific
+        config list (as returned by get_config) to all displays."""
+
+    @abc.abstractmethod
+    def get_config(self) -> list[Any]:
+        """Return the current display configuration; can be passed back to set_resolution."""
 
 
-def get_display_manager() -> MutterDisplayManager | DisplayManager | LegacyDisplayManager:
-    """Return the appropriate display manager instance.
-    Defaults to Mutter if available. This is the only one to support Wayland.
+@cache_single
+def get_display_manager() -> DisplayManager:
+    """Return the appropriate display manager instance, lazily constructed and
+    cached. Defaults to Mutter if available — this is the only backend that
+    supports Wayland.
     """
+    # Imported here to avoid a circular import: the concrete classes inherit from
+    # DisplayManager defined above, so they import this module at their top level.
+    from lutris.util.graphics.displayconfig import MutterDisplayManager
+    from lutris.util.graphics.xrandr import LegacyDisplayManager
+
     if DBUS_AVAILABLE:
         try:
             return MutterDisplayManager()
@@ -132,17 +129,7 @@ def get_display_manager() -> MutterDisplayManager | DisplayManager | LegacyDispl
     else:
         logger.error("DBus is not available, Lutris was not properly installed.")
 
-    if LIB_GNOME_DESKTOP_AVAILABLE:
-        try:
-            screen = Gdk.Screen.get_default()
-            if screen:
-                return DisplayManager(screen)
-        except GLib.Error:
-            pass
     return LegacyDisplayManager()
-
-
-DISPLAY_MANAGER = get_display_manager()
 
 
 class DesktopEnvironment(enum.Enum):

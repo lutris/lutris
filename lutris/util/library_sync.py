@@ -213,6 +213,7 @@ class LibrarySyncer:
                     if remote_game["slug"] in library_slugs:
                         continue
                     self._create_new_game(remote_game)
+                    library_slugs.add(remote_game["slug"])
                     any_local_changes = True
 
             settings.write_setting("last_library_sync_at", int(time.time()))
