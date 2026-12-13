@@ -14,6 +14,7 @@ from lutris.config import LutrisConfig
 from lutris.exceptions import MissingExecutableError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import import_runner
+from lutris.runners.commands import register_runner_task
 from lutris.util import linux, system
 from lutris.util.log import logger
 from lutris.util.shell import get_shell_command
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from lutris.runners.wine import wine
 
 
+@register_runner_task
 def set_regedit(
     path,
     key,
@@ -75,6 +77,7 @@ def set_regedit(
     os.remove(reg_path)
 
 
+@register_runner_task
 def set_regedit_file(
     filename, wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH, proton_verb=None, use_32_bit_regedit=False, env=None
 ):
@@ -108,6 +111,7 @@ def set_regedit_file(
     )
 
 
+@register_runner_task
 def delete_registry_key(key, wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH, proton_verb=None, env=None):
     """Deletes a registry key from a Wine prefix"""
 
@@ -148,6 +152,7 @@ def is_disallowed_fs(prefix):
     return fs_type in disallowed_fs_types
 
 
+@register_runner_task
 def create_prefix(
     prefix,
     wine_path=None,
@@ -293,6 +298,7 @@ def create_prefix(
     prefix_manager.setup_defaults()
 
 
+@register_runner_task
 def winekill(prefix, arch=WINE_DEFAULT_ARCH, wine_path="", env=None, initial_pids=None, runner=None):
     """Kill processes in Wine prefix."""
 
@@ -364,6 +370,7 @@ def use_lutris_runtime(wine_path, force_disable=False):
     return True
 
 
+@register_runner_task
 def wineexec(
     executable: str,
     prefix: str | None,
@@ -551,6 +558,7 @@ def find_winetricks(
     return (winetricks_path, working_dir, env)
 
 
+@register_runner_task
 def winetricks(
     app: str | None,
     prefix: str | None,
@@ -620,6 +628,7 @@ def winetricks(
     )
 
 
+@register_runner_task
 def winecfg(wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH, config=None, env=None, runner=None, proton_verb=None):
     """Execute winecfg."""
 
@@ -645,6 +654,7 @@ def winecfg(wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH, config=None, en
     )
 
 
+@register_runner_task
 def eject_disc(wine_path: str, prefix: str, proton_verb=None, arch: str = WINE_DEFAULT_ARCH, env=None):
     """Use Wine to eject a drive"""
 
@@ -653,6 +663,7 @@ def eject_disc(wine_path: str, prefix: str, proton_verb=None, arch: str = WINE_D
     wineexec("eject", prefix=prefix, wine_path=wine_path, args="-a", arch=arch, proton_verb=proton_verb, env=env)
 
 
+@register_runner_task
 def install_cab_component(cabfile, component, wine_path: str, prefix=None, arch=None, proton_verb=None, env=None):
     """Install a component from a cabfile in a prefix"""
 
@@ -664,6 +675,7 @@ def install_cab_component(cabfile, component, wine_path: str, prefix=None, arch=
     CabInstaller(prefix, wine_path=wine_path, arch=arch).install(cabfile, component, proton_verb=proton_verb, env=env)
 
 
+@register_runner_task
 def open_wine_terminal(
     terminal: str | None,
     wine_path: str,
