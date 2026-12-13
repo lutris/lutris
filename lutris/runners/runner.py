@@ -402,26 +402,50 @@ class Runner:  # pylint: disable=too-many-public-methods
         return command
 
     def get_launch_config_exe(self, launch_config: LaunchConfigDict) -> str:
-        """Locates the "exe" of the launch config. If it appears
-        to be relative to the game's working_dir, this will try to
-        adjust it to be relative to the config's instead.
+        """Locates the "exe" of the launch config, or returns "" if it has none.
+
+        If get_launch_config_exe_base_dir() gives a directory, a relative "exe" is
+        resolved against it, so an absolute path results. Otherwise the "exe" stays
+        relative to the directory the game runs in; if it appears to be relative to
+        the game's working_dir, this will try to adjust it to be relative to the
+        config's instead.
         """
-        exe: str = launch_config.get("exe")
+        exe: str = launch_config.get("exe") or ""
+        if not exe:
+            return ""
+
+        exe = os.path.expanduser(exe)  # just in case!
+        exe_base_dir = self.get_launch_config_exe_base_dir(launch_config)
+        if exe_base_dir or os.path.isabs(exe):
+            return self.resolve_config_path(exe, exe_base_dir)
+
         config_working_dir = self.get_launch_config_working_dir(launch_config)
-
-        if exe:
-            exe = os.path.expanduser(exe)  # just in case!
-
-            if config_working_dir and not os.path.isabs(exe):
-                exe_from_config = self.resolve_config_path(exe, config_working_dir)
-                exe_from_game = self.resolve_config_path(exe)
-
-                if os.path.exists(exe_from_game) and not os.path.exists(exe_from_config):
-                    relative = os.path.relpath(exe_from_game, start=config_working_dir)
-                    if not relative.startswith("../"):
-                        return relative
+        if config_working_dir:
+            relative = self._get_game_relative_launch_config_exe(exe, config_working_dir)
+            if relative:
+                return relative
 
         return exe
+
+    def _get_game_relative_launch_config_exe(self, exe: str, config_working_dir: str) -> str | None:
+        """If a relative "exe" is found relative to the game's working_dir but not the
+        config's, this returns it relative to the config's working_dir instead. This
+        returns None if the "exe" should be left as it is."""
+        exe_from_config = self.resolve_config_path(exe, config_working_dir)
+        exe_from_game = self.resolve_config_path(exe)
+
+        if os.path.exists(exe_from_game) and not os.path.exists(exe_from_config):
+            relative = os.path.relpath(exe_from_game, start=config_working_dir)
+            if not relative.startswith("../"):
+                return relative
+
+        return None
+
+    def get_launch_config_exe_base_dir(self, launch_config: LaunchConfigDict) -> str | None:
+        """Returns the directory to resolve a relative "exe" in the launch config against,
+        or None to leave it relative to the directory the game runs in. Runners override
+        this to change where get_launch_config_exe() and get_launch_config_exe_dir() look."""
+        return None
 
     def get_launch_config_working_dir(self, launch_config: LaunchConfigDict) -> str | None:
         """Extracts the "working_dir" from the config, and resolves this relative
@@ -436,6 +460,29 @@ class Runner:  # pylint: disable=too-many-public-methods
                 return config_working_dir
 
         return None
+
+    def get_launch_config_exe_dir(self, launch_config: LaunchConfigDict) -> str:
+        """Returns the directory a relative "exe" in the launch config is found in
+        when the game runs, such as for completing a relative path for display.
+        A relative "exe" joined to this directory names the same file that
+        get_launch_config_exe() does, so saving that absolute path changes nothing.
+
+        That's the directory from get_launch_config_exe_base_dir() if there is one, and
+        otherwise the directory the game runs in: the config's working directory if
+        it has one, and the game's own if not. But if get_launch_config_exe() finds
+        the "exe" relative to the game's working directory instead, so does this."""
+        exe_base_dir = self.get_launch_config_exe_base_dir(launch_config)
+        if exe_base_dir:
+            return exe_base_dir
+
+        config_working_dir = self.get_launch_config_working_dir(launch_config)
+        if config_working_dir:
+            exe = os.path.expanduser(launch_config.get("exe") or "")
+            if exe and not os.path.isabs(exe) and self._get_game_relative_launch_config_exe(exe, config_working_dir):
+                return self.working_dir
+            return config_working_dir
+
+        return self.working_dir
 
     def resolve_config_path(self, path: str, relative_to: str | None = None) -> str:
         """Interpret a path taken from the launch_config relative to

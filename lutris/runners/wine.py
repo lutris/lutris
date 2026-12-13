@@ -8,7 +8,7 @@ from gettext import gettext as _
 from typing import TYPE_CHECKING, Any
 
 from lutris import runtime, settings
-from lutris.config import LutrisConfig, is_option_visible
+from lutris.config import LaunchConfigDict, LutrisConfig, is_option_visible
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import (
     DirectoryNotFoundError,
@@ -814,7 +814,7 @@ class wine(Runner):
         """Return the absolute path of a wine executable for a given version"""
         return get_wine_path_for_version(version, config=self.runner_config)
 
-    def resolve_config_path(self, path, relative_to=None):
+    def resolve_config_path(self, path: str, relative_to: str | None = None) -> str:
         # Resolve paths with tolerance for Windows-isms;
         # first try to fix mismatched casing, and then if that
         # finds no file or directory, try again after swapping in
@@ -831,17 +831,20 @@ class wine(Runner):
 
         return resolved
 
-    def get_launch_config_exe(self, launch_config):
-        """Resolve launch config exe relative to game_path, like game_exe does."""
-        exe = launch_config.get("exe")
-        if not exe:
+    def get_launch_config_exe_base_dir(self, launch_config: LaunchConfigDict) -> str | None:
+        """Resolve launch config exe relative to game_path, like game_exe does. But if it
+        is not found there, and is found relative to the config's working directory or
+        else the game's, use that directory instead, as other runners do."""
+        if not self.game_path:
             return None
-        exe = os.path.expanduser(exe)
-        if os.path.isabs(exe):
-            return system.fix_path_case(exe)
-        if self.game_path:
-            return system.fix_path_case(os.path.join(self.game_path, exe))
-        return exe
+
+        exe = os.path.expanduser(launch_config.get("exe") or "")
+        if exe and not os.path.isabs(exe) and not os.path.exists(self.resolve_config_path(exe, self.game_path)):
+            for exe_dir in [self.get_launch_config_working_dir(launch_config), self.working_dir]:
+                if exe_dir and os.path.exists(self.resolve_config_path(exe, exe_dir)):
+                    return exe_dir
+
+        return self.game_path
 
     def get_executable(self, version: str = "", fallback: bool = True) -> str:
         """Return the path to the Wine executable.
