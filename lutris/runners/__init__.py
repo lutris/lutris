@@ -44,6 +44,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
 from lutris.exceptions import LutrisError, MisconfigurationError
+from lutris.runners.commands import REGISTERED_TASK
 from lutris.util.log import logger
 
 if TYPE_CHECKING:
@@ -100,7 +101,8 @@ def import_task(runner: str, task: str) -> Callable[..., Any] | None:
     try:
         runner_module = get_runner_command_module(runner)
         func = getattr(runner_module, task)
-        if func.__module__ == runner_module.__name__:
+        qual_func_name = f"{func.__module__}.{func.__name__}"
+        if qual_func_name in REGISTERED_TASK:
             return cast(Callable[..., Any], func)
         return None
     except (AttributeError, InvalidRunnerError):

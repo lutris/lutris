@@ -1,33 +1,37 @@
-import inspect
+"""
+Exposes registry for task commands
+"""
+
 from typing import Any, Callable, TypeAlias
+
+from lutris.exceptions import LutrisError
 
 RegisteredRunnerTaskDict: TypeAlias = dict[str, Callable[..., Any]]
 REGISTERED_TASK: RegisteredRunnerTaskDict = {}
 
 
+class InvalidRunnerCommandModuleError(LutrisError):
+    """Raised if the function is not imported from a
+    `lutris.runners.commands.*` module"""
+
+
 def register_runner_task(func: Callable) -> Callable:
-    def task_wrapper(*args, **kwargs) -> Any:
-        return func(*args, **kwargs)
+    """
+    Registers a task function associated with a runner to the Registered runner task dict
+    The functions must reside inside a module that can be imported as
+    `lutris.runners.commands.*`.
+    For example, functions from `lutris.runners.commands.wine` can be registered.
 
-    func_name = ""
-    module_name = ""
-    for name, value in inspect.getmembers(func):
-        # Locate the name member of the function
-        # and register the task with the dictionary
-        # The __module__ name is prepended for uniqueness
-        if name == "__name__":
-            func_name = value
-        elif name == "__module__":
-            module_name = value
+    A counter example is that functions from `lutris.runners.wine` can NOT be registered.
+    In that case the lookup of the task would fail in the `get_runner_command_module()`
+    as that only imports runner command modules of the form `lutris.runners.commands.*`
 
-        # Both the function name and method name has been found so break
-        if func_name and module_name:
-            break
-
-    if func_name and module_name:
-        REGISTERED_TASK[f"{module_name}.{func_name}"] = func
-        # Set the wrapper module to be the same as the function it wraps
-        # This is needed to have the runner.import_task function properly
-        # verify the task that is being wrapped comes from the runenr module
-        task_wrapper.__module__ = func.__module__
-    return task_wrapper
+    :raises:
+    """
+    if not func.__module__.startswith("lutris.runners.commands."):
+        raise InvalidRunnerCommandModuleError(
+            'Function "%s" was not imported from a "%s" module. The function resides in module "%s".'
+            % (func.__name__, "lutris.runners.commands.*", func.__module__)
+        )
+    REGISTERED_TASK[f"{func.__module__}.{func.__name__}"] = func
+    return func
