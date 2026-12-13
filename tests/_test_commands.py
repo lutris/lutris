@@ -1,8 +1,11 @@
 """
-Test to verify that all registered commands contain at least one unit test
+Verifies the task registration system
+Task that are registered can be queried successfully via import_task()
+while task that aren't return a None instance
 """
 
 from unittest import TestCase
+from unittest.mock import patch
 
 from lutris.runners import import_task
 from lutris.runners.commands import InvalidRunnerCommandModuleError, register_runner_task
@@ -59,3 +62,10 @@ class TestCommands(TestCase):
     def test_registration_from_non_runner_command_module_raises(self):
         with self.assertRaises(InvalidRunnerCommandModuleError):
             register_runner_task(_test_task_func)
+
+    def test_registered_task_imported_into_another_runner_returns_none(self):
+        import lutris.runners.commands.wine as wine_commands
+        from lutris.runners.commands.flatpak import install_flatpak
+
+        with patch.object(wine_commands, "install_flatpak", install_flatpak, create=True):
+            self.assertIsNone(import_task("wine", "install_flatpak"))
