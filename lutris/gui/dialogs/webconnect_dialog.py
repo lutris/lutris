@@ -73,10 +73,10 @@ class WebConnectDialog(ModalDialog):
         self.set_default_size(self.service.login_window_width, self.service.login_window_height)
 
         self.webview = WebKit2.WebView.new_with_context(self.context)
-        self.webview.load_uri(service.login_url)
         self.webview.connect("load-changed", self.on_navigation)
         self.webview.connect("create", self.on_webview_popup)
         self.webview.connect("decide-policy", self.on_decide_policy)
+        self.webview.load_uri(service.login_url)
         content_area.set_border_width(0)
         content_area.pack_start(self.webview, True, True, 0)
         self.connect("destroy", self.on_destroy)
