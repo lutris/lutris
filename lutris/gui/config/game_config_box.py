@@ -18,14 +18,12 @@ from lutris.gui.config.boxes import ConfigBox, ConfigWidgetGenerator
 from lutris.gui.widgets.common import Label
 from lutris.util.log import logger
 
-LAUNCH_CONFIG_KEYS = ["command", "exe", "args", "working_dir"]
-
 
 def _check_executable_exists(_option_key: str, *_args, **kwargs) -> str | None:
     """
     The launch configs executable paths are resolved based on the configured runner for the game
     Wine has its own logic for determining the executable path
-    (It checks the path case-insensitively and doesn't take into account the working dir)
+    (It checks the path case-insensitively and looks in the game_path before the working dir)
     An empty executable path is OK for validation as the "exe" option is optional as it
     is appended to the "command" option after word splitting
     """
@@ -70,7 +68,6 @@ LAUNCH_CONFIG_GAME_OPTIONS: list[dict[str, Any]] = [
             "Executable file that is passed as the first argument to the runner executable or `command` option if set"
         ),
         "warning": _check_executable_exists,
-        "default_path": "",
     },
     {
         "option": "args",
