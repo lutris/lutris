@@ -195,9 +195,12 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         new_directory = dialog.new_directory
         if new_directory:
             self._reload_game(new_directory)
-            send_notification("Finished moving game", "%s moved to %s" % (dialog.game, new_directory))
+            send_notification(
+                _("Finished moving game"),
+                _("%(game)s moved to %(directory)s") % {"game": dialog.game, "directory": new_directory},
+            )
         else:
-            send_notification("Failed to move game", "Lutris could not move %s" % dialog.game)
+            send_notification(_("Failed to move game"), _("Lutris could not move %s") % dialog.game)
 
     def _build_game_tab(self) -> None:
         def is_searchable(game: Game) -> bool:

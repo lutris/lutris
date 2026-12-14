@@ -1,3 +1,4 @@
+import os
 from gettext import gettext as _
 
 from gi.repository import Gtk
@@ -26,6 +27,7 @@ class SetLocationDialog(ModalDialog):
             default_path=default_path,
         )
         self._game_location_chooser.set_valign(Gtk.Align.CENTER)
+        self._game_location_chooser.connect("changed", self.on_location_changed)
         self._game_location_chooser.set_size_request(400, -1)
         game_location_box.append(game_location_label)
         game_location_box.append(self._game_location_chooser)
@@ -67,3 +69,12 @@ class SetLocationDialog(ModalDialog):
         if button.get_active():
             self.action = action
             self._ok_button.set_label(_("Move") if action == MOVE_ACTION else _("Set Location"))
+            self._update_ok_button()
+
+    def on_location_changed(self, _chooser: FileChooserEntry) -> None:
+        self._update_ok_button()
+
+    def _update_ok_button(self) -> None:
+        # A game can only already be in a folder that exists; moving creates it.
+        location = self.new_location
+        self._ok_button.set_sensitive(bool(location) and (self.action == MOVE_ACTION or os.path.isdir(location)))
