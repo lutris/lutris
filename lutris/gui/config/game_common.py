@@ -170,10 +170,8 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
 
             if dialog.action == KEEP_ACTION:
                 if self.game:
-                    self.game.directory = new_location
-                    self.game.save()
-                    if self.info_box and self.info_box.directory_entry:
-                        self.info_box.directory_entry.set_text(new_location)
+                    self.game.set_directory(new_location)
+                    self._reload_game(new_location)
             elif dialog.action == MOVE_ACTION:
                 move_dialog = MoveDialog(self.game, new_location, parent=self)
                 move_dialog.connect("game-moved", self.on_game_moved)
@@ -183,15 +181,20 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         set_location_dialog.connect("response", on_response)
         set_location_dialog.present()
 
+    def _reload_game(self, new_directory: str) -> None:
+        """Reloads the game after its location changed, so the option tabs show
+        the rewritten paths, and saving this dialog does not put the old ones back."""
+        self.game = Game(self.game.id if self.game else None)
+        self.lutris_config = self.game.config
+        self._rebuild_tabs()
+        if self.info_box.directory_entry:
+            self.info_box.directory_entry.set_text(new_directory)
+
     def on_game_moved(self, dialog: MoveDialog) -> None:
         """Show a notification when the game is moved"""
         new_directory = dialog.new_directory
         if new_directory:
-            self.game = Game(self.game.id if self.game else None)
-            self.lutris_config = self.game.config
-            self._rebuild_tabs()
-            if self.info_box.directory_entry:
-                self.info_box.directory_entry.set_text(new_directory)
+            self._reload_game(new_directory)
             send_notification("Finished moving game", "%s moved to %s" % (dialog.game, new_directory))
         else:
             send_notification("Failed to move game", "Lutris could not move %s" % dialog.game)
