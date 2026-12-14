@@ -42,13 +42,18 @@ class SetLocationDialog(ModalDialog):
         keep_button = Gtk.CheckButton(label=_("Game is already at location"), halign=Gtk.Align.START)
         keep_button.connect("toggled", self.on_button_toggled, KEEP_ACTION)
         vbox.append(keep_button)
-        move_button = Gtk.CheckButton()
+        move_button = Gtk.CheckButton(label=_("Move game inside directory"), halign=Gtk.Align.START)
         move_button.set_group(keep_button)
-        move_button.set_label(
-            _('Move game inside directory.\nEx. "/path/to/game" -> "/new/folder" becomes "/new/folder/game"')
-        )
         move_button.connect("toggled", self.on_button_toggled, MOVE_ACTION)
         vbox.append(move_button)
+        move_caption = Gtk.Label(
+            label=_('Ex. "/path/to/game" -> "/new/folder" becomes "/new/folder/game"'),
+            halign=Gtk.Align.START,
+            margin_start=28,
+            wrap=True,
+        )
+        move_caption.add_css_class("dim-label")
+        vbox.append(move_caption)
 
         # Set the default radio button option to be the option that does not move the game
         keep_button.set_active(True)

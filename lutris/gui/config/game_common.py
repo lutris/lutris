@@ -160,21 +160,21 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             game_directory = self.lutris_config.system_config.get("game_path") or ""
         set_location_dialog = SetLocationDialog(parent=self, default_path=game_directory)
 
-        def on_response(_dialog, response):
+        def on_response(dialog: SetLocationDialog, response: Gtk.ResponseType) -> None:
             if response != Gtk.ResponseType.OK:
                 return
 
-            new_location = _dialog.new_location
+            new_location = dialog.new_location
             if not new_location or new_location == game_directory:
                 return
 
-            if set_location_dialog.action == KEEP_ACTION:
+            if dialog.action == KEEP_ACTION:
                 if self.game:
                     self.game.directory = new_location
                     self.game.save()
                     if self.info_box and self.info_box.directory_entry:
                         self.info_box.directory_entry.set_text(new_location)
-            elif set_location_dialog.action == MOVE_ACTION:
+            elif dialog.action == MOVE_ACTION:
                 move_dialog = MoveDialog(self.game, new_location, parent=self)
                 move_dialog.connect("game-moved", self.on_game_moved)
                 move_dialog.present()
