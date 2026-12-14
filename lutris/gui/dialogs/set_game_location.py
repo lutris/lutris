@@ -13,12 +13,12 @@ class SetLocationDialog(ModalDialog):
     def __init__(self, parent: Gtk.Window | None = None, default_path: str = "") -> None:
         super().__init__(parent=parent, border_width=24)
 
-        self.set_title("Set Game Location")
+        self.set_title(_("Set Game Location"))
 
         self.action = KEEP_ACTION
 
-        frame = Gtk.Frame(label=_("Location"), visible=True)
-        frame_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True)
+        frame = Gtk.Frame(label=_("Location"))
+        frame_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         frame.set_child(frame_vbox)
 
         game_location_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, margin_start=12, margin_end=12)
@@ -44,7 +44,9 @@ class SetLocationDialog(ModalDialog):
         vbox.append(keep_button)
         move_button = Gtk.CheckButton()
         move_button.set_group(keep_button)
-        move_button.set_label(_("Move game to location"))
+        move_button.set_label(
+            _('Move game inside directory.\nEx. "/path/to/game" -> "/new/folder" becomes "/new/folder/game"')
+        )
         move_button.connect("toggled", self.on_button_toggled, MOVE_ACTION)
         vbox.append(move_button)
 
@@ -62,8 +64,3 @@ class SetLocationDialog(ModalDialog):
 
     def on_button_toggled(self, _button, action):
         self.action = action
-
-    def on_response(self, _widget, response):
-        if response == Gtk.ResponseType.CANCEL:
-            self.action = None
-        super().on_response(_widget, response)

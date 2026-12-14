@@ -9,7 +9,7 @@ from gi.repository import Gtk
 
 from lutris import settings
 from lutris.config import LutrisConfig, find_option, make_game_config_id, rename_config
-from lutris.game import GAME_UPDATED, Game
+from lutris.game import Game
 from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import RunnerBox, SystemConfigBox
 from lutris.gui.config.game_config_box import GameBox
@@ -152,29 +152,36 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         page_index = self._add_notebook_tab(info_sw, _("Game info"))
         self.option_page_indices.add(page_index)
 
-    def on_set_location_clicked(self, _button: Gtk.Button):
+    def on_set_location_clicked(self, _button: Gtk.Button) -> None:
         game_directory = ""
         if self.game:
             game_directory = self.game.directory
         if not game_directory and self.lutris_config:
             game_directory = self.lutris_config.system_config.get("game_path") or ""
         set_location_dialog = SetLocationDialog(parent=self, default_path=game_directory)
-        set_location_dialog.present()
-        new_location = set_location_dialog.new_location
-        if not new_location or new_location == game_directory:
-            return
 
-        if set_location_dialog.action == KEEP_ACTION:
-            if self.game:
-                self.game.set_location(new_location)
-                GAME_UPDATED.fire(self.game)
-                if self.info_box and self.info_box.directory_entry:
-                    self.info_box.directory_entry.set_text(new_location)
-        elif set_location_dialog.action == MOVE_ACTION:
-            move_dialog = MoveDialog(self.game, new_location, parent=self)
-            move_dialog.connect("game-moved", self.on_game_moved)
-            move_dialog.present()
-            move_dialog.move()
+        def on_response(_dialog, response):
+            if response != Gtk.ResponseType.OK:
+                return
+
+            new_location = _dialog.new_location
+            if not new_location or new_location == game_directory:
+                return
+
+            if set_location_dialog.action == KEEP_ACTION:
+                if self.game:
+                    self.game.directory = new_location
+                    self.game.save()
+                    if self.info_box and self.info_box.directory_entry:
+                        self.info_box.directory_entry.set_text(new_location)
+            elif set_location_dialog.action == MOVE_ACTION:
+                move_dialog = MoveDialog(self.game, new_location, parent=self)
+                move_dialog.connect("game-moved", self.on_game_moved)
+                move_dialog.present()
+                move_dialog.move()
+
+        set_location_dialog.connect("response", on_response)
+        set_location_dialog.present()
 
     def on_game_moved(self, dialog: MoveDialog) -> None:
         """Show a notification when the game is moved"""
