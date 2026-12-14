@@ -60,6 +60,14 @@ class TestMoveGame(TestCase):
         self.assertEqual(self.get_directory(), str(target))
         self.assertEqual(self.get_game_config()["main_file"], str(target / "doom.wad"))
 
+    def test_missing_destination_is_created_and_the_game_moves_inside_it(self):
+        self.destination.rmdir()
+        target = self.destination / "doom"
+        self.assertEqual(self.move(), str(target))
+        self.assertTrue((target / "doom.wad").is_file())
+        self.assertEqual(self.get_directory(), str(target))
+        self.assertEqual(self.get_game_config()["main_file"], str(target / "doom.wad"))
+
     def test_paths_that_only_start_with_the_old_location_are_kept(self):
         self.move()
         self.assertEqual(self.get_game_config()["files"], [str(self.neighbour / "extra.wad")])

@@ -1197,7 +1197,10 @@ class Game:
                 raise InvalidGameMoveError(
                     _("Lutris can't move the game, because '%s' already exists.") % target_directory
                 )
-            shutil.move(old_location, new_location)
+            # shutil.move() renames the folder itself when the destination does not
+            # exist, so move to the full target path, creating its parent if needed.
+            os.makedirs(new_location, exist_ok=True)
+            shutil.move(old_location, target_directory)
         else:
             logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
 
