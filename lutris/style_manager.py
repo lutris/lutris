@@ -1,3 +1,7 @@
+import glob
+import os
+from typing import List, Optional
+
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk
 
 from lutris import settings
@@ -9,6 +13,30 @@ PORTAL_OBJECT_PATH = "/org/freedesktop/portal/desktop"
 PORTAL_SETTINGS_INTERFACE = "org.freedesktop.portal.Settings"
 
 THEME_CHANGED = NotificationSource()
+
+
+def _get_theme_search_dirs() -> List[str]:
+    """Returns the directories GTK searches for themes, in its order."""
+    dirs = [os.path.join(GLib.get_user_data_dir(), "themes"), os.path.join(GLib.get_home_dir(), ".themes")]
+    dirs += [os.path.join(d, "themes") for d in GLib.get_system_data_dirs()]
+    return dirs
+
+
+def _theme_lacks_variant(theme: str, variant: str, search_dirs: Optional[List[str]] = None) -> bool:
+    """True if 'theme' is installed with GTK 4 support, but has no CSS for 'variant'.
+    Gtk.CssProvider.load_named() then loads GTK's built-in theme instead, which
+    mixes badly with the installed theme that GTK applies too. A theme with no
+    GTK 4 support at all gets the built-in theme anyway, so that's not lacking."""
+    if search_dirs is None:
+        search_dirs = _get_theme_search_dirs()
+
+    gtk4_dirs = []
+    for search_dir in search_dirs:
+        gtk4_dirs += glob.glob(os.path.join(search_dir, theme, "gtk-4.*"))
+    if not gtk4_dirs:
+        return False
+    variant_file = "gtk-%s.css" % variant
+    return not any(os.path.isfile(os.path.join(d, variant_file)) for d in gtk4_dirs)
 
 
 class StyleManager(GObject.Object):
@@ -165,10 +193,16 @@ class StyleManager(GObject.Object):
             Gtk.StyleContext.remove_provider_for_display(display, self._theme_provider)  # type: ignore[attr-defined]
             self._theme_provider = None
 
-        # Load the complete Adwaita theme variant at USER priority
+        # Load the complete theme variant at USER priority
         theme = self.gtksettings.get_property("gtk-theme-name") or "Adwaita"
         base = theme[:-5] if theme.endswith("-dark") else theme
         variant = "dark" if is_dark else None
+
+        if variant and _theme_lacks_variant(base, variant):
+            # GTK would quietly load its built-in theme instead, and mix that with
+            # the user's theme; better to leave the theme as it is.
+            logger.debug("Theme '%s' has no '%s' variant; not overriding it", base, variant)
+            return
 
         self._theme_provider = Gtk.CssProvider()
         self._theme_provider.load_named(base, variant)

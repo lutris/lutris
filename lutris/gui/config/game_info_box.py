@@ -226,9 +226,9 @@ class GameInfoBox(AdvancedSettingsBox):
         self.directory_entry.set_sensitive(False)
         self.directory_entry.set_hexpand(True)
         box.append(self.directory_entry)
-        move_button = Gtk.Button(label=_("Move"))
-        move_button.connect("clicked", self.parent_widget.on_move_clicked)
-        box.append(move_button)
+        set_location_button = Gtk.Button(label=_("Set Location"))
+        set_location_button.connect("clicked", self.parent_widget.on_set_location_clicked)
+        box.append(set_location_button)
         return box
 
     def _get_launch_config_box(self):

@@ -1,4 +1,4 @@
-# generated on 2026-11-07T19:02:30+00:00
+# generated on 2026-12-14T11:36:26+00:00
 
 share/applications/net.lutris.Lutris.desktop
 share/metainfo/net.lutris.Lutris.metainfo.xml
@@ -36,6 +36,7 @@ lutris/gui/config/edit_game_categories.py
 lutris/gui/config/edit_game.py
 lutris/gui/config/edit_saved_search.py
 lutris/gui/config/game_common.py
+lutris/gui/config/game_config_box.py
 lutris/gui/config/game_info_box.py
 lutris/gui/config/__init__.py
 lutris/gui/config/preferences_box.py
@@ -72,18 +73,19 @@ lutris/gui/installer/widgets.py
 lutris/gui/installerwindow.py
 lutris/gui/lutriswindow.py
 lutris/gui/views/base.py
+lutris/gui/views/game_item.py
 lutris/gui/views/grid.py
 lutris/gui/views/__init__.py
 lutris/gui/views/list.py
 lutris/gui/views/media_loader.py
 lutris/gui/views/store_item.py
 lutris/gui/views/store.py
-lutris/gui/widgets/cellrenderers.py
 lutris/gui/widgets/common.py
 lutris/gui/widgets/contextual_menu.py
 lutris/gui/widgets/download_collection_progress_box.py
 lutris/gui/widgets/download_progress_box.py
 lutris/gui/widgets/game_bar.py
+lutris/gui/widgets/game_cover.py
 lutris/gui/widgets/__init__.py
 lutris/gui/widgets/log_text_view.py
 lutris/gui/widgets/navigation_stack.py
@@ -112,6 +114,7 @@ lutris/migrations/migrate_hidden_category.py
 lutris/migrations/migrate_hidden_ids.py
 lutris/migrations/migrate_multi_system_runners_to_use_platform_dict.py
 lutris/migrations/migrate_proton_to_wine_dir.py
+lutris/migrations/migrate_sidebar_visibility.py
 lutris/migrations/migrate_sortname.py
 lutris/migrations/migrate_steam_appids.py
 lutris/migrations/retrieve_discord_appids.py
@@ -121,6 +124,7 @@ lutris/runners/atari800.py
 lutris/runners/azahar.py
 lutris/runners/cemu.py
 lutris/runners/commands/dosbox.py
+lutris/runners/commands/flatpak.py
 lutris/runners/commands/__init__.py
 lutris/runners/commands/wine.py
 lutris/runners/dolphin.py
@@ -223,6 +227,7 @@ lutris/util/egs/__init__.py
 lutris/util/extract.py
 lutris/util/fileio.py
 lutris/util/files.py
+lutris/util/flatpak_install.py
 lutris/util/flatpak.py
 lutris/util/gamecontrollerdb.py
 lutris/util/game_finder.py

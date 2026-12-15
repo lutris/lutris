@@ -442,21 +442,27 @@ class EditableGrid(Gtk.Box):
         self.columns = columns
         self._rows: list[list[Gtk.Entry]] = []
 
-        # Column headers above the rows; each header expands like its column
-        # so labels line up over their entries. The start/end margins line up
+        # Each column's header and entries share a size group. Expanding
+        # widgets split the spare width equally on top of their natural widths,
+        # so without this a long heading gets a wider column than its entries
+        # and the headers drift out of line. The delete buttons get a group too,
+        # shared with a spacer at the end of the header.
+        self._column_size_groups = [Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for _column in columns]
+        self._button_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+
+        # Column headers above the rows. The start/end margins line up
         # with the row content's padding so headers sit over their entries.
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         header.set_margin_start(6)
         header.set_margin_end(6)
-        for title in columns:
+        for title, size_group in zip(columns, self._column_size_groups):
             label = Gtk.Label(label=title, xalign=0)
             label.set_hexpand(True)
             label.add_css_class("heading")
+            size_group.add_widget(label)
             header.append(label)
-        # Spacer that matches the per-row delete button's width so the
-        # final column header doesn't get pushed across by it.
         spacer = Gtk.Box()
-        spacer.set_size_request(20, -1)
+        self._button_size_group.add_widget(spacer)
         header.append(spacer)
         self.append(header)
 
@@ -502,6 +508,7 @@ class EditableGrid(Gtk.Box):
             entry = Gtk.Entry()
             entry.set_text(values[i] if i < len(values) else "")
             entry.set_hexpand(True)
+            self._column_size_groups[i].add_widget(entry)
             entry.connect("changed", lambda _entry: self.emit("changed"))
             box.append(entry)
             entries.append(entry)
@@ -512,7 +519,8 @@ class EditableGrid(Gtk.Box):
         delete_button.set_halign(Gtk.Align.CENTER)
         delete_button.set_has_frame(False)
         delete_button.set_tooltip_text(_("Remove this row"))
-        delete_button.connect("clicked", lambda _b: self._remove_row(row, entries))
+        delete_button.connect("clicked", lambda _b: self._remove_row(row, entries, delete_button))
+        self._button_size_group.add_widget(delete_button)
         box.append(delete_button)
 
         row.set_child(box)
@@ -522,7 +530,11 @@ class EditableGrid(Gtk.Box):
             self.emit("changed")
         return row
 
-    def _remove_row(self, row: Gtk.ListBoxRow, entries: list[Gtk.Entry]) -> None:
+    def _remove_row(self, row: Gtk.ListBoxRow, entries: list[Gtk.Entry], delete_button: Gtk.Button) -> None:
+        # A removed row may linger until collected; keep its widths out of the columns.
+        for entry, size_group in zip(entries, self._column_size_groups):
+            size_group.remove_widget(entry)
+        self._button_size_group.remove_widget(delete_button)
         self._listbox.remove(row)
         self._rows.remove(entries)
         self.emit("changed")

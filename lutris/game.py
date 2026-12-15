@@ -1197,26 +1197,46 @@ class Game:
                 raise InvalidGameMoveError(
                     _("Lutris can't move the game, because '%s' already exists.") % target_directory
                 )
-            shutil.move(old_location, new_location)
+            # shutil.move() renames the folder itself when the destination does not
+            # exist, so move to the full target path, creating its parent if needed.
+            os.makedirs(new_location, exist_ok=True)
+            shutil.move(old_location, target_directory)
         else:
             logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
 
         self.directory = target_directory
         self.save(no_signal=no_signal)
+        self._replace_location_in_config(config_path, old_location, target_directory)
+        return target_directory
 
+    def set_directory(self, new_directory: str, no_signal: bool = False) -> None:
+        """Points the game at a directory its files are already in, without moving
+        anything, and updates the paths in its configuration to match."""
+        old_location = self.directory
+        self.directory = new_directory
+        # Save first: the paths are replaced in the saved config file, so any
+        # unsaved configuration changes must be in it already.
+        self.save(no_signal=no_signal)
+        config_path = self.config.game_config_path if self.config else None
+        if old_location and old_location != new_directory and config_path:
+            self._replace_location_in_config(config_path, old_location, new_directory)
+
+    def _replace_location_in_config(self, config_path: str, old_location: str, new_location: str) -> None:
+        """Rewrites the game's saved config file, replacing paths in the old location
+        with the same paths in the new one, and reloads the config from it."""
         # Only replace the old location as a whole path, not where it is just the
         # start of a longer name ('/games/doom' must not match '/games/doom2').
         old_path = re.compile(re.escape(old_location) + r"(?=/|$|[\s'\"])")
         with open(config_path, encoding="utf-8") as config_file:
             new_config = ""
             for line in config_file.readlines():
-                if target_directory in line:
+                if new_location in line:
                     new_config += line
                 else:
-                    new_config += old_path.sub(lambda _match: target_directory, line)
+                    new_config += old_path.sub(lambda _match: new_location, line)
         with open(config_path, "w", encoding="utf-8") as config_file:
             config_file.write(new_config)
-        return target_directory
+        self.reload_config()
 
     def set_location(self, new_location: str) -> str:
         target_directory = self._get_move_target_directory(new_location)
