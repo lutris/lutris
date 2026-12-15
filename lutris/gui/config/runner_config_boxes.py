@@ -51,6 +51,7 @@ def _find_widget_type_index(type_string: str) -> int | None:
     return None
 
 
+FALSE_STRINGS = ["false", "no", "off", "0"]
 ICON_NAME_STATE_LIST = [("changes-prevent-symbolic", False), ("changes-allow-symbolic", True)]
 
 
@@ -110,41 +111,154 @@ def _clear_editable_grid(grid: EditableGrid) -> None:
         row_idx += 1
 
 
-class BaseRunnerConfigBox(Gtk.Box):
+ChoicesArray = list[tuple[str, str]]
+
+
+class OptionItem(GObject.Object):
+    """Represents runner definition option item
+
+    It holds thef fields needed to create widgets for the option
+    """
+
+    option = GObject.Property(type=str, default="")
+    type_id = GObject.Property(type=str, default=DEFAULT_WIDGET_TYPE)
+    section = GObject.Property(type=str, default="")
+    label = GObject.Property(type=str, default="")
+    argument = GObject.Property(type=str, default="")
+    help = GObject.Property(type=str, default="")
+    default = GObject.Property(type=str, default="")
+    advanced = GObject.Property(type=bool, default=False)
+    choices = GObject.Property(type=object)
+    min = GObject.Property(type=float, default=0)
+    max = GObject.Property(type=float, default=0)
+    visible = GObject.Property(type=bool, default=True)
+    conditional_on = GObject.Property(type=str, default="")
+    warn_if_non_writable_parent = GObject.Property(type=bool, default=False)
+
+    # Helper members used to determine if certain fiedls should be serialized
+    serialize_default: bool = True
+    serialize_advanced: bool = False
+    serialize_visible: bool = False
+    serialize_warn_if_non_writable_parent: bool = False
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.choices = []
+
+    def to_dict(self) -> dict[str, Any]:
+        """Helper to convert OptionItem to dictionary for serialization"""
+        options_dict: dict[str, Any] = {}
+        if self.option:
+            options_dict["option"] = self.option
+
+        if self.type_id:
+            options_dict["type"] = self.type_id
+        if self.section:
+            options_dict["section"] = self.section
+        if self.label:
+            options_dict["label"] = self.label
+        if self.argument:
+            options_dict["argument"] = self.argument
+        if self.help:
+            options_dict["help"] = self.help
+
+        # Serialize the default state if the enabled button is active
+        if self.serialize_default:
+            if self.type_id != "bool":
+                options_dict["default"] = self.default
+            else:
+                options_dict["default"] = bool(self.default.lower() not in FALSE_STRINGS)
+
+        # Editable Grid should return a list of tuples of size 2
+        if self.choices and self.type_id in CHOICE_WIDGET_TYPES:
+            options_dict["choices"] = {choice[0]: choice[1] for choice in self.choices}
+
+        # Serialize the "advanced" value if either the enabled button is active
+        # or the state is different than the default
+        if self.serialize_advanced:
+            options_dict["advanced"] = self.advanced
+
+        if self.type_id in RANGE_WIDGET_TYPES:
+            options_dict["min"] = self.min
+            options_dict["max"] = self.max
+
+        # Serialize the "visible" value if either the enabled button is active
+        # or the state is different than the default
+        if self.serialize_visible:
+            options_dict["visible"] = self.visible
+
+        if self.conditional_on:
+            options_dict["conditional_on"] = self.conditional_on
+
+        # Serialize the "warn if parent directory is not writable" value if either the enabled button is active
+        # or the state is different than the default
+        if self.serialize_warn_if_non_writable_parent:
+            options_dict["warn_if_non_writable_parent"] = self.warn_if_non_writable_parent
+
+        return options_dict
+
+    def from_dict(self, option_dict: dict[str, Any]) -> bool:
+        """Set the values in this OptionItem from a dictionary"""
+
+        if not option_dict:
+            return False
+
+        self.option = option_dict.get("option", "")
+        self.type_id = option_dict.get("type") or DEFAULT_WIDGET_TYPE
+        self.section = option_dict.get("section", "")
+        self.label = option_dict.get("label", "")
+        self.argument = option_dict.get("argument", "")
+        self.help = option_dict.get("help", "")
+        # Convert a boolean default to a if the type is bool
+        self.default = str(option_dict.get("default", ""))
+        self.advanced = option_dict.get("advanced", False)
+        choices = option_dict.get("choices", [])
+        self.choices.clear()
+        if isinstance(choices, dict):
+            for key, value in choices.items():
+                self.choices.append((key, value))
+        elif isinstance(choices, list):
+            for choice in choices:
+                # Add each choice array element that has exactly 2 entries
+                if isinstance(choice, list) and len(choice) == 2:
+                    self.choices.append((choice[0], choice[1]))
+
+        self.min = float(option_dict.get("min", 0))
+        self.max = float(option_dict.get("max", 0))
+        self.visible = option_dict.get("visible", True)
+        self.conditional_on = option_dict.get("conditional_on", "")
+        self.warn_if_non_writable_parent = option_dict.get("warn_if_non_writable_parent", False)
+
+        # Initialize the serialize_* members
+        self.serialize_default = "default" in option_dict
+        self.serialize_advanced = "advanced" in option_dict
+        self.serialize_visible = "visible" in option_dict
+        self.serialize_warn_if_non_writable_parent = "warn_if_non_writable_parent" in option_dict
+
+        return True
+
+
+class OptionView(Gtk.Box):
+    """
+    Encapsulates the widgets used for creationg a single option entry for the widget generator
+    """
+
     __gsignals__ = {"changed": (GObject.SIGNAL_RUN_FIRST, None, ())}
-    # Dictionary key where settings should be saved to
-    dict_key: str
 
-    def __init__(self, *, dict_key: str, **kwargs) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, **kwargs)
-        self.dict_key = dict_key
-
-    @abstractmethod
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
-        """Serialize Box fields to dict for use with saving to a file"""
-        raise NotImplementedError()
-
-    @abstractmethod
-    def from_dict(self, input_dict: dict[str, Any]) -> bool:
-        """Read Box fields from dict for use with loading config settings"""
-        raise NotImplementedError()
-
-
-class OptionBox(BaseRunnerConfigBox):
     DEFAULT_ADVANCED_STATE = False
     DEFAULT_VISIBLE_STATE = True
     DEFAULT_WARN_IF_NON_WRITABLE_PARENT = True
-    DEFAULT_WRITE_DEFAULT = True
 
-    def __init__(self, *, dict_key: str, **kwargs) -> None:
-        super().__init__(dict_key=dict_key, **kwargs)
-        self.set_margin_top(0)
+    def __init__(self, **kwargs) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, **kwargs)
+
+        self.changed_handler_id: int | None = None
 
         self._option_entry = Gtk.Entry()
         self._option_box = self._get_option_box()
 
         self._type_id = ""
-        self._type_dropdown = Gtk.DropDown(model=self._get_type_liststore(), factory=self._get_type_factory())
+        self._type_dropdown = Gtk.DropDown(model=self._get_type_list_store(), factory=self._get_type_factory())
         self._type_box = self._get_type_box()
 
         self._section_entry = Gtk.Entry()
@@ -164,7 +278,7 @@ class OptionBox(BaseRunnerConfigBox):
         self._default_box = self._get_default_box()
 
         self._advanced_enabled_button = IconToggleButton()
-        self._advanced_entry = Gtk.Switch(active=OptionBox.DEFAULT_ADVANCED_STATE, valign=Gtk.Align.CENTER)
+        self._advanced_entry = Gtk.Switch(active=OptionView.DEFAULT_ADVANCED_STATE, valign=Gtk.Align.CENTER)
         self._advanced_entry.set_sensitive(False)
         self._advanced_box = self._get_advanced_box()
 
@@ -178,7 +292,7 @@ class OptionBox(BaseRunnerConfigBox):
         self._max_box = self._get_max_box()
 
         self._visible_enabled_button = IconToggleButton()
-        self._visible_entry = Gtk.Switch(active=OptionBox.DEFAULT_VISIBLE_STATE, valign=Gtk.Align.CENTER)
+        self._visible_entry = Gtk.Switch(active=OptionView.DEFAULT_VISIBLE_STATE, valign=Gtk.Align.CENTER)
         self._visible_entry.set_sensitive(False)
         self._visible_box = self._get_visible_box()
 
@@ -187,7 +301,7 @@ class OptionBox(BaseRunnerConfigBox):
 
         self._warn_if_non_writable_parent_enabled_button = IconToggleButton()
         self._warn_if_non_writable_parent_entry = Gtk.Switch(
-            active=OptionBox.DEFAULT_WARN_IF_NON_WRITABLE_PARENT, valign=Gtk.Align.CENTER
+            active=OptionView.DEFAULT_WARN_IF_NON_WRITABLE_PARENT, valign=Gtk.Align.CENTER
         )
         self._warn_if_non_writable_parent_entry.set_sensitive(False)
         self._warn_if_non_writable_parent_box = self._get_warn_if_non_writable_parent_box()
@@ -224,13 +338,13 @@ class OptionBox(BaseRunnerConfigBox):
         self.update_widgets()
 
     @staticmethod
-    def _get_type_liststore():
+    def _get_type_list_store():
         """Build a ListStore with available types."""
-        type_liststore = Gio.ListStore(item_type=_OptionTypeItem)
+        type_list_store = Gio.ListStore(item_type=_OptionTypeItem)
 
         for widget_type_item in WIDGET_TYPE_MODEL:
-            type_liststore.append(widget_type_item)
-        return type_liststore
+            type_list_store.append(widget_type_item)
+        return type_list_store
 
     @staticmethod
     def _get_type_factory() -> Gtk.ListItemFactory:
@@ -241,136 +355,108 @@ class OptionBox(BaseRunnerConfigBox):
             list_item.set_child(Gtk.Label(xalign=0))
 
         def on_bind(_factory, list_item: Gtk.ListItem):
-            entry = list_item.get_child()
+            label = list_item.get_child()
             option_type_item = list_item.get_item()
-            if isinstance(entry, Gtk.Entry) and isinstance(option_type_item, _OptionTypeItem):
-                entry.set_text(option_type_item.desc)
+            if isinstance(label, Gtk.Label) and isinstance(option_type_item, _OptionTypeItem):
+                label.set_text(option_type_item.desc)
 
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", on_setup)
         factory.connect("bind", on_bind)
         return factory
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
-        """Convert the contents of the widget to a dictionary for serialization"""
-        options_dict: dict[str, Any] = {}
+    def store_to_item(self, option_item: OptionItem) -> bool:
+        """Copy the widget values to the OptionItem object"""
         if option := self._option_entry.get_text():
-            options_dict["option"] = option
+            option_item.option = option
 
         type_option_idx = self._type_dropdown.get_selected()
         type_id = None
         if type_option_idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_type_liststore().get_item(type_option_idx)
+            item = self._get_type_list_store().get_item(type_option_idx)
             if item:
                 type_id = item.id
 
         if type_id is not None:
-            options_dict["type"] = type_id
+            option_item.type_id = type_id
         if section := self._section_entry.get_text():
-            options_dict["section"] = section
+            option_item.section = section
         if label := self._label_entry.get_text():
-            options_dict["label"] = label
+            option_item.label = label
         if argument := self._argument_entry.get_text():
-            options_dict["argument"] = argument
+            option_item.argument = argument
         if help_val := self._help_entry.get_text():
-            options_dict["help"] = help_val
+            option_item.help = help_val
 
         # Serialize the default state if the enabled button is active
         if self._default_enabled_button.get_active():
             default = self._default_entry
             if isinstance(default, Gtk.Entry):
-                options_dict["default"] = default.get_text()
+                option_item.default = default.get_text()
             elif isinstance(default, Gtk.Switch):
-                options_dict["default"] = default.get_active()
+                option_item.default = str(default.get_active())
 
         # Editable Grid should return a list of tuples of size 2
         if (choices := self._choice_grid.get_data()) and type_id in CHOICE_WIDGET_TYPES:
-            options_dict["choices"] = {choice[0]: choice[1] for choice in choices}
+            option_item.choices = [(choice[0], choice[1]) for choice in choices]
 
-        # Serialize the "advanced" value if either the enabled button is active
-        # or the state is different than the default
-        if (
-            self._advanced_enabled_button.get_active()
-            or self._advanced_entry.get_active() != OptionBox.DEFAULT_ADVANCED_STATE
-        ):
-            options_dict["advanced"] = self._advanced_entry.get_active()
+        option_item.advanced = self._advanced_entry.get_active()
 
         if (min_val := self._min_entry.get_text()) and type_id in RANGE_WIDGET_TYPES:
-            options_dict["min"] = float(min_val)
+            option_item.min = float(min_val)
 
         if (max_val := self._max_entry.get_text()) and type_id in RANGE_WIDGET_TYPES:
-            options_dict["max"] = float(max_val)
+            option_item.max = float(max_val)
 
-        # Serialize the "visible" value if either the enabled button is active
-        # or the state is different than the default
-        if (
-            self._visible_enabled_button.get_active()
-            or self._visible_entry.get_active() != OptionBox.DEFAULT_VISIBLE_STATE
-        ):
-            options_dict["visible"] = self._visible_entry.get_active()
+        option_item.visible = self._visible_entry.get_active()
 
         if conditional_on := self._conditional_on_entry.get_text():
-            options_dict["conditional_on"] = conditional_on
+            option_item.conditional_on = conditional_on
 
-        # Serialize the "warn if parent directory is not writable" value if either the enabled button is active
-        # or the state is different than the default
-        if (
+        option_item.warn_if_non_writable_parent = self._warn_if_non_writable_parent_entry.get_active()
+
+        # Set the serialize state if the enabled buttons are active
+        option_item.serialize_default = self._default_enabled_button.get_active()
+        option_item.serialize_advanced = self._advanced_enabled_button.get_active()
+        option_item.serialize_visible = self._visible_enabled_button.get_active()
+        option_item.serialize_warn_if_non_writable_parent = (
             self._warn_if_non_writable_parent_enabled_button.get_active()
-            or self._warn_if_non_writable_parent_entry.get_active() != OptionBox.DEFAULT_WARN_IF_NON_WRITABLE_PARENT
-        ):
-            options_dict["warn_if_non_writable_parent"] = self._warn_if_non_writable_parent_entry.get_active()
-
-        output_dict[self.dict_key] = options_dict
+        )
         return True
 
-    def from_dict(self, input_dict: dict[str, Any]) -> bool:
-        """Populate widget entries from dictionary"""
-
-        option_dict: dict[str, Any] | None = input_dict
-        if not option_dict:
-            return False
-
-        self._option_entry.set_text(option_dict.get("option", ""))
-        if type_idx := _find_widget_type_index(option_dict.get("type") or DEFAULT_WIDGET_TYPE):
+    def set_from_item(self, option_item: OptionItem) -> None:
+        """Populate widget fields from OptionItem"""
+        self._option_entry.set_text(option_item.option)
+        if type_idx := _find_widget_type_index(option_item.type_id):
             self._type_dropdown.set_selected(type_idx)
-        self._section_entry.set_text(option_dict.get("section", ""))
-        self._label_entry.set_text(option_dict.get("label", ""))
-        self._argument_entry.set_text(option_dict.get("argument", ""))
-        self._help_entry.set_text(option_dict.get("help", ""))
+        self._section_entry.set_text(option_item.section)
+        self._label_entry.set_text(option_item.label)
+        self._argument_entry.set_text(option_item.argument)
+        self._help_entry.set_text(option_item.help)
 
-        default = option_dict.get("default", "")
         if isinstance(self._default_entry, Gtk.Entry):
-            self._default_entry.set_text(str(default))
+            self._default_entry.set_text(option_item.default)
         elif isinstance(self._default_entry, Gtk.Switch):
-            self._default_entry.set_active(bool(default))
+            self._default_entry.set_active(option_item.default.lower() not in FALSE_STRINGS)
 
-        self._advanced_entry.set_active(option_dict.get("advanced", False))
+        self._advanced_entry.set_active(option_item.advanced)
 
         _clear_editable_grid(self._choice_grid)
 
-        choices = option_dict.get("choices", [])
-        if isinstance(choices, dict):
-            for key, value in choices.items():
-                self._choice_grid._append_row([key, value])
-        elif isinstance(choices, list):
-            for choice in choices:
-                # Add each choice array element that has exactly 2 entries
-                if isinstance(choice, list) and len(choice) == 2:
-                    self._choice_grid._append_row(choice)
+        for choice in option_item.choices:
+            self._choice_grid._append_row(list(choice))
 
-        self._min_entry.set_text(str(option_dict.get("min", "")))
-        self._max_entry.set_text(str(option_dict.get("max", "")))
-        self._visible_entry.set_active(option_dict.get("visible", True))
-        self._conditional_on_entry.set_text(option_dict.get("conditional_on", ""))
+        self._min_entry.set_text(str(option_item.min))
+        self._max_entry.set_text(str(option_item.max))
+        self._visible_entry.set_active(option_item.visible)
+        self._conditional_on_entry.set_text(option_item.conditional_on)
+        self._warn_if_non_writable_parent_entry.set_active(option_item.warn_if_non_writable_parent)
 
-        if "warn_if_non_writable_parent" in option_dict:
-            self._warn_if_non_writable_parent_enabled_button.index = 1
-            self._warn_if_non_writable_parent_entry.set_active(option_dict["warn_if_non_writable_parent"])
-        else:
-            # disable the warn if non writable parent field if the dictionary doesn't have the key at all
-            self._warn_if_non_writable_parent_enabled_button.index = 0
-
-        return True
+        # Set the enable buttons on based if the OptionItem.serialize_* props are set
+        self._default_enabled_button.index = int(option_item.serialize_default)
+        self._advanced_enabled_button.index = int(option_item.serialize_advanced)
+        self._visible_enabled_button.index = int(option_item.serialize_visible)
+        self._warn_if_non_writable_parent_enabled_button.index = int(option_item.serialize_warn_if_non_writable_parent)
 
     def update_widgets(self):
         """Update widget visibility when a change event occurs"""
@@ -410,7 +496,7 @@ class OptionBox(BaseRunnerConfigBox):
         type_option_idx = self._type_dropdown.get_selected()
         type_id = None
         if type_option_idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_type_liststore().get_item(type_option_idx)
+            item = self._get_type_list_store().get_item(type_option_idx)
             if item:
                 type_id = item.id
         if type_id is not None:
@@ -428,7 +514,7 @@ class OptionBox(BaseRunnerConfigBox):
         idx = widget.get_selected()
         new_type = ""
         if idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_type_liststore().get_item(idx)
+            item = self._get_type_list_store().get_item(idx)
             if item:
                 new_type = item.id
 
@@ -599,7 +685,7 @@ class OptionBox(BaseRunnerConfigBox):
         type_idx = self._type_dropdown.get_selected()
         type_id = ""
         if type_idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_type_liststore().get_item(type_idx)
+            item = self._get_type_list_store().get_item(type_idx)
             if item:
                 type_id = item.id
 
@@ -658,7 +744,7 @@ class OptionBox(BaseRunnerConfigBox):
         type_idx = self._type_dropdown.get_selected()
         type_id = ""
         if type_idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_type_liststore().get_item(type_idx)
+            item = self._get_type_list_store().get_item(type_idx)
             if item:
                 type_id = item.id
 
@@ -738,24 +824,43 @@ class OptionBox(BaseRunnerConfigBox):
         self.emit("changed")
 
 
+class BaseRunnerConfigBox(Gtk.Box):
+    __gsignals__ = {"changed": (GObject.SIGNAL_RUN_FIRST, None, ())}
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, **kwargs)
+
+    @abstractmethod
+    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+        """Serialize Box fields to dict for use with saving to a file"""
+        raise NotImplementedError()
+
+    @abstractmethod
+    def from_dict(self, input_dict: dict[str, Any]) -> bool:
+        """Read Box fields from dict for use with loading config settings"""
+        raise NotImplementedError()
+
+
 class BaseConfigListBox(BaseRunnerConfigBox):
-    def __init__(self, data, derived_widget_type: type[OptionBox], *, dict_key: str, **kwargs):
-        super().__init__(dict_key=dict_key, **kwargs)
+    def __init__(self, data, *, dict_key: str, **kwargs):
+        super().__init__(**kwargs)
 
-        self._widget_type = derived_widget_type
-
+        self.dict_key = dict_key
         self._buttons = []
         self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
         self._add_button.set_visible(True)
         self._buttons.append(self._add_button)
-        self._add_button.connect("clicked", self._on_add)
+        self._add_button.connect("clicked", self._append_to_list_store)
 
-        self._list_box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self._list_store = Gio.ListStore(item_type=OptionItem)
+        selection = Gtk.NoSelection(model=self._list_store)
+
+        self._list_view = Gtk.ListView(model=selection, factory=self._get_option_factory())
 
         scrollable_window = Gtk.ScrolledWindow()
         scrollable_window.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrollable_window.set_size_request(400, -1)
-        scrollable_window.set_child(self._list_box)
+        scrollable_window.set_child(self._list_view)
 
         button_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         for button in self._buttons:
@@ -764,7 +869,7 @@ class BaseConfigListBox(BaseRunnerConfigBox):
         self.append(scrollable_window)
         scrollable_window.set_vexpand(True)
 
-        self._remove_widget = None
+        self._remove_list_item = None
         action_id = "remove"
         remove_action = Gio.SimpleAction.new(name=action_id)
         remove_action.connect("activate", self._on_delete_row)
@@ -776,183 +881,168 @@ class BaseConfigListBox(BaseRunnerConfigBox):
         menu.append(_("Remove"), f"option.{action_id}")
         self._popup_menu = Gtk.PopoverMenu.new_from_model(menu)
 
+    def _get_option_factory(self) -> Gtk.ListItemFactory:
+        """Returns a factory that is used to display each OptionBox"""
+
+        def on_setup(_factory, list_item: Gtk.ListItem):
+            delete_button = Gtk.Button.new_from_icon_name("edit-delete-symbolic")
+            delete_button.set_valign(Gtk.Align.CENTER)
+
+            delete_button.connect("clicked", self._remove_from_list_store, list_item)
+
+            # Used to handle the button pressed for the OptionBox widgets
+            click_gesture = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+            click_gesture.connect("pressed", self._show_menu, list_item)
+
+            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+
+            option_box = OptionView()
+            expander = Gtk.Expander()
+            expander.set_expanded(True)
+            expander.set_child(option_box)
+            expander.add_controller(click_gesture)
+
+            def on_option_name_changed(option_name_widget):
+                expander.set_label(option_name_widget.get_text())
+
+            option_box.connect_option_name_changed(on_option_name_changed)
+            hbox.append(expander)
+            expander.set_hexpand(True)
+            expander.set_vexpand(True)
+            hbox.append(delete_button)
+
+            list_item.set_child(hbox)
+
+        def on_bind(_factory, list_item: Gtk.ListItem):
+            hbox = list_item.get_child()
+            expander = hbox.get_first_child() if hbox else None
+            option_box = expander.get_child() if isinstance(expander, Gtk.Expander) else None
+            option_item = list_item.get_item()
+            if isinstance(option_box, OptionView) and isinstance(option_item, OptionItem):
+
+                def store_to_item(_widget):
+                    _widget.store_to_item(option_item)
+
+                option_box.set_from_item(option_item)
+                option_box.changed_handler_id = option_box.connect("changed", store_to_item)
+
+        def on_unbind(_factory, list_item: Gtk.ListItem):
+            hbox = list_item.get_child()
+            expander = hbox.get_first_child() if hbox else None
+            option_box = expander.get_child() if isinstance(expander, Gtk.Expander) else None
+            option_item = list_item.get_item()
+            if isinstance(option_box, OptionView) and isinstance(option_item, OptionItem):
+                option_box.store_to_item(option_item)
+                if isinstance(handler_id := option_box.changed_handler_id, int):
+                    option_box.disconnect(handler_id)
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", on_setup)
+        factory.connect("bind", on_bind)
+        factory.connect("unbind", on_unbind)
+        return factory
+
+    @staticmethod
+    def _get_option_header_factory() -> Gtk.ListItemFactory:
+        """Returns a factory that is used to display each OptionBox"""
+
+        def on_setup(_factory, list_item: Gtk.ListItem):
+            list_item.set_child(Gtk.Label(xalign=0))
+
+        def on_bind(_factory, list_item: Gtk.ListItem):
+            label = list_item.get_child()
+            option_item = list_item.get_item()
+            if isinstance(label, Gtk.Label) and isinstance(option_item, OptionItem):
+                label.set_text(option_item.option)
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", on_setup)
+        factory.connect("bind", on_bind)
+        return factory
+
     def to_dict(self, output_dict: dict[str, Any]) -> bool:
-        """Convert the contents of the widget to a list for serialization"""
+        """Convert the OptionItems to a list of dicts for serialization"""
 
-        # Hierarchy layout for the list box is as follows
-        # <list box>
-        #   <list_row 1>
-        #     <hbox>
-        #       <expander>
-        #         <option widget>
-        #       <delete button/>
-        #   <list_row 2>
-        #   ...
-        #   <list_row N>
-        convert_no_errors = True
-        output_list: list[Any] = []
-        idx = 0
-        list_box_row = self._list_box.get_row_at_index(idx)
-        while list_box_row is not None:
-            hbox = list_box_row.get_first_child()
-            box_child = hbox.get_first_child() if hbox else None
-            while box_child is not None:
-                if isinstance(box_child, Gtk.Expander):
-                    option_widget = box_child.get_child()
-                    break
-                box_child = box_child.get_next_sibling()
-
-            option_entry: dict[str, Any] = {}
-            if isinstance(option_widget, OptionBox) and option_widget.to_dict(option_entry):
-                output_list.append(option_entry[option_widget.dict_key])
-            else:
-                convert_no_errors = False
-            idx += 1
-            list_box_row = self._list_box.get_row_at_index(idx)
-
-        output_dict[self.dict_key] = output_list
-        return convert_no_errors
+        output_dict[self.dict_key] = [option_item.to_dict() for option_item in self._list_store]
+        return True
 
     def from_dict(self, input_dict: dict[str, Any]) -> bool:
         """Populate widget entry from list"""
-        values: list[Any] | None = input_dict.get(self.dict_key)
-        if values is None:
+        options_section_data: list[dict[str, Any]] | None = input_dict.get(self.dict_key)
+        if options_section_data is None:
             return False
 
-        # Clear out any existing row widgets from the list before populating
-        child = self._list_box.get_first_child()
-        while child is not None:
-            next_child = child.get_next_sibling()
-            self._list_box.remove(child)
-            child = next_child
+        option_items = []
+        for option_data in options_section_data:
+            option_item = OptionItem()
+            option_item.from_dict(option_data)
+            option_items.append(option_item)
 
-        for i, value in enumerate(values):
-            option_widget = self._widget_type(dict_key=f"{self.dict_key}.{i}")
-            if option_widget.from_dict(value):
-                self.add_widget(option_widget)
+        # Replace any existing in the list store with the OptionItems serialize from the dict
+        self._list_store.splice(0, self._list_store.get_n_items(), option_items)
 
         return True
 
-    def add_widget(self, new_widget: OptionBox) -> Gtk.Expander:
-        """Adds the widget as a new row in the list box
-        A newly created expander which wraps the new widget is returned
-        """
-
-        expander = Gtk.Expander()
-        expander.set_expanded(True)
-
-        delete_button = Gtk.Button.new_from_icon_name("edit-delete-symbolic")
-
-        list_box_row = Gtk.ListBoxRow()
-        delete_button.connect("clicked", self._on_delete, list_box_row)
-
-        # Used to handle the button pressed for the OptionBox widgets
-        click_gesture = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
-        click_gesture.connect("pressed", self._list_box_popup_menu, list_box_row)
-
-        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-
-        expander.set_child(new_widget)
-        expander.add_controller(click_gesture)
-        hbox.append(expander)
-        expander.set_hexpand(True)
-        expander.set_vexpand(True)
-        hbox.append(delete_button)
-        list_box_row.set_child(hbox)
-        self._list_box.append(list_box_row)
-
-        return expander
-
-    def _on_add(self, _widget):
-        def count_widget_children(_gtk_widget):
-            child = _gtk_widget.get_first_child()
-            count = 0
-            while child is not None:
-                child = child.get_next_sibling()
-                count += 1
-            return count
-
-        dict_key_name = f"{self.dict_key}.{count_widget_children(self._list_box)}"
-        self.add_widget(self._widget_type(dict_key=dict_key_name))
+    def _append_to_list_store(self, _widget):
+        self._list_store.append(OptionItem())
         self.emit("changed")
 
-    def _on_delete(self, widget, list_box_row):
-        if list_box_row.get_parent() == self._list_box:
-            self._list_box.remove(list_box_row)
-            self.emit("changed")
+    def _remove_from_list_store(self, _widget, list_item: Gtk.ListItem):
+        self._list_store.remove(list_item.get_position())
+        self.emit("changed")
 
-    def _list_box_popup_menu(self, gesture: Gtk.GestureClick, n_press: int, x: float, y: float, list_box_row):
+    def _show_menu(self, gesture: Gtk.GestureClick, n_press: int, x: float, y: float, list_item: Gtk.ListItem):
         """Create popup menu that can be remove list box rows"""
         if gesture.get_current_button() != Gdk.BUTTON_SECONDARY:
             return
 
-        self._remove_widget = list_box_row
+        self._remove_list_item = list_item
 
         click_rect = Gdk.Rectangle()
         click_rect.x = int(x)
         click_rect.y = int(y)
-        self._popup_menu.set_parent(list_box_row)
+        self._popup_menu.set_parent(self)
         self._popup_menu.set_pointing_to(click_rect)
         self._popup_menu.popup()
 
     def _on_delete_row(self, action, parameter):
-        if self._remove_widget:
-            list_box_row = self._remove_widget
-            self._remove_widget = None
-            self._on_delete(None, list_box_row)
+        if self._remove_list_item:
+            list_box_row = self._remove_list_item
+            self._remove_list_item = None
+            self._remove_from_list_store(None, list_box_row)
 
 
-class EditableOptionList(BaseConfigListBox):
-    """Override of BaseConfigListBox which adds support for listening
-    for the 'changed' signal of the UI element representing the "option" key
-    The "option" key is the required key for game_options, runner_options, system_options_override elements
-    """
-
-    def add_widget(self, new_widget: OptionBox) -> Gtk.Expander:
-        expander = super().add_widget(new_widget)
-
-        def on_option_name_changed(option_name_widget):
-            expander.set_label(option_name_widget.get_text())
-
-        new_widget.connect_option_name_changed(on_option_name_changed)
-
-        return expander
-
-
-class GameOptionsBox(EditableOptionList):
+class GameOptionsBox(BaseConfigListBox):
     """Stores list of Game Options UI elements"""
 
     def __init__(self, *, dict_key: str = "game_options", **kwargs) -> None:
-        super().__init__(data={}, derived_widget_type=OptionBox, dict_key=dict_key, **kwargs)
+        super().__init__(data={}, dict_key=dict_key, **kwargs)
 
-        # Add a row for the DEFAULT_ENTRY_POINT_OPTION on initialization of the game options.
-        # The game options requires at an option that matches the "entry_point_option" field
-        # so it is added to reduce the boilerplate user
-        entry_point_widget = self._widget_type(dict_key=f"{dict_key}.0")
-        self.add_widget(entry_point_widget)
-        entry_point_widget._option_entry.set_text(DEFAULT_ENTRY_POINT_OPTION)
-        if type_idx := _find_widget_type_index("file"):
-            entry_point_widget._type_dropdown.set_selected(type_idx)
-        entry_point_widget._label_entry.set_text("ROM/ISO/exe file")
+        # Add a DEFAULT_ENTRY_POINT_OPTION on initialization of the game options.
+        # The game options requires  an option that matches the "entry_point_option" field
+        # so it is added to reduce boilerplate for the use
+        option_item = OptionItem(option=DEFAULT_ENTRY_POINT_OPTION, type_id="file", label="ROM/ISO/exe file")
+        self._list_store.append(option_item)
 
 
-class RunnerOptionsBox(EditableOptionList):
+class RunnerOptionsBox(BaseConfigListBox):
     """Stores list of Runner Options UI elements"""
 
     def __init__(self, *, dict_key: str = "runner_options", **kwargs) -> None:
-        super().__init__(data={}, derived_widget_type=OptionBox, dict_key=dict_key, **kwargs)
+        super().__init__(data={}, dict_key=dict_key, **kwargs)
 
 
-class SystemOptionsOverrideBox(EditableOptionList):
+class SystemOptionsOverrideBox(BaseConfigListBox):
     """Stores list of System Options Overrides"""
 
     def __init__(self, *, dict_key: str = "system_options_override", **kwargs) -> None:
-        super().__init__(data={}, derived_widget_type=OptionBox, dict_key=dict_key, **kwargs)
+        super().__init__(data={}, dict_key=dict_key, **kwargs)
 
 
 class BaseConfigTextBox(BaseRunnerConfigBox):
     def __init__(self, *, dict_key: str, label: str, tooltip: str = "", **kwargs) -> None:
-        super().__init__(dict_key=dict_key, **kwargs)
+        super().__init__(**kwargs)
+        self.dict_key = dict_key
         self._text_entry = Gtk.Entry()
         self._text_box = self._get_text_box(label, tooltip)
         self.append(self._text_box)
@@ -1053,7 +1143,8 @@ class EntryPointOptionBox(BaseConfigTextBox):
 
 class BaseConfigSwitchBox(BaseRunnerConfigBox):
     def __init__(self, *, dict_key: str, label: str, tooltip: str = "", initial_value: bool = False, **kwargs) -> None:
-        super().__init__(dict_key=dict_key, **kwargs)
+        super().__init__(**kwargs)
+        self.dict_key = dict_key
         self._switch_entry = Gtk.Switch(active=initial_value)
         self._switch_box = self._get_switch_box(label, tooltip)
         self.append(self._switch_box)
@@ -1098,7 +1189,8 @@ class RunnableAloneBox(BaseConfigSwitchBox):
 
 class BaseConfigGridBox(BaseRunnerConfigBox):
     def __init__(self, *, dict_key: str, label: str, tooltip: str = "", **kwargs):
-        super().__init__(dict_key=dict_key, **kwargs)
+        super().__init__(**kwargs)
+        self.dict_key = dict_key
         # Keeps track of the grid previous row count
         # This to detect when a row is added to the grid
         # the grid only sends a "changed" signal with no indication
@@ -1219,8 +1311,9 @@ class EnvBox(BaseConfigGridBox):
 
 class BaseConfigDropDown(BaseRunnerConfigBox):
     def __init__(self, *, dict_key: str, label: str, tooltip: str = "", **kwargs):
-        super().__init__(dict_key=dict_key, **kwargs)
-        self._dropdown = Gtk.DropDown(model=self._get_liststore(), factory=self._get_list_factory())
+        super().__init__(**kwargs)
+        self.dict_key = dict_key
+        self._dropdown = Gtk.DropDown(model=self._get_list_store(), factory=self._get_list_factory())
         self._dropdown_box = self._get_dropdown_box(label, tooltip)
         self.append(self._dropdown_box)
 
@@ -1243,7 +1336,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
 
     @staticmethod
     @abstractmethod
-    def _get_liststore() -> Gio.ListStore:
+    def _get_list_store() -> Gio.ListStore:
         """Build a ListStore of string key to string value options for the DropDown.
         Must be overriden to allow DropDown options to be available for widget
         """
@@ -1268,7 +1361,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
         output_string = ""
         idx = self._dropdown.get_selected()
         if idx != Gtk.INVALID_LIST_POSITION:
-            item = self._get_liststore().get_item(idx)
+            item = self._get_list_store().get_item(idx)
             if item:
                 output_string = item.id
 
@@ -1282,7 +1375,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
             return False
 
         found_idx = None
-        list_store = self._get_liststore()
+        list_store = self._get_list_store()
         for idx in range(list_store.get_n_items()):
             store_item = list_store.get_item(idx)
             id_prop = store_item.id if store_item else None
@@ -1320,7 +1413,7 @@ class WorkingDirectoryBox(BaseConfigDropDown):
         )
 
     @staticmethod
-    def _get_liststore() -> Gio.ListStore:
+    def _get_list_store() -> Gio.ListStore:
         """Adds an entry to select "runner" working directory value
         This allows a runner to use the directory containing the runner executable if not overridden.
         """
@@ -1343,10 +1436,10 @@ class WorkingDirectoryBox(BaseConfigDropDown):
             list_item.set_child(Gtk.Label(xalign=0))
 
         def on_bind(_factory, list_item: Gtk.ListItem):
-            entry = list_item.get_child()
+            label = list_item.get_child()
             option_type_item = list_item.get_item()
-            if isinstance(entry, Gtk.Entry) and isinstance(option_type_item, _WorkingDirectoryItem):
-                entry.set_text(option_type_item.desc)
+            if isinstance(label, Gtk.Entry) and isinstance(option_type_item, _WorkingDirectoryItem):
+                label.set_text(option_type_item.desc)
 
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", on_setup)
@@ -1359,9 +1452,8 @@ class RunnerGeneralBox(BaseRunnerConfigBox):
     Box which aggregates the widgets for the runner config text and switch widgets
     """
 
-    def __init__(self, *, dict_key: str = "general_settings", **kwargs):
+    def __init__(self, dict_key: str = "general_settings", **kwargs) -> None:
         super().__init__(
-            dict_key=dict_key,
             **kwargs,
         )
         self.set_tooltip_text(_("General Settings for configuring a runner"))
