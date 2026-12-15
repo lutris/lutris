@@ -39,6 +39,10 @@ __all__ = [
     "zdoom",
 ]
 
+# Make a copy of the builtin runners
+# so that they can tracked separately from ADDON_RUNNERS
+BUILTIN_RUNNERS = __all__[:]
+
 from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
@@ -120,11 +124,31 @@ def get_installed(sort: bool = True) -> list["Runner"]:
 
 
 def inject_runners(runners: dict[str, type["Runner"]]) -> None:
+    """Registers the runners with the ADDON_RUNNERS dict
+    if there are no registered runners matching the key
+    """
     for runner_name in runners:
         if runner_name not in __all__:
             ADDON_RUNNERS[runner_name] = runners[runner_name]
             __all__.append(runner_name)
     _cached_runner_human_names.clear()
+
+
+def remove_addon_runners(runner_names: list[str]) -> list[type["Runner"]]:
+    """Unregister each runner from the ADDON_RUNNERS dict
+    and return a list of the removed runner types
+    """
+    removed_runners: list[type["Runner"]] = []
+    for runner_name in runner_names:
+        if runner_name in ADDON_RUNNERS:
+            if runner_type := ADDON_RUNNERS.pop(runner_name, None):
+                removed_runners.append(runner_type)
+            try:
+                __all__.remove(runner_name)
+            except ValueError:
+                pass
+        _cached_runner_human_names.pop(runner_name, None)
+    return removed_runners
 
 
 def get_runner_names() -> list[str]:

@@ -18,6 +18,7 @@ class RunnerBox(Gtk.Box):
     __gsignals__ = {
         "runner-installed": (GObject.SIGNAL_RUN_FIRST, None, ()),
         "runner-removed": (GObject.SIGNAL_RUN_FIRST, None, ()),
+        "runner-deleted": (GObject.SIGNAL_RUN_FIRST, None, ()),
     }
 
     def __init__(self, runner_name):
@@ -67,7 +68,7 @@ class RunnerBox(Gtk.Box):
         self.action_button_box.set_valign(Gtk.Align.CENTER)
         self.action_button_box.append(self.get_action_button())
 
-        # Edit button is only show for user created runners
+        # Edit button is only shown for user created runners
         self.edit_button = Gtk.Button.new_from_icon_name("document-edit-symbolic")
         self.edit_button.set_visible(False)
 
@@ -167,13 +168,18 @@ class RunnerBox(Gtk.Box):
         application = window.get_application()
         application.show_window(RunnerConfigDialog, runner=self.runner, parent=window)
 
-    def on_edit_clicked(self, widget):
+    def on_edit_clicked(self, _widget):
         window = self.get_root()
         application = window.get_application()
-        create_dialog_window = application.show_window(
+        edit_runner_dialog = application.show_window(
             EditRunnerConfigDialog, runner=self.runner, parent=window, edit_mode=RunnerConfigEditMode.UPDATE
         )
-        create_dialog_window.connect("runner-saved", self.on_runner_saved)
+
+        def runner_deleted(_edit_dialog, _runner_name):
+            self.emit("runner-deleted")
+
+        edit_runner_dialog.connect("runner-saved", self.on_runner_saved)
+        edit_runner_dialog.connect("runner-deleted", runner_deleted)
 
     def on_runner_saved(self, widget, runner_name):
         self.runner = runners.import_runner(runner_name)()
