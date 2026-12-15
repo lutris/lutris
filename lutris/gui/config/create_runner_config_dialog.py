@@ -14,16 +14,17 @@ from lutris.gui.config.runner_config_boxes import (
     RunnerOptionsBox,
     SystemOptionsOverrideBox,
 )
-from lutris.gui.dialogs import ErrorDialog, SavableModelessDialog
-from lutris.gui.dialogs.delegates import DialogInstallUIDelegate
+from lutris.gui.dialogs import ErrorDialog, QuestionDialog, SavableModelessDialog
 from lutris.gui.widgets.common import KeyValueDropDown, Label
-from lutris.runners import inject_runners
+from lutris.runners import ADDON_RUNNERS, BUILTIN_RUNNERS, inject_runners, remove_addon_runners
 from lutris.runners.json import JSON_RUNNER_USER_DIR, JsonRunner
 from lutris.runners.model import ModelRunner
 from lutris.runners.model_validator import validate, validate_runner_name
 from lutris.runners.runner import Runner
 from lutris.runners.yaml import YAML_RUNNER_USER_DIR, YamlRunner
+from lutris.util import system
 from lutris.util.portals import FileManagerPortal
+from lutris.util.strings import gtk_safe
 from lutris.util.yaml import write_yaml_to_file
 
 
@@ -207,10 +208,13 @@ class RunnerNameEntry(Gtk.Entry, Gtk.Editable):  # type:ignore[misc]
         return position + length
 
 
-class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  # type:ignore[misc]
+class EditRunnerConfigDialog(SavableModelessDialog):
     """Allow creation of a runner config JSON"""
 
-    __gsignals__ = {"runner-saved": (GObject.SIGNAL_RUN_FIRST, None, (str,))}
+    __gsignals__ = {
+        "runner-saved": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
+        "runner-deleted": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
+    }
 
     def __init__(
         self, parent: Gtk.Widget | None = None, edit_mode=RunnerConfigEditMode.CREATE, runner: Runner | None = None
@@ -226,6 +230,8 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
         )
         self._runner_name_entry.connect("changed", self._on_runner_name_changed)
 
+        self._runner_config_path: Path | None = None
+
         runner_fileformat_box = self._get_runner_format_box()
 
         # Only allow editing the runner name when creating a new runner
@@ -239,7 +245,18 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
                     RunnerConfigFileFormats.JSON if isinstance(runner, JsonRunner) else RunnerConfigFileFormats.YAML
                 )
                 self._runner_format_dropdown.set_sensitive(False)
+                self._runner_config_path = runner.file_path
 
+            # Add a delete button before the save button in the Edit case
+            self._delete_button = Gtk.Button(label=_("Delete"), width_request=80)
+            self._delete_button.set_valign(Gtk.Align.CENTER)
+            self._delete_button.add_css_class("destructive-action")
+            self._delete_button.connect("clicked", self._on_delete_clicked)
+            self._delete_button.set_sensitive(bool(self._runner_config_path and self._runner_config_path.exists()))
+            header_bar = self.get_header_bar()
+            header_bar.pack_end(self._delete_button)
+
+        # Show the save button if the runner name entry is non-empty
         self.save_button.set_sensitive(bool(self._runner_name_entry.get_text()))
 
         name_box = Gtk.Box(spacing=2, margin_start=4, margin_end=4)
@@ -276,7 +293,8 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
         return box
 
     def _open_in_file_browser(self, _open_dir_button: Gtk.Button, _gparam):
-        if (runner_config_path := self.runner_config_path).exists():
+        runner_config_path = self.runner_config_path
+        if runner_config_path and runner_config_path.exists():
             FileManagerPortal().show_items([runner_config_path])
 
     def _on_runner_name_changed(self, _format_dropdown: KeyValueDropDown):
@@ -327,16 +345,44 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
         self._runner_name_entry.set_text(runner_name)
         return self._create_runner_box.from_dict(runner_dict)
 
+    def save_to_disk(
+        self, runner_format: RunnerConfigFileFormats, runner_config_path: Path, runner_dict: dict[str, Any]
+    ) -> None:
+        runner_config_path.parent.mkdir(parents=True, exist_ok=True)
+        if runner_format == RunnerConfigFileFormats.JSON:
+            # Make json directory runner directory if it doesn't exist
+            with runner_config_path.open("w", encoding="utf-8") as runner_file:
+                json.dump(runner_dict, runner_file, indent=4)
+                runner_file.write("\n")
+        elif runner_format == RunnerConfigFileFormats.YAML:
+            write_yaml_to_file(config=runner_dict, filepath=str(runner_config_path))
+
     def on_save(self, _save_button: Gtk.Button):
         runner_dict: dict[str, Any] = self.to_dict()
         runner_name = self._runner_name_entry.get_text()
         runner_format = self._runner_format_dropdown.get_active_id()
+        runner_config_path = self.runner_config_path
+
+        msg_str = _("Cannot save new runner '%s'\nA builtin runner with the same name exists and cannot be overriden")
+        if runner_name in BUILTIN_RUNNERS:
+            ErrorDialog(
+                error=msg_str % (runner_name),
+                parent=self,
+            )
+            return
+
+        if not runner_config_path:
+            ErrorDialog(
+                error=_("Cannot save new runner '%s''\nThere is no configured runner path") % (runner_name),
+                parent=self,
+            )
+            return
 
         validate_result = validate(runner_dict)
         if validate_result.get_errors():
             error_string = "\n".join([f"{error.key_path}: {error.message}" for error in validate_result.get_errors()])
             ErrorDialog(
-                error=_("Cannot save new runner '%s'\n%s") % (runner_name, error_string),
+                error=_("Cannot save new runner '%s'\n%s") % (runner_name, gtk_safe(error_string)),
                 parent=self,
             )
             return
@@ -347,13 +393,12 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
                 [f"{error.key_path}: {error.message}" for error in runner_name_validate_result.get_errors()]
             )
             ErrorDialog(
-                error=_("Cannot save new runner '%s'\n%s") % (runner_name, error_string),
+                error=_("Cannot save new runner '%s'\n%s") % (runner_name, gtk_safe(error_string)),
                 parent=self,
             )
             return
 
         if runner_format == RunnerConfigFileFormats.JSON:
-            runner_config_path = (SETTING_JSON_RUNNER_DIR / f"{runner_name}.{runner_format}").resolve()
             if not runner_config_path.is_relative_to(JSON_RUNNER_USER_DIR):
                 ErrorDialog(
                     error=_(
@@ -366,7 +411,6 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
                 return
 
         elif runner_format == RunnerConfigFileFormats.YAML:
-            runner_config_path = (SETTING_YAML_RUNNER_DIR / f"{runner_name}.{runner_format}").resolve()
             if not runner_config_path.is_relative_to(YAML_RUNNER_USER_DIR):
                 ErrorDialog(
                     error=_(
@@ -378,21 +422,34 @@ class EditRunnerConfigDialog(SavableModelessDialog, DialogInstallUIDelegate):  #
                 )
                 return
 
-        runner_config_path = Path()
-        if runner_format == RunnerConfigFileFormats.JSON:
-            # Make json directory runner directory if it doesn't exist
-            SETTING_JSON_RUNNER_DIR.mkdir(parents=True, exist_ok=True)
-            runner_config_path = SETTING_JSON_RUNNER_DIR / f"{runner_name}.{runner_format}"
-            with runner_config_path.open("w", encoding="utf-8") as runner_file:
-                json.dump(runner_dict, runner_file, indent=4)
-                runner_file.write("\n")
-        elif runner_format == RunnerConfigFileFormats.YAML:
-            SETTING_YAML_RUNNER_DIR.mkdir(parents=True, exist_ok=True)
-            runner_config_path = SETTING_YAML_RUNNER_DIR / f"{runner_name}.{runner_format}"
-            write_yaml_to_file(config=runner_dict, filepath=str(runner_config_path))
-
+        self.save_to_disk(RunnerConfigFileFormats(runner_format), runner_config_path, runner_dict)
         # Injects the runner into the list of addon runners
         if self._inject_runner(runner_config_path):
             self.emit("runner-saved", runner_name)
 
         self.destroy()
+
+    def _on_delete_clicked(self, _delete_button: Gtk.Button):
+        runner_name = self._runner_name_entry.get_text()
+        runner_config_path = self.runner_config_path
+        if not runner_config_path or not runner_config_path.exists() or runner_name not in ADDON_RUNNERS:
+            return
+        dialog = QuestionDialog(
+            {
+                "parent": self.get_root(),
+                "title": _('Do you want to delete the runner definition for "%s"?') % runner_name,
+                "question": _("This will uninstall the runner and remove its defintion <b>%s</b> from the filesystem.")
+                % str(runner_config_path),
+            }
+        )
+        if Gtk.ResponseType.YES == dialog.result:
+            runner_types = remove_addon_runners([runner_name])
+            for runner_type in runner_types:
+                # uninstall the if it is installed
+                runner = runner_type()
+                if runner.is_installed():
+                    runner.uninstall()
+
+                system.remove_folder(str(runner_config_path))
+                self.emit("runner-deleted", runner.name)
+                self.destroy()

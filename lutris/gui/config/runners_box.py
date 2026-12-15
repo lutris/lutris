@@ -54,12 +54,27 @@ class RunnersBox(BaseConfigBox):
             list_box_row = Gtk.ListBoxRow()
             list_box_row.set_selectable(False)
             list_box_row.set_activatable(False)
-            list_box_row.set_child(RunnerBox(runner_name))
+            runner_box = RunnerBox(runner_name)
+            runner_box.connect("runner-deleted", self._on_runner_deleted)
+            list_box_row.set_child(runner_box)
             self.runner_listbox.append(list_box_row)
             self.runner_count += 1
 
         self._update_row_visibility()
         # pretty sure there will always be many runners, so assume plural
+        self.search_entry_placeholder_text = _("Search %s runners") % self.runner_count
+
+    def _on_runner_deleted(self, runner_box: RunnerBox):
+        row_idx = 0
+        while (list_box_row := self.runner_listbox.get_row_at_index(row_idx)) is not None:
+            if runner_box == list_box_row.get_child():
+                self.runner_count -= 1
+                self.runner_listbox.remove(list_box_row)
+                break
+            row_idx += 1
+
+        # Refresh the search entries after removal
+        self._update_row_visibility()
         self.search_entry_placeholder_text = _("Search %s runners") % self.runner_count
 
     @staticmethod
