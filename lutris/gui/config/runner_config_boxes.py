@@ -25,7 +25,7 @@ WIDGET_TYPE_MODEL: list[_OptionTypeItem] = [
     _OptionTypeItem(desc=_("Select a type for the option field"), id=""),
     _OptionTypeItem(id="label", desc=_("UI label")),
     _OptionTypeItem(id="string", desc=_("Text Field")),
-    _OptionTypeItem(id="bool", desc=_("Radio Button")),
+    _OptionTypeItem(id="bool", desc=_("Switch")),
     _OptionTypeItem(id="range", desc=_("Spin Box")),
     _OptionTypeItem(id="choice", desc=_("Combo Box")),
     _OptionTypeItem(id="choice_with_entry", desc=_("Combo Box with text entry")),
