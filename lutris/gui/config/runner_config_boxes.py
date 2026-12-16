@@ -471,7 +471,7 @@ class OptionView(Gtk.Box):
 
     # "option" methods
     def _get_option_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Option"))
         box.append(label)
 
@@ -487,7 +487,7 @@ class OptionView(Gtk.Box):
 
     # "type" methods
     def _get_type_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Type"))
 
         if type_idx := _find_widget_type_index(DEFAULT_WIDGET_TYPE):
@@ -526,7 +526,7 @@ class OptionView(Gtk.Box):
 
     # "section" methods
     def _get_section_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Section"))
         box.append(label)
 
@@ -542,7 +542,7 @@ class OptionView(Gtk.Box):
 
     # "label" methods
     def _get_label_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Label"))
         box.append(label)
 
@@ -558,7 +558,7 @@ class OptionView(Gtk.Box):
 
     # "argument" methods
     def _get_argument_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Argument"))
         box.append(label)
 
@@ -576,7 +576,7 @@ class OptionView(Gtk.Box):
 
     # "help" methods
     def _get_help_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Help"))
         box.append(label)
 
@@ -592,7 +592,7 @@ class OptionView(Gtk.Box):
 
     # "default" methods
     def _get_default_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Default"))
         self._default_entry.set_tooltip_text(_("Default value for this option"))
         self._default_entry.connect("changed", self._on_default_changed)
@@ -642,7 +642,7 @@ class OptionView(Gtk.Box):
 
     # "Advanced" methods
     def _get_advanced_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Advanced"))
 
         self._advanced_entry.connect("notify::active", self._on_advanced_changed)
@@ -663,7 +663,7 @@ class OptionView(Gtk.Box):
 
     # "choices" methods
     def _get_choices_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Choices"))
 
         # Add placeholder text for the key value columns
@@ -699,7 +699,7 @@ class OptionView(Gtk.Box):
 
     # "min" methods
     def _get_min_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Min"))
         box.append(label)
 
@@ -718,7 +718,7 @@ class OptionView(Gtk.Box):
 
     # "max" methods
     def _get_max_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Max"))
         box.append(label)
 
@@ -757,7 +757,7 @@ class OptionView(Gtk.Box):
 
     # "visible" methods
     def _get_visible_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Visible"))
 
         self._visible_entry.connect("notify::active", self._on_visible_changed)
@@ -778,7 +778,7 @@ class OptionView(Gtk.Box):
 
     # "conditional_on" methods
     def _get_conditional_on_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Conditional On"))
         box.append(label)
 
@@ -799,7 +799,7 @@ class OptionView(Gtk.Box):
 
     # "Warn if non writable parent" methods
     def _get_warn_if_non_writable_parent_box(self):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_("Warn if non-writable parent"))
 
         self._warn_if_non_writable_parent_entry.connect("notify::active", self._on_warn_if_non_writable_parent_changed)
@@ -1048,7 +1048,7 @@ class BaseConfigTextBox(BaseRunnerConfigBox):
         self.append(self._text_box)
 
     def _get_text_box(self, label, tooltip=""):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label = Label(_(label))
         box.append(label)
 
@@ -1122,7 +1122,10 @@ class DownloadUrlBox(BaseConfigTextBox):
         super().__init__(
             dict_key=dict_key,
             label=_("Download URL"),
-            tooltip=_("(Optional) URL where runner can be downloaded by Lutris"),
+            tooltip=_(
+                "(Optional) URL where runner can be downloaded by Lutris.\n"
+                "Local Files can be specified using the file:// scheme"
+            ),
             **kwargs,
         )
 
@@ -1150,7 +1153,7 @@ class BaseConfigSwitchBox(BaseRunnerConfigBox):
         self.append(self._switch_box)
 
     def _get_switch_box(self, label: str, tooltip: str = ""):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label_widget = Label(_(label))
         box.append(label_widget)
 
@@ -1199,12 +1202,12 @@ class BaseConfigGridBox(BaseRunnerConfigBox):
         # Stores grid text entries connect handler IDs
         self.connect_handler_ids = dict[int, dict[int, int]]()
 
-        self._grid_widget = EditableGrid(data={}, columns=("key", "value"))
+        self._grid_widget = EditableGrid(data={}, columns=("Key", "Value"))
         self._grid_box = self._get_grid_box(label, tooltip)
         self.append(self._grid_box)
 
     def _get_grid_box(self, label: str, tooltip: str = ""):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_end=10, margin_start=10)
         label_widget = Label(_(label))
         box.append(label_widget)
 
@@ -1318,7 +1321,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
         self.append(self._dropdown_box)
 
     def _get_dropdown_box(self, label: str, tooltip: str):
-        box = Gtk.Box(spacing=2, margin_end=4, margin_start=4)
+        box = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label_widget = Label(_(label))
 
         self._dropdown.set_tooltip_text(_(tooltip))
@@ -1438,7 +1441,7 @@ class WorkingDirectoryBox(BaseConfigDropDown):
         def on_bind(_factory, list_item: Gtk.ListItem):
             label = list_item.get_child()
             option_type_item = list_item.get_item()
-            if isinstance(label, Gtk.Entry) and isinstance(option_type_item, _WorkingDirectoryItem):
+            if isinstance(label, Gtk.Label) and isinstance(option_type_item, _WorkingDirectoryItem):
                 label.set_text(option_type_item.desc)
 
         factory = Gtk.SignalListItemFactory()

@@ -106,6 +106,8 @@ class CreateRunnerBox(Gtk.Box):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, **kwargs)
+        self.set_margin_top(12)
+        self.set_margin_bottom(12)
 
         sidebar = Gtk.ListBox()
         sidebar.connect("row-activated", self._on_sidebar_activated)
@@ -115,8 +117,12 @@ class CreateRunnerBox(Gtk.Box):
         self.stack.set_interpolate_size(True)
 
         toplevel_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        toplevel_box.set_margin_start(12)
+        toplevel_box.set_margin_end(12)
+        toplevel_box.set_spacing(4)
         toplevel_box.append(sidebar)
         toplevel_box.append(self.stack)
+        toplevel_box.set_size_request(1080, 720)
 
         self.config_boxes: dict[str, BaseRunnerConfigBox] = {}
         for runner_field, config_creator in RUNNER_CONFIG_SCHEMA.items():
@@ -135,6 +141,7 @@ class CreateRunnerBox(Gtk.Box):
             )
 
         self.append(toplevel_box)
+        toplevel_box.set_hexpand(True)
         toplevel_box.set_vexpand(True)
 
     def to_dict(self) -> dict[str, Any]:
@@ -173,8 +180,8 @@ class CreateRunnerBox(Gtk.Box):
 
     def _get_sidebar_button(self, text: str, tooltip: str, icon_name: str) -> Gtk.Box:
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        hbox.set_margin_top(4)
-        hbox.set_margin_bottom(4)
+        hbox.set_margin_top(12)
+        hbox.set_margin_bottom(12)
         hbox.set_tooltip_text(tooltip)
 
         icon = Gtk.Image.new_from_icon_name(icon_name)
@@ -259,7 +266,7 @@ class EditRunnerConfigDialog(SavableModelessDialog):
         # Show the save button if the runner name entry is non-empty
         self.save_button.set_sensitive(bool(self._runner_name_entry.get_text()))
 
-        name_box = Gtk.Box(spacing=2, margin_start=4, margin_end=4)
+        name_box = Gtk.Box(spacing=4, margin_start=10, margin_end=10)
         name_box.append(label)
         name_box.append(self._runner_name_entry)
         self._runner_name_entry.set_hexpand(True)
@@ -270,7 +277,7 @@ class EditRunnerConfigDialog(SavableModelessDialog):
         self._create_runner_box.set_hexpand(True)
 
     def _get_runner_format_box(self):
-        box = Gtk.Box(spacing=2, margin_start=4, margin_end=4)
+        box = Gtk.Box(spacing=4, margin_start=10, margin_end=10)
         label = Label(_("Runner Format Type"))
 
         self._runner_format_dropdown = KeyValueDropDown()
