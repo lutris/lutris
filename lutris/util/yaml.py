@@ -11,7 +11,7 @@ from lutris.util.log import logger
 from lutris.util.system import path_exists
 
 
-def read_yaml_from_file(filename: str) -> dict[str, Any]:
+def read_yaml_from_file(filename: str) -> Any:
     """Read filename and return parsed yaml"""
     if not path_exists(filename):
         return {}

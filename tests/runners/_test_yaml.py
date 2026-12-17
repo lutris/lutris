@@ -5,15 +5,19 @@ from unittest.mock import patch
 
 from lutris.runners import yaml as yaml_runner
 from lutris.runners.model_validator import validate
+from lutris.util.test_config import setup_test_environment
 from lutris.util.yaml import write_yaml_to_file
 
+setup_test_environment()
 
-class TestYamlValidateRunners(unittest.TestCase):
-    def setUp(self):
-        self.runners = [runner_class() for runner_class in yaml_runner.load_yaml_runners().values()]
 
+class TestYamlValidateSystemRunners(unittest.TestCase):
     def test_validate_installed_runners(self):
-        for runner in self.runners:
+        runners = [
+            runner_class()
+            for runner_class in yaml_runner.load_yaml_runners_from_dir(yaml_runner.YAML_RUNNER_SYSTEM_DIR).values()
+        ]
+        for runner in runners:
             with self.subTest(runner.name):
                 runner_messages = validate(runner.to_dict())
                 error_messages = list(runner_messages.get_errors())
@@ -25,6 +29,41 @@ class TestYamlValidateRunners(unittest.TestCase):
                         [f"{runner_message.key_path}: {runner_message.message}" for runner_message in error_messages]
                     ),
                 )
+
+
+class TestYamlLoadRunners(unittest.TestCase):
+    """Test to verify that loading YAML runner defintions via load_yaml_runners_from_dir()
+    do not raise exceptions
+    """
+
+    def setUp(self) -> None:
+        self.temp_dir = TemporaryDirectory()
+        self.temp_path = Path(self.temp_dir.name)
+        self.runner_dir = self.temp_path / "local/runners"
+        self.runner_dir.mkdir(parents=True, exist_ok=True)
+
+        yaml_runner_dir_patcher = patch.object(yaml_runner, "YAML_RUNNER_DIRS", [self.runner_dir])
+        yaml_runner_dir_patcher.start()
+        self.addCleanup(yaml_runner_dir_patcher.stop)
+        self.addCleanup(self.temp_dir.cleanup)
+
+    def test_invalid_utf8_yaml_data_does_not_raise(self):
+        full_path = self.runner_dir / "invalid-utf-8.yml"
+        full_path.write_bytes(bytes.fromhex("f0 9f 98 f5 80 80 80 bf c0 af c0 80"))
+
+        runner_dict = yaml_runner.load_yaml_runners()
+
+        self.assertEqual(len(runner_dict), 0)
+
+    def test_non_toplevel_dict_yaml_does_not_raise(self):
+        for toplevel, text in [("string", r"71 \ desc!==`e@#:ription"), ("list", "[foo, bar]")]:
+            with self.subTest(f"Yaml toplevel is {toplevel}", toplevel=toplevel):
+                full_path = self.runner_dir / "bad.yml"
+                full_path.write_text(text)
+
+                runner_dict = yaml_runner.load_yaml_runners()
+
+                self.assertEqual(len(runner_dict), 0)
 
 
 TEST_SYSTEM_RELPATH = "system/runners/system_runner.yml"

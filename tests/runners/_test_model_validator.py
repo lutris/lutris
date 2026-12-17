@@ -12,6 +12,9 @@ from lutris.runners.model_validator import (
     validate,
     validate_runner_name,
 )
+from lutris.util.test_config import setup_test_environment
+
+setup_test_environment()
 
 TEST_RUNNER_DICT = {
     "name": "model-runner",
@@ -61,10 +64,10 @@ class TestModelValidator(unittest.TestCase):
         self.assertEqual(len(runner_messages.get_all()), 0)
         runner_messages = validate_runner_name("86box")
         self.assertEqual(len(runner_messages.get_all()), 0)
-
-    def test_validate_runner_name_with_uppercase_alpha_fails(self):
-        runner_messages = validate_runner_name("ThisIsNotAValidRunnerName")
-        self.assertGreater(len(runner_messages.get_all()), 0)
+        runner_messages = validate_runner_name("NameWithCapitals")
+        self.assertEqual(len(runner_messages.get_all()), 0)
+        runner_messages = validate_runner_name("Name-With-Underscores3")
+        self.assertEqual(len(runner_messages.get_all()), 0)
 
     def test_validate_runner_name_with_non_alphanumeric_fails(self):
         runner_messages = validate_runner_name("inv@lid")
@@ -174,6 +177,23 @@ class TestModelValidator(unittest.TestCase):
         self.assertIn("'type' key must be set to one of the following", runner_messages.get_all()[0].message)
         self.assertEqual(runner_messages.get_all()[0].category, RunnerDefinitionCategory.ERROR)
 
+    def test_validate_bad_config_option_type_label_has_missing_or_empty_label_key(self) -> None:
+        invalid_runner_dict: dict[str, Any] = deepcopy(TEST_RUNNER_DICT)
+        invalid_runner_dict["runner_options"][0]["type"] = "label"
+        invalid_runner_dict["runner_options"][0]["label"] = ""
+        runner_messages = validate(invalid_runner_dict)
+        self.assertGreater(len(runner_messages.get_all()), 0)
+        self.assertEqual(runner_messages.get_all()[0].key_path, "runner_options.0.label")
+        self.assertIn("`type` key set to label must have non-empty", runner_messages.get_all()[0].message)
+        self.assertEqual(runner_messages.get_all()[0].category, RunnerDefinitionCategory.ERROR)
+        # now remove the "label" key
+        invalid_runner_dict["runner_options"][0].pop("label", None)
+        runner_messages = validate(invalid_runner_dict)
+        self.assertGreater(len(runner_messages.get_all()), 0)
+        self.assertEqual(runner_messages.get_all()[0].key_path, "runner_options.0.label")
+        self.assertIn("`type` key set to label must have non-empty", runner_messages.get_all()[0].message)
+        self.assertEqual(runner_messages.get_all()[0].category, RunnerDefinitionCategory.ERROR)
+
     def test_validate_bad_config_option_type_range_missing_required_keys(self) -> None:
         for range_req_key in RANGE_TYPE_REQUIRED_KEYS:
             with self.subTest(range_req_key):
@@ -192,7 +212,7 @@ class TestModelValidator(unittest.TestCase):
     ### "name" field validation
     def test_validate_runner_name_fails_sanitation_requirements(self):
         invalid_runner_dict = deepcopy(TEST_RUNNER_DICT)
-        for runner_name in ["../DangerousPath/That/CanJump/OutsideOf/Sandbox", "NameWithCapitals"]:
+        for runner_name in ["../DangerousPath/That/CanJump/OutsideOf/Sandbox"]:
             with self.subTest(f"Verify invalid runner name {runner_name}", runner=runner_name):
                 invalid_runner_dict["name"] = runner_name
                 runner_messages = validate(invalid_runner_dict)

@@ -1,14 +1,15 @@
 import unittest
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
-from lutris.exceptions import MissingGameExecutableError
-from lutris.runners.model import (
-    DEFAULT_ENTRY_POINT_OPTION,
-    ModelRunner,
-)
+from lutris.exceptions import MisconfigurationError, MissingGameExecutableError
+from lutris.runners.model import DEFAULT_ENTRY_POINT_OPTION, ModelRunner, _to_platform_dict
 from lutris.runners.model_validator import RunnerValidationError
+from lutris.util.test_config import setup_test_environment
+
+setup_test_environment()
 
 TEST_RUNNER_DICT = {
     "name": "model-runner",
@@ -530,6 +531,25 @@ class TestModelRunner(unittest.TestCase):
     def test_create_model_runner(self):
         self.assertEqual(self.runner.entry_point_option, DEFAULT_ENTRY_POINT_OPTION)
 
+    def test_platforms_list(self):
+        """A list of platforms names each platform after itself."""
+        self.assertEqual(
+            _to_platform_dict(["Commodore 64", "Commodore 128"]),
+            {"Commodore 64": "Commodore 64", "Commodore 128": "Commodore 128"},
+        )
+
+    def test_platforms_dict(self):
+        """A dict of platforms maps each Lutris platform name onto the runner's own code for it."""
+        self.assertEqual(
+            _to_platform_dict({"Commodore 64": "c64", "Commodore 128": "c128"}),
+            {"Commodore 64": "c64", "Commodore 128": "c128"},
+        )
+
+    def test_platforms_invalid(self):
+        """Anything but a list or a dict of platforms is rejected."""
+        with self.assertRaises(ValueError):
+            _to_platform_dict("Commodore 64")
+
     def test_init_from_dict(self):
         test_dict_with_array_platforms = TEST_RUNNER_DICT
         test_dict_with_dict_platforms = TEST_RUNNER_DICT.copy()
@@ -548,6 +568,22 @@ class TestModelRunner(unittest.TestCase):
         self.runner.from_dict(test_dict_with_dict_platforms)
         output_dict = self.runner.to_dict()
         self.assertDictEqual(output_dict, expected_dict)
+
+    def test_runner_with_no_runner_name_uses_file_path_stem(self):
+        test_dict = TEST_RUNNER_DICT.copy()
+        # Remove the "name" field from the runner
+        test_dict.pop("name")
+
+        mock_path = Path("/path/to/Runner_override-x86")
+        with patch.object(ModelRunner, "file_path", new_callable=PropertyMock, return_value=mock_path):
+            self.runner.from_dict(test_dict)
+        # verify the input dictionary was not modified
+        self.assertNotIn("name", test_dict)
+
+        # verify the output dictionary is set to runer path stem
+        output_dict = self.runner.to_dict()
+        self.assertIn("name", output_dict)
+        self.assertEqual(output_dict["name"], mock_path.stem)
 
     # model.play test
     @patch("lutris.runners.runner.Runner.get_executable")
@@ -649,6 +685,36 @@ class TestModelRunner(unittest.TestCase):
         self.runner.from_dict(valid_runner_dict)
         self.runner.config = mock_config
         self.assertEqual(self.runner.get_platform(), "Benesse Pocket Challenge V2")
+
+    @patch("lutris.runners.runner.Runner.get_executable")
+    @patch("os.path.isfile")
+    @patch("lutris.util.system.path_exists")
+    def test_play_runner_working_dir_set_to_flatpak_does_not_set_key(
+        self, mock_path_exists, mock_isfile, mock_get_executable
+    ):
+        rom_name = "good_game"
+        mock_path_exists.return_value = True
+        mock_isfile.return_value = True
+        mock_config = MagicMock()
+        mock_config.game_config = {"rom": rom_name}
+        mock_config.runner_config = {"fullscreen": True}
+
+        self.runner.from_dict(TEST_RUNNER_DICT)
+        self.runner.config = mock_config
+        with (
+            patch("lutris.util.flatpak.is_app_installed", return_value=True),
+            patch(
+                "lutris.util.flatpak.get_run_command",
+                return_value=["flatpak", "run", "--command=net.lutris.model-runner"],
+            ),
+        ):
+            # Mock the exception so that the flatpak path is found
+            mock_get_executable.side_effect = MisconfigurationError("Executable could not be found")
+            expected = {
+                "command": self.runner.get_command() + ["--fullscreen", rom_name],
+                "env": {"SDL_VIDEODRIVER": "x11"},
+            }
+            self.assertDictEqual(self.runner.play(), expected)
 
 
 class TestModelRunnerCache(unittest.TestCase):

@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from yaml import YAMLError
+
 from lutris import settings
 from lutris.runners.model import ModelRunner
 from lutris.util import datapath
@@ -12,12 +14,10 @@ from lutris.util.yaml import read_yaml_from_file
 if TYPE_CHECKING:
     from lutris.config import LutrisConfig
 
-SETTING_YAML_RUNNER_DIR = Path(settings.RUNNER_DIR) / "yaml"
+YAML_RUNNER_SYSTEM_DIR = Path(datapath.get()) / "yaml"
+YAML_RUNNER_USER_DIR = Path(settings.RUNNER_DIR) / "yaml"
 
-YAML_RUNNER_DIRS = [
-    Path(datapath.get()) / "yaml",
-    SETTING_YAML_RUNNER_DIR,
-]
+YAML_RUNNER_DIRS = [YAML_RUNNER_SYSTEM_DIR, YAML_RUNNER_USER_DIR]
 
 
 class YamlRunner(ModelRunner):
@@ -40,19 +40,32 @@ class YamlRunner(ModelRunner):
         return self.yaml_path
 
 
-def load_yaml_runners():
+def load_yaml_runners_from_dir(yaml_dir: Path) -> dict[Any, Any]:
+    if not yaml_dir.exists():
+        return {}
+
     yaml_runners = {}
-    for yaml_dir in YAML_RUNNER_DIRS:
-        if not yaml_dir.exists():
+    for yaml_path in yaml_dir.iterdir():
+        if yaml_path.suffix not in [".yml", ".yaml"]:
             continue
-        for yaml_path in yaml_dir.iterdir():
-            if yaml_path.suffix not in [".yml", ".yaml"]:
-                continue
+        try:
             yaml_data = read_yaml_from_file(str(yaml_path))
-            if not yaml_data:
+        except (YAMLError, OSError, UnicodeDecodeError) as err:
+            logger.warning("Failed to parse YAML runner file %s. Error: %s", str(yaml_path), str(err))
+            continue
+        else:
+            if not isinstance(yaml_data, dict) or not yaml_data:
                 logger.warning("Failed to parse YAML runner file %s", yaml_path)
                 continue
-            runner_name = yaml_data.get("name") or yaml_path.stem
-            runner_class = type(runner_name, (YamlRunner,), {"yaml_path": yaml_dir / yaml_path})
-            yaml_runners[runner_name] = runner_class
+        runner_name = yaml_data.get("name") or yaml_path.stem
+        runner_class = type(runner_name, (YamlRunner,), {"yaml_path": yaml_dir / yaml_path})
+        yaml_runners[runner_name] = runner_class
+
+    return yaml_runners
+
+
+def load_yaml_runners() -> dict[Any, Any]:
+    yaml_runners = {}
+    for yaml_dir in YAML_RUNNER_DIRS:
+        yaml_runners |= load_yaml_runners_from_dir(yaml_dir)
     return yaml_runners

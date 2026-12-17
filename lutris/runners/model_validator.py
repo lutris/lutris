@@ -7,7 +7,7 @@ from typing import Any
 from lutris.exceptions import LutrisError
 
 DEFAULT_ENTRY_POINT_OPTION = "main_file"
-REQUIRED_OPTION_KEYS = {"option", "type", "label"}
+REQUIRED_OPTION_KEYS = {"option", "type"}
 CHOICE_TYPES = {"choice", "choice_with_entry", "choice_with_search"}
 RANGE_TYPE_REQUIRED_KEYS = {"min", "max"}
 VALID_WIDGET_TYPES = [
@@ -77,7 +77,7 @@ class RunnerValidationError(LutrisError):
 
 def validate_runner_name(runner_name: str) -> RunnerDefinitionMessages:
     """Validate the runner name only contains alphanumeric characters and underscore
-    [0-9A-Za-z\\-]
+    [0-9A-Za-z_\\-]
     """
     error_list = RunnerDefinitionMessages()
     if runner_name == "":
@@ -86,16 +86,14 @@ def validate_runner_name(runner_name: str) -> RunnerDefinitionMessages:
         )
     else:
         for c in runner_name:
-            valid_char = c.isalnum() or c == "-"
-            if valid_char and c.isalpha():
-                valid_char = c.islower()
+            valid_char = c.isalnum() or c in ["-", "_"]
             if not valid_char:
                 error_list.runner_messages.append(
                     RunnerDefinitionMessage(
                         key_path="name",
                         message=_(
                             "Runner name '%s' contains invalid character '%s'.\n"
-                            "It must only contain characters from the set of [0-9], [a-z] or '-'"
+                            "It must only contain characters from the set of [0-9], [a-z] or [_, -]"
                         )
                         % (runner_name, c),
                     )
@@ -210,7 +208,7 @@ def _validate_bool_if_exist(data_dict: dict[str, Any], key: str) -> RunnerDefini
 
 
 def validate_runner_name_from_dict(data_dict: dict[str, Any]) -> RunnerDefinitionMessages:
-    """Verifies runner  name is valid"""
+    """Verifies runner name is valid"""
     error_list = _validate_string_non_empty(data_dict, "name")
     if not error_list.get_errors():
         error_list.runner_messages.extend(validate_runner_name(data_dict["name"]).runner_messages)
@@ -317,6 +315,7 @@ def _validate_option(option_dict: dict[str, Any], key_prefix="") -> RunnerDefini
             if key not in option_dict
         ]
     )
+
     widget_type = option_dict.get("type", "")
     if widget_type not in VALID_WIDGET_TYPES:
         key = "type"
@@ -354,6 +353,31 @@ def _validate_option(option_dict: dict[str, Any], key_prefix="") -> RunnerDefini
             ]
         )
 
+    if widget_type == "label":
+        error_list.runner_messages.extend(_validate_type_label_option(option_dict, key_prefix).runner_messages)
+
+    return error_list
+
+
+def _validate_type_label_option(option_dict: dict[str, Any], key_prefix: str) -> RunnerDefinitionMessages:
+    error_list = RunnerDefinitionMessages()
+    key = "label"
+    key_path = f"{key_prefix}{'.' if key_prefix else ''}{key}"
+    missing_key = False
+    label = ""
+    try:
+        label = option_dict["label"]
+    except KeyError:
+        missing_key = True
+    finally:
+        if missing_key or not label:
+            error_list.runner_messages.append(
+                RunnerDefinitionMessage(
+                    key_path=key_path,
+                    message=_("`type` key set to label must have non-empty `%s` key") % (str(key)),
+                    category=RunnerDefinitionCategory.ERROR,
+                )
+            )
     return error_list
 
 

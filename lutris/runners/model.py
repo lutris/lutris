@@ -6,10 +6,10 @@ from gettext import gettext as _
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
-from lutris.exceptions import MissingGameExecutableError
+from lutris.exceptions import MisconfigurationError, MissingGameExecutableError
 from lutris.runners.model_validator import DEFAULT_ENTRY_POINT_OPTION, validate_and_raise_on_error
 from lutris.runners.runner import Runner, RunnerOptionDict
-from lutris.util import system
+from lutris.util import flatpak, system
 from lutris.util.log import logger
 
 if TYPE_CHECKING:
@@ -248,6 +248,12 @@ class ModelRunner(Runner):
         self.launch_working_dir = spec.working_dir
 
     def from_dict(self, dict_data: dict[str, Any], update_cache=True):
+        if "name" not in dict_data and (file_path := self.file_path) is not None:
+            # if the "name" key isn't in the runner definition dict
+            # default it to runner file path stem if available
+            # A new dict is created in this case to not modify the caller dict
+            dict_data = dict_data | {"name": file_path.stem}
+
         validation_messages = validate_and_raise_on_error(dict_data)
 
         validation_warnings = [
@@ -300,9 +306,24 @@ class ModelRunner(Runner):
 
         result: dict[str, str | list[str] | dict[str, str]] = {"command": arguments}
         if self.env:
-            result["env"] = self.env
+            # Copy env dict to the cached spec env dict from being modified
+            result["env"] = dict(self.env)
+
         if self.launch_working_dir == "runner":
-            result["working_dir"] = str(Path(self.get_executable()).parent)
+            try:
+                result["working_dir"] = str(Path(self.get_executable()).parent)
+            except MisconfigurationError as err:
+                if flatpak.is_app_installed(self.flatpak_id):
+                    logger.error(
+                        '%s is installed as a flatpak, working directory cannot be set to the "runner" directory',
+                        self.runner_name,
+                    )
+                else:
+                    logger.exception(
+                        '%s working directory cannot be set to "runner" directory due to error": %s',
+                        self.runner_name,
+                        err,
+                    )
         return result
 
     @property
