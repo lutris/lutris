@@ -5,7 +5,6 @@
 import os
 from collections import namedtuple
 from collections.abc import Callable, Iterable
-from datetime import datetime
 from gettext import gettext as _
 from gettext import ngettext
 from typing import cast
@@ -34,7 +33,7 @@ from lutris.game import (
     GAME_UPDATED,
     Game,
 )
-from lutris.gui import dialogs
+from lutris.gui import dialogs, game_sort
 from lutris.gui.addgameswindow import AddGamesWindow
 from lutris.gui.config.edit_saved_search import SearchFiltersBox
 from lutris.gui.config.preferences_dialog import PreferencesDialog
@@ -63,7 +62,7 @@ from lutris.util.library_sync import LOCAL_LIBRARY_UPDATED, LibrarySyncer
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.path_cache import MISSING_GAMES, add_to_path_cache
-from lutris.util.strings import get_natural_sort_key, gtk_safe
+from lutris.util.strings import gtk_safe
 from lutris.util.system import update_desktop_icons
 from lutris.util.wine.wine import clear_wine_version_cache
 
@@ -447,10 +446,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     @property
     def view_sorting(self) -> str:
-        value = settings.read_setting("view_sorting") or "name"
-        if value.endswith("_text"):
-            value = value[:-5]
-        return value
+        return game_sort.normalize_view_sorting(settings.read_setting("view_sorting"))
 
     @property
     def view_reverse_order(self) -> bool:
@@ -472,19 +468,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def get_sort_sensitive_properties(self) -> set[str]:
         """GameItem property names that, if changed, invalidate the current sort."""
-        if self.is_view_sort_sensitive:
-            if self.view_sorting == "name":
-                return {"name", "sortname"}
-            elif self.view_sorting == "year":
-                return {"year"}
-            elif self.view_sorting == "lastplayed":
-                return {"lastplayed", "lastplayed_text"}
-            elif self.view_sorting == "installed_at":
-                return {"installed_at", "installed_at_text"}
-            elif self.view_sorting == "playtime":
-                return {"playtime", "playtime_text"}
-
-        return set()
+        if not self.is_view_sort_sensitive:
+            return set()
+        return game_sort.get_sort_sensitive_properties(self.view_sorting)
 
     def apply_view_sort(self, items, resolver=lambda i: i):
         """This sorts a list of items according to the view settings of this window;
@@ -497,96 +483,14 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
         This treats 'name' sorting specially, applying a natural sort so that
         'Mega slap battler 20' comes after 'Mega slap battler 3'."""
-        sort_defaults = {
-            "name": "",
-            "year": 0,
-            "lastplayed": 0.0,
-            "installed_at": 0.0,
-            "playtime": 0.0,
-        }
-
-        service = self.service
-        view_sorting = self.view_sorting
-        view_reverse_order = self.view_reverse_order
-        view_sorting_installed_first = self.view_sorting_installed_first
-
-        def get_sort_default(item):
-            """Returns the default value to use when the value is missing; we may be able
-            to extract this from the item.."""
-            if view_sorting == "year" and service:
-                service_year = service.get_game_release_date(item)
-                service_year = convert_value(service_year)
-                if service_year:
-                    return service_year
-
-            # Users may have obsolete view_sorting settings, so
-            # we must tolerate them. We treat them all as blank.
-            return sort_defaults.get(view_sorting, "")
-
-        def convert_value(value):
-            """Converts 'value' to the type required for the sort that is in use. Returns None if this
-            can't be managed."""
-            try:
-                if not value:
-                    return None
-                if view_sorting == "name":
-                    return str(value)
-                if view_sorting == "year":
-                    # Years can take many forms! We'll try to convert as best we can.
-                    if isinstance(value, datetime):
-                        return int(value.year)
-                    else:
-                        try:
-                            return int(value)
-                        except ValueError:
-                            as_date = datetime.strptime(str(value), "%Y-%m-%d")
-                            return int(as_date.year)
-                else:
-                    return float(value)
-            except ValueError:
-                return None  # unable to parse value?
-
-        def extend_value(value):
-            """Expands the value to sort by to a more complex form, for smarter sorting."""
-            if view_sorting == "name":
-                return get_natural_sort_key(value)
-            if view_sorting == "year":
-                contains_year = bool(value)
-                if view_reverse_order:
-                    contains_year = not contains_year
-                return contains_year, value
-            return value
-
-        def get_sort_value(item):
-            db_game = resolver(item)
-            if not db_game:
-                installation_flag = False
-                value = None
-            else:
-                installation_flag = bool(db_game.get("installed"))
-
-                # When sorting by name, check for a valid sortname first, then fall back
-                # on name if valid sortname is not available.
-                if view_sorting == "name":
-                    value = db_game.get("sortname") or db_game.get("name")
-                else:
-                    value = db_game.get(view_sorting)
-
-            value = convert_value(value) or get_sort_default(item)
-            value = extend_value(value)
-
-            if view_sorting_installed_first:
-                # We want installed games to always be first, even in
-                # a descending sort.
-                if view_reverse_order:
-                    installation_flag = not installation_flag
-                if view_sorting == "name":
-                    installation_flag = not installation_flag
-                return installation_flag, value
-            return value
-
-        reverse = view_reverse_order if view_sorting == "name" else not view_reverse_order
-        return sorted(items, key=get_sort_value, reverse=reverse)
+        return game_sort.apply_view_sort(
+            items,
+            self.view_sorting,
+            self.view_reverse_order,
+            self.view_sorting_installed_first,
+            service=self.service,
+            resolver=resolver,
+        )
 
     def get_running_games(self):
         """Return a list of currently running games"""
