@@ -330,3 +330,15 @@ class ModelRunner(Runner):
     def file_path(self) -> Path | None:
         """Override to specify file path to the runner definition if applicable"""
         return None
+
+
+def can_create_runner(runner_class: type[ModelRunner], definition_path: Path) -> bool:
+    """Returns True if a runner can be created from its definition file. If it can't,
+    this logs why, so a bad definition leaves out just that runner, instead of making
+    every list of runners fail."""
+    try:
+        runner_class()
+    except Exception as ex:
+        logger.exception("Runner definition %s could not be loaded: %s", definition_path, ex)
+        return False
+    return True

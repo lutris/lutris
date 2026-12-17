@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from lutris import settings
-from lutris.runners.model import ModelRunner
+from lutris.runners.model import ModelRunner, can_create_runner
 from lutris.util import datapath
 from lutris.util.log import logger
 
@@ -56,8 +56,9 @@ def load_json_runners_from_dir(json_dir: Path) -> dict[Any, Any]:
         if not isinstance(json_data, dict) or not json_data:
             continue
         runner_name = json_data.get("name") or json_path.stem
-        runner_class = type(runner_name, (JsonRunner,), {"json_path": json_dir / json_path})
-        json_runners[runner_name] = runner_class
+        runner_class = type(runner_name, (JsonRunner,), {"json_path": json_path})
+        if can_create_runner(runner_class, json_path):
+            json_runners[runner_name] = runner_class
     return json_runners
 
 

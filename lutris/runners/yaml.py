@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from yaml import YAMLError
 
 from lutris import settings
-from lutris.runners.model import ModelRunner
+from lutris.runners.model import ModelRunner, can_create_runner
 from lutris.util import datapath
 from lutris.util.log import logger
 from lutris.util.yaml import read_yaml_from_file
@@ -58,8 +58,9 @@ def load_yaml_runners_from_dir(yaml_dir: Path) -> dict[Any, Any]:
                 logger.warning("Failed to parse YAML runner file %s", yaml_path)
                 continue
         runner_name = yaml_data.get("name") or yaml_path.stem
-        runner_class = type(runner_name, (YamlRunner,), {"yaml_path": yaml_dir / yaml_path})
-        yaml_runners[runner_name] = runner_class
+        runner_class = type(runner_name, (YamlRunner,), {"yaml_path": yaml_path})
+        if can_create_runner(runner_class, yaml_path):
+            yaml_runners[runner_name] = runner_class
 
     return yaml_runners
 

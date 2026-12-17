@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from lutris.runners import yaml as yaml_runner
 from lutris.runners.model_validator import validate
+from lutris.util.log import logger
 from lutris.util.test_config import setup_test_environment
 from lutris.util.yaml import write_yaml_to_file
 
@@ -64,6 +65,25 @@ class TestYamlLoadRunners(unittest.TestCase):
                 runner_dict = yaml_runner.load_yaml_runners()
 
                 self.assertEqual(len(runner_dict), 0)
+
+    def test_invalid_runner_definition_is_skipped(self):
+        """A definition that parses but fails validation is left out, and the others still load."""
+        valid = {
+            "name": "good-runner",
+            "human_name": "Good Runner",
+            "platforms": ["Linux"],
+            "runner_executable": "good-runner",
+            "game_options": [{"option": "main_file", "type": "file", "label": "Game"}],
+        }
+        invalid = dict(valid, name="bad-runner")
+        del invalid["runner_executable"]
+        for definition in (valid, invalid):
+            write_yaml_to_file(definition, str(self.runner_dir / f"{definition['name']}.yml"))
+
+        with self.assertLogs(logger, level="ERROR"):
+            runner_dict = yaml_runner.load_yaml_runners()
+
+        self.assertEqual(list(runner_dict), ["good-runner"])
 
 
 TEST_SYSTEM_RELPATH = "system/runners/system_runner.yml"
