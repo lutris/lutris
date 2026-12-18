@@ -24,11 +24,12 @@ msgstr "Lutris"
 
 #: share/applications/net.lutris.Lutris.desktop:4
 msgid "Video Game Preservation Platform"
-msgstr "Plataforma de Preservación de Videojuegos"
+msgstr "Plataforma de preservación de videojuegos"
 
 #: share/applications/net.lutris.Lutris.desktop:6
 msgid "gaming;games;game;wine;emulator;launcher;library;runner;collections;collection;manager;manage;install;"
-msgstr "gaming;games;game;wine;emulator;launcher;library;runner;collections;collection;manager;manage;install;"
+msgstr ""
+"gaming;videojuegos;juegos;juego;wine;emulador;lanzador;biblioteca;ejecutor;colecciones;colección;gestor;gestionar;instalar;"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:8
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:10
@@ -51,11 +52,10 @@ msgid ""
 "implementations and compatibility layers, it gives you a central interface "
 "to launch all your games."
 msgstr ""
-"Lutris facilita la instalación y el juego de videojuegos de todas las épocas "
-"y de la mayoría de los sistemas de juego. Al aprovechar y combinar "
-"emuladores, reimplementaciones de motores y capas de compatibilidad "
-"existentes, proporciona una interfaz centralizada para iniciar todos sus "
-"juegos."
+"Lutris facilita instalar y jugar a videojuegos de todas las épocas y de la "
+"mayoría de los sistemas de juego. Al aprovechar y combinar emuladores, "
+"reimplementaciones de motores y capas de compatibilidad existentes, "
+"proporciona una interfaz centralizada para iniciar todos sus juegos."
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:34
 msgid ""
@@ -112,8 +112,8 @@ msgstr ""
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:44
 msgid "Lazy-load libretro cores and MAME systems to avoid UI stalls"
 msgstr ""
-"Carga perezosa de los núcleos de libretro y sistemas de MAME para evitar los "
-"bloqueos de la interfaz"
+"Carga diferida de los núcleos de libretro y de los sistemas de MAME para "
+"evitar bloqueos de la interfaz"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:45
 msgid "Fix itch.io ARM vs x86 upload selection"
@@ -130,8 +130,8 @@ msgstr "Corregida la detección de GPU en Flatpak"
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:48
 msgid "Fix crash when closing Add Games dialog with Escape"
 msgstr ""
-"Corregida caída del programa al cerrar el diálogo de \"Añadir juegos\" con "
-"Escape"
+"Corregido el cierre inesperado del programa al cerrar con Escape el diálogo "
+"\"Añadir juegos\""
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:49
 msgid "Fix optional libretro firmware incorrectly treated as required"
@@ -219,8 +219,8 @@ msgid ""
 "Prefer most descriptive GPU name from vulkaninfo — fixes Intel Arc GPUs "
 "reported as \"Intel Graphics\""
 msgstr ""
-"Preferir un nombre más descriptivo para la GPU desde vulkaninfo, corrige que "
-"las GPUs Intel Arc se muestren como \"Intel Graphics\""
+"Preferir el nombre más descriptivo de la GPU desde vulkaninfo; corrige que "
+"las GPU Intel Arc se muestren como \"Intel Graphics\""
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:79
 msgid "Add defensive check for vulkaninfo option lines with no \"=\""
@@ -269,7 +269,7 @@ msgstr "Actualizadas las traducciones de español y francés"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:94
 msgid "Fix Ubisoft Connect login"
-msgstr "Corregida la conexión a Ubisoft Connect"
+msgstr "Corregido el inicio de sesión en Ubisoft Connect"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:95
 msgid "Fix Battle.net source compatibility with newer protobuf versions"
@@ -300,8 +300,8 @@ msgid ""
 "Do not offer VKD3D, D3D Extras or DXVK-NVAPI on Proton versions; Proton will "
 "handle these"
 msgstr ""
-"No ofrecer las versiones VKD3D, D3D Extras o DXVK-NVAPI de Proton, esto lo "
-"gestiona el propio Proton"
+"No ofrecer VKD3D, D3D Extras ni DXVK-NVAPI en las versiones de Proton, ya "
+"que Proton se encarga de ellos"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:100
 msgid ""
@@ -332,15 +332,15 @@ msgid ""
 "Cover-art or banners from sources will be used when Lutris media is not "
 "available"
 msgstr ""
-"Se usarán las portadas o pancartas de los orígenes cuando los medios de "
-"Lutris no estén disponibles"
+"Se usarán las portadas o pancartas de los orígenes cuando el contenido "
+"multimedia de Lutris no esté disponible"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:105
 msgid ""
 "Emulator BIOS file location (used by libretro) may be set in Preferences"
 msgstr ""
-"La ubicación de los archivos de BIOS de emuladores (usados por libretro) "
-"debe establecerse en Preferencias"
+"La ubicación de los archivos de BIOS de los emuladores (usada por libretro) "
+"se puede establecer en Preferencias"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:106
 msgid "Fix for updated Flathub API"
@@ -404,11 +404,11 @@ msgstr ""
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:117
 msgid "Support for importing Commodore 64 ROMs"
-msgstr "Soporte para importar ROMs de Commodore 64"
+msgstr "Soporte para importar ROM de Commodore 64"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:118
 msgid "Support ICDs for Intel Xe GPUs"
-msgstr "Soporte para ICDs de las GPUs Intel"
+msgstr "Soporte para ICD de las GPU Intel Xe"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:119
 msgid "Add option for 'ptyxis' terminal"
@@ -614,7 +614,7 @@ msgid ""
 "Torturous and sadistic options for multi-GPUs that were half broken and "
 "understood by no one have been replaced by a simple GPU selector."
 msgstr ""
-"Las opciones tortuosas y sádicas para GPUs múltiples que estaban medio rotas "
+"Las opciones tortuosas y sádicas para GPU múltiples que estaban medio rotas "
 "y nadie entendía se han sustituido por un simple selector de GPU."
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:165
@@ -720,14 +720,14 @@ msgstr "Cargar la biblioteca de juegos en otro hilo en segundo plano"
 msgid ""
 "Fix some crashes happening when using Wayland and a high DPI gaming mouse"
 msgstr ""
-"Corregidos algunos bloqueos que ocurrían cuando se usaba Wayland y un ratón "
-"para juegos con alto DPI"
+"Corregidos algunos cierres inesperados que ocurrían al usar Wayland y un "
+"ratón para juegos con alto DPI"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:197
 msgid "Fix crash when opening the system preferences tab for a game"
 msgstr ""
-"Corregido un fallo al abrir la pestaña de preferencias del sistema de un "
-"juego"
+"Corregido un cierre inesperado al abrir la pestaña de preferencias del "
+"sistema de un juego"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:198
 msgid ""
@@ -810,7 +810,7 @@ msgid ""
 "missing media"
 msgstr ""
 "Añadida pestaña \"Actualizaciones\" en \"Preferencias\" para controlar y "
-"buscar actualizaciones y corregir medios ausentes"
+"buscar actualizaciones y corregir contenido multimedia ausente"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:211
 msgid "in the 'Games' view."
@@ -846,14 +846,14 @@ msgstr ""
 msgid ""
 "Ignore Wine virtual desktop setting when using Wine-GE/Proton to avoid crash"
 msgstr ""
-"Ignorar la configuración de escritorio virtual de Wine al usar Wine-GE/"
-"Proton para evitar bloqueos"
+"Ignorar la configuración de escritorio virtual de Wine al usar "
+"Wine-GE/Proton para evitar cierres inesperados"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:217
 msgid "Ignore MangoHUD setting when launching Steam to avoid crash"
 msgstr ""
 "Ignorar la configuración de MangoHUD cuando se ejecuta Steam para evitar "
-"bloqueos"
+"cierres inesperados"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:218
 msgid "Sync Steam playtimes with the Lutris library"
@@ -874,7 +874,7 @@ msgstr "Añadidas etiquetas / categorías definidas por el usuario"
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:228
 msgid "Group every API calls for runtime updates in a single one"
 msgstr ""
-"Agrupa en una todas las llamadas a las API para actualizar los tiempos de "
+"Agrupa en una todas las llamadas a las API para actualizar el entorno de "
 "ejecución"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:229
@@ -936,7 +936,7 @@ msgstr "Soporte para Gamescope 3.12"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:242
 msgid "Missing games show an additional badge"
-msgstr "Los juegos que faltan muestran un símbolo adicional"
+msgstr "Los juegos que faltan muestran una insignia adicional"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:243
 msgid "Add missing dependency on python3-gi-cairo for Debian packages"
@@ -1144,7 +1144,7 @@ msgstr "Foros de Lutris"
 
 #: share/lutris/ui/lutris-window.ui:381
 msgid "Report a bug"
-msgstr "Reportar un fallo"
+msgstr "Informar de un fallo"
 
 #: share/lutris/ui/lutris-window.ui:385
 msgid "Make a donation"
@@ -1496,11 +1496,11 @@ msgstr "Ejecutar un guion de instalación YAML"
 
 #: lutris/gui/addgameswindow.py:51
 msgid "Import ROMs"
-msgstr "Importar ROMs"
+msgstr "Importar ROM"
 
 #: lutris/gui/addgameswindow.py:52
 msgid "Import ROMs referenced in TOSEC, No-intro or Redump"
-msgstr "Importar ROMs referenciadas en TOSEC, No-intro o Redump"
+msgstr "Importar ROM referenciadas en TOSEC, No-intro o Redump"
 
 #: lutris/gui/addgameswindow.py:58
 msgid "Import from Playtron"
@@ -1548,7 +1548,7 @@ msgstr "Escoger guion"
 
 #: lutris/gui/addgameswindow.py:147
 msgid "Select ROMs"
-msgstr "Escoger ROMs"
+msgstr "Escoger ROM"
 
 #: lutris/gui/addgameswindow.py:228
 msgid ""
@@ -1726,7 +1726,7 @@ msgstr ""
 
 #: lutris/gui/addgameswindow.py:499
 msgid "<b>Select ROMs</b>"
-msgstr "<b>Escoger ROMs</b>"
+msgstr "<b>Escoger ROM</b>"
 
 #: lutris/gui/addgameswindow.py:510
 msgid "You must select ROMs to install."
@@ -1901,7 +1901,7 @@ msgstr "Reinstalar el juego"
 
 #: lutris/gui/application.py:331
 msgid "Submit an issue"
-msgstr "Abrir una incidencia"
+msgstr "Notificar una incidencia"
 
 #: lutris/gui/application.py:337
 msgid "URI to open"
@@ -2027,7 +2027,7 @@ msgstr "Conectado como <b>%s</b>"
 
 #: lutris/gui/config/accounts_box.py:90
 msgid "Not connected"
-msgstr "Sin conexión"
+msgstr "No conectado"
 
 #: lutris/gui/config/accounts_box.py:96
 msgid "Logout"
@@ -2943,7 +2943,7 @@ msgstr ""
 
 #: lutris/gui/config/updates_box.py:23
 msgid "Check for Updates"
-msgstr "Comprobar Actualizaciones"
+msgstr "Comprobar actualizaciones"
 
 #: lutris/gui/config/updates_box.py:27
 msgid "Automatically Update the Lutris runtime"
@@ -2951,15 +2951,15 @@ msgstr "Actualizar automáticamente el entorno de ejecución de Lutris"
 
 #: lutris/gui/config/updates_box.py:32
 msgid "Media updates"
-msgstr "Actualizaciones de medios"
+msgstr "Actualizaciones de contenido multimedia"
 
 #: lutris/gui/config/updates_box.py:33
 msgid "Download Missing Media"
-msgstr "Descargar medios ausentes"
+msgstr "Descargar contenido multimedia ausente"
 
 #: lutris/gui/config/updates_box.py:59
 msgid "<i>Checking for missing media...</i>"
-msgstr "<i>Buscando medios ausentes...</i>"
+msgstr "<i>Buscando contenido multimedia ausente...</i>"
 
 #: lutris/gui/config/updates_box.py:66
 msgid "Nothing to update"
@@ -2995,7 +2995,7 @@ msgstr "portadas"
 
 #: lutris/gui/config/updates_box.py:84
 msgid "No new media found."
-msgstr "No se han encontrado medios."
+msgstr "No se ha encontrado contenido multimedia nuevo."
 
 #: lutris/gui/config/updates_box.py:111
 #, python-format
@@ -3368,7 +3368,7 @@ msgstr "_Guardar"
 
 #: lutris/gui/dialogs/issue.py:67
 msgid "Select a location to save the issue"
-msgstr "Seleccione una ubicación para guardar la incidencia"
+msgstr "Escoja una ubicación para guardar la incidencia"
 
 #: lutris/gui/dialogs/issue.py:81
 #, python-format
@@ -3768,7 +3768,7 @@ msgstr "Expulsar"
 
 #: lutris/gui/installerwindow.py:1063
 msgid "Select the folder where the disc is mounted"
-msgstr "Seleccione la carpeta donde está montado el disco"
+msgstr "Escoja la carpeta donde está montado el disco"
 
 #: lutris/gui/installerwindow.py:1117
 msgid ""
@@ -4595,7 +4595,7 @@ msgstr "Opciones de depuración de NSight"
 
 #: lutris/runners/cemu.py:63
 msgid "Intel legacy graphics mode"
-msgstr "Modo gráfico legado de Intel"
+msgstr "Modo gráfico heredado de Intel"
 
 #: lutris/runners/commands/flatpak.py:28
 #, python-format
@@ -4698,7 +4698,7 @@ msgstr "DOSBox"
 
 #: lutris/runners/dosbox.py:17
 msgid "MS-DOS emulator"
-msgstr "emulador MS-DOS"
+msgstr "Emulador de MS-DOS"
 
 #: lutris/runners/dosbox.py:18
 msgid "MS-DOS"
@@ -4794,7 +4794,7 @@ msgstr "Linux"
 
 #: lutris/runners/easyrpg.py:25
 msgid "Select the directory of the game. <b>(required)</b>"
-msgstr "Seleccione el directorio del juego. <b>(obligatorio)</b>"
+msgstr "Escoja el directorio del juego. <b>(obligatorio)</b>"
 
 #: lutris/runners/easyrpg.py:31
 msgid "Encoding"
@@ -5264,14 +5264,14 @@ msgstr "Bilineal"
 #: lutris/runners/easyrpg.py:338 lutris/runners/redream.py:30
 #: lutris/runners/scummvm.py:229
 msgid "Stretch"
-msgstr "Extender"
+msgstr "Estirar"
 
 #: lutris/runners/easyrpg.py:339
 msgid ""
 "Ignore the aspect ratio and stretch video output to the entire width of the "
 "screen."
 msgstr ""
-"Ignorar la relación de aspecto y extender la salida de vídeo a la anchura "
+"Ignorar la relación de aspecto y estirar la salida de vídeo a la anchura "
 "completa de la pantalla."
 
 #: lutris/runners/easyrpg.py:346
@@ -5709,7 +5709,7 @@ msgid ""
 "documentation to find how to acquire them. Without these, FS-UAE uses a "
 "bundled replacement ROM which is less compatible with Amiga software."
 msgstr ""
-"Elija la carpeta que contiene las ROM originales de Kickstart para Amiga. "
+"Escoja la carpeta que contiene las ROM originales de Kickstart para Amiga. "
 "Consulte la documentación de FS-UAE para saber cómo adquirirlas. Sin ellas, "
 "FS-UAE utiliza una ROM de reemplazo incluida que es menos compatible con el "
 "software de Amiga."
@@ -5974,7 +5974,7 @@ msgstr "¿Usar el archivo BIOS?"
 
 #: lutris/runners/hatari.py:128
 msgid "Select a BIOS file"
-msgstr "Seleccione un archivo BIOS"
+msgstr "Escoja un archivo BIOS"
 
 #: lutris/runners/jzintv.py:13
 msgid "jzIntv"
@@ -6009,7 +6009,7 @@ msgid ""
 "These files contain code from the original hardware necessary to the "
 "emulation."
 msgstr ""
-"Elija la carpeta que contiene los archivos BIOS de la Intellivision "
+"Escoja la carpeta que contiene los archivos BIOS de la Intellivision "
 "(exec.bin y grom.bin).\n"
 "Estos archivos contienen el código del hardware original necesario para la "
 "emulación."
@@ -6363,7 +6363,7 @@ msgid ""
 "These files contain code from the original hardware necessary to the "
 "emulation."
 msgstr ""
-"Elija la carpeta que contiene los archivos ROM y BIOS.\n"
+"Escoja la carpeta que contiene los archivos ROM y BIOS.\n"
 "Estos archivos contienen código del hardware original necesario para la "
 "emulación."
 
@@ -6516,7 +6516,7 @@ msgstr "Relación de aspecto"
 
 #: lutris/runners/mednafen.py:63
 msgid "Stretched"
-msgstr "Extendido"
+msgstr "Estirado"
 
 #: lutris/runners/mednafen.py:64 lutris/runners/vice.py:59
 msgid "Preserve aspect ratio"
@@ -7063,11 +7063,11 @@ msgstr "Modo de renderizado"
 
 #: lutris/runners/scummvm.py:202
 msgid "Hercules (Green)"
-msgstr "Hércules (verde)"
+msgstr "Hercules (verde)"
 
 #: lutris/runners/scummvm.py:203
 msgid "Hercules (Amber)"
-msgstr "Hércules (ámbar)"
+msgstr "Hercules (ámbar)"
 
 #: lutris/runners/scummvm.py:204
 msgid "CGA"
@@ -8725,7 +8725,7 @@ msgstr "Humble Bundle"
 
 #: lutris/services/humblebundle.py:92
 msgid "Workaround for Humble Bundle authentication"
-msgstr "Alternativa para la autenticación de Humble Bundle"
+msgstr "Solución alternativa para la autenticación de Humble Bundle"
 
 #: lutris/services/humblebundle.py:94
 msgid ""
@@ -8860,7 +8860,7 @@ msgstr "Croata"
 
 #: lutris/sysoptions.py:45
 msgid "Dutch"
-msgstr "Holandés"
+msgstr "Neerlandés"
 
 #: lutris/sysoptions.py:47
 msgid "Finnish"
