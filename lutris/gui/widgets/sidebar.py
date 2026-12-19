@@ -142,7 +142,11 @@ class SidebarRow(Gtk.ListBoxRow):
 
 class ServiceSidebarRow(SidebarRow):
     def __init__(self, service):
-        super().__init__(service.id, "service", service.name, LutrisSidebar.get_sidebar_icon(service.icon))
+        if service.sidebar_icon:
+            icon = LutrisSidebar.get_sidebar_icon(service.sidebar_icon, [service.icon])
+        else:
+            icon = LutrisSidebar.get_sidebar_icon(service.icon)
+        super().__init__(service.id, "service", service.name, icon)
         self.service = service
 
     @property
