@@ -1,16 +1,17 @@
 from abc import abstractmethod
 from collections.abc import Iterable
+from functools import cached_property
 from gettext import gettext as _
 from sys import float_info
-from typing import Any, cast
+from typing import Any, NamedTuple
 
-from gi.repository import Gdk, Gio, GObject, Gtk
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk
 
 from lutris.gui.widgets.common import EditableGrid, Label
 from lutris.runners.model import DEFAULT_ENTRY_POINT_OPTION
 
 
-class _OptionTypeItem(GObject.Object):
+class OptionTypeItem(GObject.Object):
     """Represents one item in the option type dropdown menu
 
     It holds the name of the type used to create an option widget
@@ -21,20 +22,20 @@ class _OptionTypeItem(GObject.Object):
     id = GObject.Property(type=str, default="")
 
 
-WIDGET_TYPE_MODEL: list[_OptionTypeItem] = [
-    _OptionTypeItem(desc=_("Select a type for the option field"), id=""),
-    _OptionTypeItem(id="label", desc=_("UI label")),
-    _OptionTypeItem(id="string", desc=_("Text Field")),
-    _OptionTypeItem(id="bool", desc=_("Switch")),
-    _OptionTypeItem(id="range", desc=_("Spin Box")),
-    _OptionTypeItem(id="choice", desc=_("Combo Box")),
-    _OptionTypeItem(id="choice_with_entry", desc=_("Combo Box with text entry")),
-    _OptionTypeItem(id="choice_with_search", desc=_("Combo Box with filtering")),
-    _OptionTypeItem(id="file", desc=_("File Chooser with Text Entry")),
-    _OptionTypeItem(id="multiple_file", desc=_("Multi File Chooser")),
-    _OptionTypeItem(id="directory", desc=_("Directory Chooser")),
-    _OptionTypeItem(id="mapping", desc=_("Editable Grid (Key -> Value map)")),
-    _OptionTypeItem(id="command_line", desc=_("File Chooser with text entry and shell quoting")),
+WIDGET_TYPE_MODEL: list[OptionTypeItem] = [
+    OptionTypeItem(desc=_("Select a type for the option field"), id=""),
+    OptionTypeItem(id="label", desc=_("UI label")),
+    OptionTypeItem(id="string", desc=_("Text Field")),
+    OptionTypeItem(id="bool", desc=_("Switch")),
+    OptionTypeItem(id="range", desc=_("Spin Box")),
+    OptionTypeItem(id="choice", desc=_("Combo Box")),
+    OptionTypeItem(id="choice_with_entry", desc=_("Combo Box with text entry")),
+    OptionTypeItem(id="choice_with_search", desc=_("Combo Box with filtering")),
+    OptionTypeItem(id="file", desc=_("File Chooser with Text Entry")),
+    OptionTypeItem(id="multiple_file", desc=_("Multi File Chooser")),
+    OptionTypeItem(id="directory", desc=_("Directory Chooser")),
+    OptionTypeItem(id="mapping", desc=_("Editable Grid (Key -> Value map)")),
+    OptionTypeItem(id="command_line", desc=_("File Chooser with text entry and shell quoting")),
 ]
 CHOICE_WIDGET_TYPES = {"choice", "choice_with_entry", "choice_with_search"}
 RANGE_WIDGET_TYPES = {
@@ -240,7 +241,7 @@ class OptionItem(GObject.Object):
 
 class OptionView(Gtk.Box):
     """
-    Encapsulates the widgets used for creationg a single option entry for the widget generator
+    Encapsulates the widgets used for creating a single option entry for the widget generator
     """
 
     __gsignals__ = {"changed": (GObject.SIGNAL_RUN_FIRST, None, ())}
@@ -340,7 +341,7 @@ class OptionView(Gtk.Box):
     @staticmethod
     def _get_type_list_store():
         """Build a ListStore with available types."""
-        type_list_store = Gio.ListStore(item_type=_OptionTypeItem)
+        type_list_store = Gio.ListStore(item_type=OptionTypeItem)
 
         for widget_type_item in WIDGET_TYPE_MODEL:
             type_list_store.append(widget_type_item)
@@ -357,7 +358,7 @@ class OptionView(Gtk.Box):
         def on_bind(_factory, list_item: Gtk.ListItem):
             label = list_item.get_child()
             option_type_item = list_item.get_item()
-            if isinstance(label, Gtk.Label) and isinstance(option_type_item, _OptionTypeItem):
+            if isinstance(label, Gtk.Label) and isinstance(option_type_item, OptionTypeItem):
                 label.set_text(option_type_item.desc)
 
         factory = Gtk.SignalListItemFactory()
@@ -831,7 +832,7 @@ class BaseRunnerConfigBox(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, **kwargs)
 
     @abstractmethod
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+    def to_dict(self, output_dict: dict[str, Any], skip_empty: bool = True) -> bool:
         """Serialize Box fields to dict for use with saving to a file"""
         raise NotImplementedError()
 
@@ -848,7 +849,6 @@ class BaseConfigListBox(BaseRunnerConfigBox):
         self.dict_key = dict_key
         self._buttons = []
         self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
-        self._add_button.set_visible(True)
         self._buttons.append(self._add_button)
         self._add_button.connect("clicked", self._append_to_list_store)
 
@@ -886,15 +886,18 @@ class BaseConfigListBox(BaseRunnerConfigBox):
 
         def on_setup(_factory, list_item: Gtk.ListItem):
             delete_button = Gtk.Button.new_from_icon_name("edit-delete-symbolic")
-            delete_button.set_valign(Gtk.Align.CENTER)
-
+            delete_button.set_size_request(80, -1)
             delete_button.connect("clicked", self._remove_from_list_store, list_item)
+
+            button_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            button_box.set_halign(Gtk.Align.END)
+            button_box.append(delete_button)
 
             # Used to handle the button pressed for the OptionBox widgets
             click_gesture = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
             click_gesture.connect("pressed", self._show_menu, list_item)
 
-            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
             option_box = OptionView()
             expander = Gtk.Expander()
@@ -906,12 +909,12 @@ class BaseConfigListBox(BaseRunnerConfigBox):
                 expander.set_label(option_name_widget.get_text())
 
             option_box.connect_option_name_changed(on_option_name_changed)
-            hbox.append(expander)
+            vbox.append(expander)
             expander.set_hexpand(True)
             expander.set_vexpand(True)
-            hbox.append(delete_button)
+            vbox.append(button_box)
 
-            list_item.set_child(hbox)
+            list_item.set_child(vbox)
 
         def on_bind(_factory, list_item: Gtk.ListItem):
             hbox = list_item.get_child()
@@ -960,7 +963,7 @@ class BaseConfigListBox(BaseRunnerConfigBox):
         factory.connect("bind", on_bind)
         return factory
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+    def to_dict(self, output_dict: dict[str, Any], _skip_empty: bool = True) -> bool:
         """Convert the OptionItems to a list of dicts for serialization"""
 
         output_dict[self.dict_key] = [option_item.to_dict() for option_item in self._list_store]
@@ -1062,13 +1065,17 @@ class BaseConfigTextBox(BaseRunnerConfigBox):
     def _on_text_changed(self, widget):
         self.emit("changed")
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
-        """Convert the contents of the widget to a string for serialization"""
+    def to_dict(self, output_dict: dict[str, Any], skip_empty: bool = True) -> bool:
+        """Convert the contents of the widget to a string for serialization
+
+        :param skip_empty: Skip serializing empty text values
+        """
         output_string = ""
         if _text := self._text_entry.get_text():
             output_string = _text
 
-        output_dict[self.dict_key] = output_string
+        if output_string or not skip_empty:
+            output_dict[self.dict_key] = output_string
         return True
 
     def from_dict(self, input_dict: dict[str, Any]) -> bool:
@@ -1165,7 +1172,7 @@ class BaseConfigSwitchBox(BaseRunnerConfigBox):
     def _on_switch_active(self, widget: Gtk.Widget, gparam):
         self.emit("changed")
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+    def to_dict(self, output_dict: dict[str, Any], _skip_empty: bool = True) -> bool:
         """Convert the contents of the widget to a boolean for serialization"""
         output_dict[self.dict_key] = self._switch_entry.get_active()
         return True
@@ -1190,70 +1197,135 @@ class RunnableAloneBox(BaseConfigSwitchBox):
         )
 
 
-class BaseConfigGridBox(BaseRunnerConfigBox):
-    def __init__(self, *, dict_key: str, label: str, tooltip: str = "", **kwargs):
+class KeyValueItem(GObject.Object):
+    """Stores the data associated with a single row in a column view"""
+
+    key = GObject.Property(type=str, default="", nick=_("Key"))
+    value = GObject.Property(type=str, default="", nick=_("Value"))
+
+
+class CellPos(NamedTuple):
+    row_pos: int
+    col_pos: int
+
+
+SignalHandlerDict = dict[CellPos, int]
+PropBindingDict = dict[CellPos, GObject.Binding]
+
+
+class BaseConfigColumnView(BaseRunnerConfigBox):
+    def __init__(self, *, dict_key: str, label: str, tooltip: str = "", item_type=KeyValueItem, **kwargs):
         super().__init__(**kwargs)
         self.dict_key = dict_key
-        # Keeps track of the grid previous row count
-        # This to detect when a row is added to the grid
-        # the grid only sends a "changed" signal with no indication
-        # the the cause of the change (cell entry text changed, row added, row removed)
-        self._prev_row_count = 0
-        # Stores grid text entries connect handler IDs
-        self.connect_handler_ids = dict[int, dict[int, int]]()
 
-        self._grid_widget = EditableGrid(data={}, columns=("Key", "Value"))
-        self._grid_box = self._get_grid_box(label, tooltip)
-        self.append(self._grid_box)
+        # Stores mapping of cell row and column position to signal handler id
+        self._signal_handler_dict: SignalHandlerDict = SignalHandlerDict()
+        self._prop_binding_dict: PropBindingDict = PropBindingDict()
 
-    def _get_grid_box(self, label: str, tooltip: str = ""):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_end=10, margin_start=10)
+        self._item_type: type[KeyValueItem] = item_type
+        self._list_store: Gio.ListStore = Gio.ListStore(item_type=self._item_type)
+
+        self._column_view: Gtk.ColumnView = Gtk.ColumnView()
+        self.append_columns()
+        self.set_selection_model()
+
+        self._column_box = self._get_column_box(label, tooltip)
+        self.append(self._column_box)
+
+    def _get_column_box(self, label: str, tooltip: str = ""):
+        hbox = Gtk.Box(spacing=4, margin_end=10, margin_start=10)
         label_widget = Label(_(label))
-        box.append(label_widget)
 
-        self._grid_widget.set_tooltip_text(_(tooltip))
-        self._grid_widget.connect("changed", self._on_grid_changed)
+        view_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._column_view.set_tooltip_text(_(message=tooltip))
+        self._column_view.set_show_row_separators(True)
+        self._column_view.set_show_column_separators(True)
 
-        box.append(self._grid_widget)
-        self._grid_widget.set_vexpand(True)
-        return box
+        self.scrolled = Gtk.ScrolledWindow()
+        self.scrolled.set_hexpand(True)
+        self.scrolled.set_vexpand(True)
+        self.scrolled.set_child(self._column_view)
+        self.scrolled.set_size_request(-1, 240)
 
-    def _on_cell_edited(self, _widget: Gtk.Widget, _row_idx: int, _col_idx: int) -> None:
+        self._add_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
+        self._add_button.set_size_request(80, -1)
+        self._add_button.connect("clicked", self.append_to_list_store)
+        button_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        button_box.set_halign(Gtk.Align.END)
+        button_box.append(self._add_button)
+        view_box.append(self.scrolled)
+        view_box.append(button_box)
+        view_box.set_hexpand(True)
+
+        self._reset_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
+        self._reset_button.add_css_class("reset-button")
+        self._reset_button.set_valign(Gtk.Align.CENTER)
+        self._reset_button.set_halign(Gtk.Align.CENTER)
+        self._reset_button.set_margin_bottom(6)
+        self._reset_button.set_has_frame(False)
+        self._reset_button.set_tooltip_text(_("Clear all grid items"))
+        self._reset_button.connect("clicked", self.clear_list_store)
+
+        hbox.append(label_widget)
+        hbox.append(view_box)
+        hbox.append(self._reset_button)
+
+        hbox.set_hexpand(True)
+
+        return hbox
+
+    def get_list_store(self) -> Gio.ListStore:
+        return self._list_store
+
+    def append_to_list_store(self, _widget):
+        list_store = self.get_list_store()
+        key_val_item = self._item_type()
+        # Emit changed events when any property on the item type changes
+        key_val_item.connect("notify", lambda _item, _prop: self.emit("changed"))
+        list_store.append(key_val_item)
+
+        columns = self._column_view.get_columns()
+        key_column = columns.get_item(0)
+        if key_column:
+            # Scroll to the newly added row first column
+            # Has to be scheduled to happen on another frame to have it scroll to the last newly added item
+            GLib.idle_add(
+                self._column_view.scroll_to, list_store.get_n_items() - 1, key_column, Gtk.ListScrollFlags.FOCUS
+            )
+
         self.emit("changed")
 
-    def _on_grid_changed(self, widget: EditableGrid) -> None:
-        def on_row_added(row_idx):
-            # Scroll to bottom of widget to see newest row
-            if list_box_row := widget._listbox.get_row_at_index(row_idx):
-                widget._listbox.select_row(list_box_row)
-            child = widget.get_first_child()
-            while child is not None:
-                if isinstance(child, Gtk.Frame) and isinstance(scrollable := child.get_child(), Gtk.ScrolledWindow):
-                    scroll_adj = scrollable.get_vadjustment()
-                    scroll_adj.set_value(scroll_adj.get_upper())
-                child = child.get_next_sibling()
-            for col_idx, grid_entry in enumerate(widget._rows[row_idx]):
-                grid_entry.set_placeholder_text(_("<blank>"))
+    def remove_from_list_store(self, _widget, list_item: Gtk.ListItem):
+        list_store = self.get_list_store()
+        row_pos = list_item.get_position()
+        list_store.remove(row_pos)
+        self.emit("changed")
 
-                self.connect_handler_ids.setdefault(row_idx, {})[col_idx] = grid_entry.connect(
-                    "changed", self._on_cell_edited, row_idx, col_idx
-                )
+    def clear_list_store(self, _widget):
+        list_store = self.get_list_store()
+        list_store.remove_all()
+        self.emit("changed")
 
-        new_row_count = len(widget._rows)
-        if new_row_count != self._prev_row_count:
-            prev_row_count = self._prev_row_count
-            self._prev_row_count = new_row_count
-            if new_row_count > prev_row_count:
-                for row_idx in range(prev_row_count, new_row_count):
-                    on_row_added(row_idx)
+    def to_dict(self, output_dict: dict[str, Any], _skip_empty: bool = True) -> bool:
+        """Convert the contents of the widget to a dict for serialization"""
+        item_prop_names = self._item_type_property_names
+        if not item_prop_names:
+            return False
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
-        """Convert the contents of the widget to a list of dict for serialization"""
-        grid_dict: dict[str, Any] = {}
-        if grid_rows := self._grid_widget.get_data():
-            grid_dict = dict(grid_rows)
+        model_dict: dict[str, Any] = {}
+        list_store = self.get_list_store()
+        row_pos = 0
+        while isinstance(key_val_item := list_store.get_item(row_pos), self._item_type):
+            if len(item_prop_names) == 1:
+                key = key_val_item.get_property(item_prop_names[0])
+                model_dict[key] = key
+            else:
+                key = key_val_item.get_property(item_prop_names[0])
+                val = key_val_item.get_property(item_prop_names[1])
+                model_dict[key] = val
+            row_pos += 1
 
-        output_dict[self.dict_key] = grid_dict
+        output_dict[self.dict_key] = model_dict
 
         return True
 
@@ -1263,20 +1335,132 @@ class BaseConfigGridBox(BaseRunnerConfigBox):
         if not isinstance(grid_values, Iterable):
             return False
 
-        _clear_editable_grid(self._grid_widget)
+        # key, value cannot be set on the item data if it doesn't have at least 2 properties
+        item_prop_names = self._item_type_property_names
+        if len(item_prop_names) < 2:
+            return False
+
+        list_store = self.get_list_store()
+        list_store.remove_all()
         if isinstance(grid_values, dict):
             for key, value in grid_values.items():
-                self._grid_widget._append_row([key, value])
+                item = self._item_type()
+                item.set_property(item_prop_names[0], key)
+                item.set_property(item_prop_names[1], value)
+                list_store.append(item)
         elif isinstance(grid_values, list):
             for key in grid_values:
-                self._grid_widget._append_row([key, key])
+                item = self._item_type()
+                item.set_property(item_prop_names[0], key)
+                item.set_property(item_prop_names[1], key)
+                list_store.append(item)
         else:
             key = str(grid_values)
-            self._grid_widget._append_row([key, key])
+            item = self._item_type()
+            item.set_property(item_prop_names[0], key)
+            item.set_property(item_prop_names[1], key)
+            list_store.append(item)
         return True
 
+    @cached_property
+    def _item_type_properties(self) -> list[GObject.GParamSpec]:
+        return self._item_type().list_properties()
 
-class PlatformsBox(BaseConfigGridBox):
+    @cached_property
+    def _item_type_property_names(self) -> list[str]:
+        return [prop.name for prop in self._item_type_properties]
+
+    @cached_property
+    def _item_type_property_types(self) -> list[type[Any]]:
+        return [prop.value_type for prop in self._item_type_properties]
+
+    def append_columns(self):
+        """Create columns for the ColumnView grid.
+        Uses the GObject.property members of the GObject `self._item_type` associated
+        with this class to get the list of columns
+        """
+        item_props = self._item_type_properties
+        for col_pos, gprop in enumerate(item_props):
+            column = Gtk.ColumnViewColumn(
+                title=gprop.get_nick(),
+                factory=self._get_column_factory(gprop, col_pos),
+                sorter=None,
+                expand=True,
+                resizable=True,
+            )
+            self._column_view.append_column(column)
+
+    def set_selection_model(self):
+        """Add a sort list model that can sort the ListStore items
+        for each of the column views columns that were added by append_columns()
+        """
+        self._selection = Gtk.NoSelection(model=self.get_list_store())
+        self._column_view.set_model(self._selection)
+
+    def _get_column_factory(self, gprop: GObject.GParamSpec, col_pos: int) -> Gtk.ListItemFactory:
+        """Returns a factory that is used to display a key column"""
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self.on_setup, gprop, col_pos)
+        factory.connect("bind", self.on_bind, gprop, col_pos)
+        factory.connect("unbind", self.on_unbind, gprop, col_pos)
+        return factory
+
+    def on_setup(self, _factory, column_cell: Gtk.ColumnViewCell, gprop: GObject.GParamSpec, col_pos: int):
+        cell_entry = Gtk.Entry(xalign=0)
+        cell_entry.set_placeholder_text(_("<blank>"))
+
+        hbox = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=6,
+            margin_top=2,
+            margin_bottom=2,
+            margin_start=6,
+            margin_end=6,
+        )
+        hbox.append(cell_entry)
+        cell_entry.set_hexpand(True)
+        # Add a delete button for the last column
+        last_column = (col_pos + 1) == len(self._item_type_properties)
+        if last_column:
+            delete_button = Gtk.Button.new_from_icon_name("list-remove-symbolic")
+            delete_button.set_valign(Gtk.Align.CENTER)
+            delete_button.add_css_class("reset-button")
+            delete_button.set_valign(Gtk.Align.CENTER)
+            delete_button.set_halign(Gtk.Align.CENTER)
+            delete_button.set_has_frame(False)
+            delete_button.set_tooltip_text(_("Remove this row"))
+            delete_button.connect("clicked", self.remove_from_list_store, column_cell)
+            hbox.append(delete_button)
+        column_cell.set_child(hbox)
+
+    def on_bind(self, _factory, column_cell: Gtk.ColumnViewCell, gprop: GObject.GParamSpec, col_pos: int):
+        hbox = column_cell.get_child()
+        entry = hbox.get_first_child() if hbox else None
+        key_val_item = column_cell.get_item()
+        if isinstance(entry, Gtk.Entry) and isinstance(key_val_item, self._item_type):
+            entry.set_text(key_val_item.get_property(gprop.name))
+
+            cell_pos = CellPos(column_cell.get_position(), col_pos)
+            # Bind item type property to the entry text field to have remain in sync
+            self._prop_binding_dict[cell_pos] = key_val_item.bind_property(
+                gprop.name,
+                entry,
+                "text",
+                flags=GObject.BindingFlags.BIDIRECTIONAL,
+            )
+
+    def on_unbind(self, _factory, column_cell: Gtk.ColumnViewCell, gprop: GObject.GParamSpec, col_pos: int):
+        # Remove binding between the item type property and Gtk Entry
+        cell_pos = CellPos(column_cell.get_position(), col_pos)
+        try:
+            binding = self._prop_binding_dict.pop(cell_pos)
+            binding.unbind()
+        except KeyError:
+            pass
+
+
+class PlatformsBox(BaseConfigColumnView):
     def __init__(self, *, dict_key: str = "platforms", **kwargs) -> None:
         super().__init__(
             dict_key=dict_key,
@@ -1285,24 +1469,55 @@ class PlatformsBox(BaseConfigGridBox):
             **kwargs,
         )
 
-    def _on_cell_edited(self, widget: Gtk.Widget, row_idx: int, col_idx: int):
-        """Set the second column field to the same as the first column value
-        if the second column is empty and the first column is being edited
+    def on_bind(self, _factory, column_cell: Gtk.ColumnViewCell, gprop: GObject.ParamSpec, col_pos: int) -> None:
+        """Override for "Platforms" ColumnView grid which splats to
+        the "Key" value to remaining fiedls if they are empty.
+        Effectively have the value field default to the key field
         """
-        if col_idx != 0:
-            super()._on_cell_edited(widget, row_idx, col_idx)
+        super().on_bind(_factory, column_cell, gprop, col_pos)
 
-        # get list of row Gtk.entry objects
-        widget = cast(Gtk.Entry, widget)
-        row_entries = self._grid_widget._rows[row_idx]
-        for col_entry in row_entries[1:]:
-            if not col_entry.get_text():
-                with widget.handler_block(self.connect_handler_ids[row_idx][col_idx]):
-                    col_entry.set_text(widget.get_text().strip())
-        super()._on_cell_edited(widget, row_idx, col_idx)
+        hbox = column_cell.get_child()
+        entry = hbox.get_first_child() if hbox else None
+        if col_pos != 0 or not isinstance(entry, Gtk.Entry):
+            return
+
+        def splat_to_columns_1_to_n(_entry):
+            # apply splat values from the first column to the remaining columns
+            key_val_item = column_cell.get_item()
+            if not isinstance(key_val_item, self._item_type):
+                return
+
+            item_prop_names = self._item_type_property_names
+            if not item_prop_names:
+                return
+            key_val = key_val_item.get_property(item_prop_names[0])
+            if not key_val:
+                return
+            empty_prop_values = list(filter(lambda pname: not key_val_item.get_property(pname), item_prop_names[1:]))
+            if not empty_prop_values:
+                return
+            for value_prop_name in empty_prop_values:
+                key_val_item.set_property(value_prop_name, key_val)
+
+        cell_pos = CellPos(column_cell.get_position(), col_pos)
+        self._signal_handler_dict[cell_pos] = entry.connect("activate", splat_to_columns_1_to_n)
+
+    def on_unbind(self, _factory, column_cell: Gtk.ColumnViewCell, gprop: GObject.GParamSpec, col_pos: int):
+        """Override which disconnects the activate signal"""
+        cell_pos = CellPos(column_cell.get_position(), col_pos)
+        try:
+            handler_id = self._signal_handler_dict.pop(cell_pos)
+            hbox = column_cell.get_child()
+            entry = hbox.get_first_child() if hbox else None
+            if isinstance(entry, Gtk.Entry):
+                entry.disconnect(handler_id)
+        except KeyError:
+            pass
+
+        super().on_unbind(_factory, column_cell, gprop, col_pos)
 
 
-class EnvBox(BaseConfigGridBox):
+class EnvBox(BaseConfigColumnView):
     def __init__(self, *, dict_key="env", **kwargs):
         super().__init__(
             dict_key=dict_key,
@@ -1359,7 +1574,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
         """
         self._dropdown.set_selected(0)
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+    def to_dict(self, output_dict: dict[str, Any], skip_empty: bool = True) -> bool:
         """Convert the contents of the widget to a string for serialization"""
         output_string = ""
         idx = self._dropdown.get_selected()
@@ -1368,7 +1583,8 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
             if item:
                 output_string = item.id
 
-        output_dict[self.dict_key] = output_string
+        if output_string or not skip_empty:
+            output_dict[self.dict_key] = output_string
         return True
 
     def from_dict(self, input_dict: dict[str, Any]) -> bool:
@@ -1393,7 +1609,7 @@ class BaseConfigDropDown(BaseRunnerConfigBox):
         return True
 
 
-class _WorkingDirectoryItem(GObject.Object):
+class WorkingDirectoryItem(GObject.Object):
     """
     Represents an entry in the working directory dropdown
     """
@@ -1420,10 +1636,10 @@ class WorkingDirectoryBox(BaseConfigDropDown):
         """Adds an entry to select "runner" working directory value
         This allows a runner to use the directory containing the runner executable if not overridden.
         """
-        liststore = Gio.ListStore(item_type=_WorkingDirectoryItem)
-        liststore.append(_WorkingDirectoryItem(desc=_("Don't set the default working directory"), id=""))
+        liststore = Gio.ListStore(item_type=WorkingDirectoryItem)
+        liststore.append(WorkingDirectoryItem(desc=_("Don't set the default working directory"), id=""))
         liststore.append(
-            _WorkingDirectoryItem(
+            WorkingDirectoryItem(
                 desc=_("Use the runner executable directory as the default working directory"), id="runner"
             )
         )
@@ -1441,7 +1657,7 @@ class WorkingDirectoryBox(BaseConfigDropDown):
         def on_bind(_factory, list_item: Gtk.ListItem):
             label = list_item.get_child()
             option_type_item = list_item.get_item()
-            if isinstance(label, Gtk.Label) and isinstance(option_type_item, _WorkingDirectoryItem):
+            if isinstance(label, Gtk.Label) and isinstance(option_type_item, WorkingDirectoryItem):
                 label.set_text(option_type_item.desc)
 
         factory = Gtk.SignalListItemFactory()
@@ -1489,10 +1705,10 @@ class RunnerGeneralBox(BaseRunnerConfigBox):
 
         self.append(scrollable_window)
 
-    def to_dict(self, output_dict: dict[str, Any]) -> bool:
+    def to_dict(self, output_dict: dict[str, Any], skip_empty: bool = True) -> bool:
         convert_no_errors = True
         for config_box in self._child_config_boxes:
-            if not config_box.to_dict(output_dict):
+            if not config_box.to_dict(output_dict, skip_empty):
                 convert_no_errors = False
 
         return convert_no_errors
