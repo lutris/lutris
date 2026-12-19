@@ -7,10 +7,10 @@ from typing import Any, Type
 
 from gi.repository import GObject, Gtk
 
-from lutris.gui.config.runner_config_boxes import (
-    BaseRunnerConfigBox,
+from lutris.gui.config.runner_config_boxes.base_config_box import BaseRunnerConfigBox
+from lutris.gui.config.runner_config_boxes.general_config_box import RunnerGeneralBox
+from lutris.gui.config.runner_config_boxes.list_view_boxes import (
     GameOptionsBox,
-    RunnerGeneralBox,
     RunnerOptionsBox,
     SystemOptionsOverrideBox,
 )
