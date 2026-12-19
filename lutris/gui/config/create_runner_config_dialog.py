@@ -333,6 +333,10 @@ class EditRunnerConfigDialog(SavableModelessDialog):
             new_runner = type(runner_name, (JsonRunner,), {"json_path": runner_config_path})
         else:
             new_runner = type(runner_name, (YamlRunner,), {"yaml_path": runner_config_path})
+
+        # Clear the any cached specs for this runner to refresh its options
+        if issubclass(new_runner, ModelRunner):
+            new_runner._cached_runner_specs.pop(str(runner_config_path), None)
         inject_runners(runners={runner_name: new_runner})
         return new_runner
 
