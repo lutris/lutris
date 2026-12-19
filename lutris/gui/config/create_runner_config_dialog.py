@@ -7,10 +7,10 @@ from typing import Any, Type
 
 from gi.repository import GObject, Gtk
 
-from lutris.gui.config.runner_config_boxes import (
-    BaseRunnerConfigBox,
+from lutris.gui.config.runner_config_boxes.base_def_boxes import BaseRunnerDefBox
+from lutris.gui.config.runner_config_boxes.general_config_box import RunnerGeneralBox
+from lutris.gui.config.runner_config_boxes.list_view_boxes import (
     GameOptionsBox,
-    RunnerGeneralBox,
     RunnerOptionsBox,
     SystemOptionsOverrideBox,
 )
@@ -24,7 +24,6 @@ from lutris.runners.runner import Runner
 from lutris.runners.yaml import YAML_RUNNER_USER_DIR, YamlRunner
 from lutris.util import system
 from lutris.util.portals import FileManagerPortal
-from lutris.util.strings import gtk_safe
 from lutris.util.yaml import write_yaml_to_file
 
 
@@ -33,42 +32,42 @@ class RunnerConfigCreator:
         self,
         label: str = "",
         tooltip: str = "",
-        widget_class: Type[BaseRunnerConfigBox] | None = None,
+        widget_class: Type[BaseRunnerDefBox] | None = None,
         icon_name: str = "",
-        from_dict_override: Callable[[BaseRunnerConfigBox, dict[str, Any]], bool] | None = None,
-        to_dict_override: Callable[[BaseRunnerConfigBox, dict[str, Any]], bool] | None = None,
+        from_dict_override: Callable[[BaseRunnerDefBox, dict[str, Any]], bool] | None = None,
+        to_dict_override: Callable[[BaseRunnerDefBox, dict[str, Any]], bool] | None = None,
     ) -> None:
         self.label: str = label
         self.tooltip: str = tooltip
         self.icon_name: str = icon_name
-        self.widget_class: Type[BaseRunnerConfigBox] | None = widget_class
+        self.widget_class: Type[BaseRunnerDefBox] | None = widget_class
 
-        from_dict_functor: Callable[[BaseRunnerConfigBox, dict[str, Any]], bool] | None = None
+        from_dict_functor: Callable[[BaseRunnerDefBox, dict[str, Any]], bool] | None = None
         if from_dict_override:
             from_dict_functor = from_dict_override
         elif self.widget_class:
             # extract the from_dict callable from the base widget class
             from_dict_functor = self.widget_class.from_dict
 
-        to_dict_functor: Callable[[BaseRunnerConfigBox, dict[str, Any]], bool] | None = None
+        to_dict_functor: Callable[[BaseRunnerDefBox, dict[str, Any]], bool] | None = None
         if to_dict_override:
             to_dict_functor = to_dict_override
         elif self.widget_class:
             # extract the to_dict callable to the base widget class
             to_dict_functor = self.widget_class.to_dict
 
-        def to_dict_wrapper(output_dict: dict[str, Any], input_config_box: BaseRunnerConfigBox) -> bool:
+        def to_dict_wrapper(output_dict: dict[str, Any], input_config_box: BaseRunnerDefBox) -> bool:
             if to_dict_functor:
                 return to_dict_functor(input_config_box, output_dict)
             return True
 
-        def from_dict_wrapper(output_config_box: BaseRunnerConfigBox, input_dict: dict[str, Any]) -> bool:
+        def from_dict_wrapper(output_config_box: BaseRunnerDefBox, input_dict: dict[str, Any]) -> bool:
             if from_dict_functor:
                 return from_dict_functor(output_config_box, input_dict)
             return True
 
-        self.to_dict: Callable[[dict[str, Any], BaseRunnerConfigBox], bool] = to_dict_wrapper
-        self.from_dict: Callable[[BaseRunnerConfigBox, dict[str, Any]], bool] = from_dict_wrapper
+        self.to_dict: Callable[[dict[str, Any], BaseRunnerDefBox], bool] = to_dict_wrapper
+        self.from_dict: Callable[[BaseRunnerDefBox, dict[str, Any]], bool] = from_dict_wrapper
 
 
 RUNNER_CONFIG_SCHEMA = {
@@ -124,7 +123,7 @@ class CreateRunnerBox(Gtk.Box):
         toplevel_box.append(self.stack)
         toplevel_box.set_size_request(1080, 720)
 
-        self.config_boxes: dict[str, BaseRunnerConfigBox] = {}
+        self.config_boxes: dict[str, BaseRunnerDefBox] = {}
         for runner_field, config_creator in RUNNER_CONFIG_SCHEMA.items():
             if not callable(config_creator.widget_class):
                 continue
@@ -393,7 +392,7 @@ class EditRunnerConfigDialog(SavableModelessDialog):
         if validate_result.get_errors():
             error_string = "\n".join([f"{error.key_path}: {error.message}" for error in validate_result.get_errors()])
             ErrorDialog(
-                error=_("Cannot save new runner '%s'\n%s") % (runner_name, gtk_safe(error_string)),
+                error=_("Cannot save new runner '%s'\n%s") % (runner_name, error_string),
                 parent=self,
             )
             return
@@ -404,7 +403,7 @@ class EditRunnerConfigDialog(SavableModelessDialog):
                 [f"{error.key_path}: {error.message}" for error in runner_name_validate_result.get_errors()]
             )
             ErrorDialog(
-                error=_("Cannot save new runner '%s'\n%s") % (runner_name, gtk_safe(error_string)),
+                error=_("Cannot save new runner '%s'\n%s") % (runner_name, error_string),
                 parent=self,
             )
             return
