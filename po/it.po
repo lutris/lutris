@@ -316,7 +316,7 @@ msgid ""
 "The \"Enable Esync\" and \"Enable Fsync\" and \"DXVK\" settings are now "
 "passed on to Proton"
 msgstr ""
-"Le impostazioni \"Abilita Esync\", \"Abilita Fsync\" e \"DXVK\" vengono ora "
+"Le impostazioni \"Attiva Esync\", \"Attiva Fsync\" e \"DXVK\" vengono ora "
 "passate a Proton"
 
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:101
