@@ -4,6 +4,7 @@ import tempfile
 import zipfile
 from collections import OrderedDict
 from unittest import TestCase
+from unittest.mock import patch
 
 from lutris.util import fileio, strings, system
 from lutris.util.steam import vdfutils
@@ -147,6 +148,15 @@ class TestStringUtils(TestCase):
         self.assertEqual(strings.parse_playtime("2h45m"), 2.75)
         self.assertEqual(strings.parse_playtime("2h45"), 2.75)
         self.assertEqual(strings.parse_playtime("2:45"), 2.75)
+
+    def test_parse_localized_playtime(self):
+        # The final sigma in the Greek translation of "hours" changes under casefold().
+        translations = {"hours": "ώρες", "minutes": "λεπτά"}
+        with patch.object(strings, "_", lambda text: translations.get(text, text)):
+            text = strings.get_formatted_playtime(2.5)
+            self.assertEqual(text, "2 ώρες 30 λεπτά")
+            self.assertEqual(strings.parse_playtime(text), 2.5)
+            self.assertEqual(strings.parse_playtime(text.upper()), 2.5)
 
     def test_computer_size(self):
         self.assertEqual(strings.computer_size("512 bytes"), 512)
