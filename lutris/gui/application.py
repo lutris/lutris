@@ -338,14 +338,6 @@ class LutrisApplication(Gtk.Application):
             None,
         )
         self.add_main_option(
-            "launch-args-prepend",
-            0,
-            GLib.OptionFlags.NONE,
-            GLib.OptionArg.STRING_ARRAY,
-            _("Launch Arguments to forward to game. Arguments are prepended before regular args"),
-            None,
-        )
-        self.add_main_option(
             "launch-args-append",
             0,
             GLib.OptionFlags.NONE,
@@ -686,8 +678,6 @@ class LutrisApplication(Gtk.Application):
         if launch_config_var := options.lookup_value("launch-config-name"):
             launch_config_name = launch_config_var.get_string()
 
-        prepend_args_var = options.lookup_value("launch-args-prepend")
-        launch_prepend_args = prepend_args_var.get_strv() if prepend_args_var else []
         append_args_var = options.lookup_value("launch-args-append")
         launch_append_args = append_args_var.get_strv() if append_args_var else []
 
@@ -810,7 +800,7 @@ class LutrisApplication(Gtk.Application):
 
             game = Game(str(db_game["id"]))
             game.game_error.register(on_error)
-            game.launch(CommandLineUIDelegate(launch_config_name, launch_prepend_args, launch_append_args))
+            game.launch(CommandLineUIDelegate(launch_config_name, launch_args_append=launch_append_args))
 
             if game.state == game.STATE_STOPPED and self.window and not self.window.is_visible():
                 self.quit()

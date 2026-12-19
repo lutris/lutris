@@ -147,8 +147,6 @@ class linux(Runner):
         elif len(command) == 0:
             raise GameConfigError(_("The runner could not find a command or exe to use for this configuration."))
 
-        if prepend_args := gameplay_info.get("prepend_args"):
-            command += prepend_args
         if args := launch_config.get("args"):
             command += split_arguments(args)
         if append_args := gameplay_info.get("append_args"):
