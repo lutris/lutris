@@ -84,22 +84,31 @@ class MenuItem:
     callback: Callable[[], None] | None = field(default=None, compare=False)
 
 
-def supports_status_icon() -> bool:
-    """True if the desktop has somewhere to show a status icon. GNOME needs an extension for this."""
+def _has_status_icon_host(connection: Gio.DBusConnection) -> bool:
+    """A watcher may be running without a panel that renders status icons."""
     try:
-        result = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
-            "org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-            "NameHasOwner",
-            GLib.Variant("(s)", (WATCHER_NAME,)),
-            GLib.VariantType("(b)"),
+        result = connection.call_sync(
+            WATCHER_NAME,
+            WATCHER_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            GLib.Variant("(ss)", (WATCHER_NAME, "IsStatusNotifierHostRegistered")),
+            GLib.VariantType("(v)"),
             Gio.DBusCallFlags.NONE,
-            -1,
+            1000,
         )
         return bool(result.unpack()[0])
-    except GLib.Error:
-        logger.exception("Unable to check for a status icon host")
+    except GLib.Error as ex:
+        logger.debug("No status icon host available: %s", ex.message)
+        return False
+
+
+def supports_status_icon() -> bool:
+    """True if the desktop has somewhere to show a status icon."""
+    try:
+        return _has_status_icon_host(Gio.bus_get_sync(Gio.BusType.SESSION))
+    except GLib.Error as ex:
+        logger.debug("No session bus for status icons: %s", ex.message)
         return False
 
 
@@ -150,7 +159,7 @@ class LutrisStatusIcon:
 
     def is_visible(self) -> bool:
         """Whether the icon is visible"""
-        return self.registered and self.status == "Active"
+        return self.registered and self.status == "Active" and _has_status_icon_host(self.connection)
 
     def set_visible(self, value: bool) -> None:
         """Set the visibility of the icon"""
