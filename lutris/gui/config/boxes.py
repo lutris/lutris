@@ -15,8 +15,7 @@ from gi.repository import Gtk, Pango
 from lutris import settings, sysoptions
 from lutris.config import LutrisConfig
 from lutris.game import Game
-from lutris.gui.config.widget_generator import WidgetGenerator
-from lutris.gui.widgets.common import EditableGrid
+from lutris.gui.config.widget_generator import NOTES_OPTION_KEY, WidgetGenerator
 from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
@@ -298,10 +297,6 @@ class SystemConfigBox(ConfigBox):
             )
 
 
-# Key used to determine if a mapping option should also have a "Notes" column
-NOTES_OPTION_KEY = "notes_option"
-
-
 class ConfigWidgetGenerator(WidgetGenerator):
     def __init__(self, parent: ConfigBox, widget_container: Gtk.Box | None = None) -> None:
         super().__init__(parent, widget_container, parent.lutris_config)
@@ -434,44 +429,3 @@ class ConfigWidgetGenerator(WidgetGenerator):
             reset_btn.set_visible(True)
 
         super().on_changed(option_key, new_value)
-
-    def _generate_mapping(self, option: dict[str, Any], value, default) -> Gtk.Widget:
-        """Editable grid override to add a "Notes" column when a mapping option
-        has a "notes_option" key set
-        The notes are saved off in a separate field keyed off of the value the "notes_option" key.
-        """
-
-        option_key = option["option"]
-        notes_option_key = option.get(NOTES_OPTION_KEY, None)
-        if not notes_option_key:
-            return super()._generate_mapping(option, value, default)
-
-        mapping_columns = [_("Key"), _("Value"), _("Notes")]
-
-        def on_changed(widget) -> None:
-            values: dict[Any, Any] = {}
-            notes: dict[Any, Any] = {}
-            for data_val in widget.get_data():
-                values[data_val[0]] = data_val[1]
-                # 3rd column is the notes field
-                notes[data_val[0]] = data_val[2]
-
-            self.changed.fire(option_key, values)
-            # Update the notes option key as well
-            self.changed.fire(notes_option_key, notes)
-
-        value = value or default or {}
-        try:
-            grid_values: list[tuple[Any, Any, Any]] = []
-            grid_notes = self.get_setting(notes_option_key, {})
-            for row_key, row_value in value.items():
-                # lookup the note corresponding to the "notes_option" value and add it to the 3rd column
-                row_note = grid_notes.get(row_key, "")
-                grid_values.append((row_key, row_value, row_note))
-        except AttributeError:
-            logger.error("Invalid value of type %s passed to grid widget: %s", type(value), value)
-            grid_values = []
-
-        grid = EditableGrid(grid_values, columns=mapping_columns)
-        grid.connect("changed", on_changed)
-        return self.build_option_widget(option, grid)
