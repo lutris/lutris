@@ -1261,6 +1261,7 @@ class wine(Runner):
 
             prefix_manager = WinePrefixManager(prefix_path)
             prefix_manager.cleanup_broken_symlinks()
+            proton.ensure_vkd3d_dlls(prefix_path, self.get_executable())
             if self.runner_config.get("autoconf_joypad", False):
                 prefix_manager.configure_joypads()
             prefix_manager.create_user_symlinks()

@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -191,3 +192,69 @@ class TestGetGameId(unittest.TestCase):
 
     def test_unknown_game_gets_the_default(self):
         self.assertEqual(self.get_game_id("gog", "999"), proton.DEFAULT_GAMEID)
+
+
+class TestBundledVkd3d(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.prefix = self.root / "prefix"
+        self.windows = self.prefix / "drive_c" / "windows"
+        self.system = self.windows / "system32"
+        self.system.mkdir(parents=True)
+        self.registry = self.prefix / "system.reg"
+        self.registry.write_text("#arch=win64")
+        self.wine = self.root / "files" / "bin" / "wine"
+        self.wine.parent.mkdir(parents=True)
+        self.wine.touch()
+        self.dll = "libvkd3d-1.dll"
+        for arch in ("x86_64", "i386"):
+            folder = self.root / "files" / "lib" / "vkd3d" / (arch + "-windows")
+            folder.mkdir(parents=True)
+            (folder / self.dll).write_text(arch)
+            (folder / "other.dll").touch()
+
+    def install(self):
+        proton.ensure_vkd3d_dlls(str(self.prefix), str(self.wine))
+
+    def test_win64_maps_both_architectures(self):
+        (self.windows / "syswow64").mkdir()
+        self.install()
+        self.install()
+        self.assertEqual((self.system / self.dll).read_text(), "x86_64")
+        self.assertEqual((self.windows / "syswow64" / self.dll).read_text(), "i386")
+        self.assertFalse((self.system / "other.dll").exists())
+
+    def test_win32_uses_only_i386(self):
+        self.registry.write_text("#arch=win32")
+        self.install()
+        self.assertEqual((self.system / self.dll).read_text(), "i386")
+        self.assertFalse((self.windows / "syswow64").exists())
+
+    def test_existing_dll_is_preserved(self):
+        (self.system / self.dll).write_text("custom")
+        self.install()
+        self.assertEqual((self.system / self.dll).read_text(), "custom")
+
+    def test_dangling_link_is_not_followed(self):
+        other = self.root / "unrelated"
+        (self.system / self.dll).symlink_to(other)
+        self.install()
+        self.assertFalse(other.exists())
+        self.assertEqual((self.system / self.dll).readlink(), other)
+
+    def test_no_prefix_or_umu_launcher(self):
+        proton.ensure_vkd3d_dlls(str(self.prefix), str(self.wine.with_name("umu-run")))
+        self.assertFalse((self.system / self.dll).exists())
+        self.registry.unlink()
+        self.install()
+        self.assertFalse((self.system / self.dll).exists())
+
+    def test_compatdata_layout(self):
+        inner = self.prefix / "pfx"
+        inner.mkdir()
+        self.registry.rename(inner / "system.reg")
+        (self.prefix / "drive_c").rename(inner / "drive_c")
+        self.install()
+        self.assertEqual((inner / "drive_c" / "windows" / "system32" / self.dll).read_text(), "x86_64")
