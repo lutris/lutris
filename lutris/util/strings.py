@@ -272,6 +272,9 @@ class PlaytimeParts:
     def add_part(self, num: float, unit: str) -> bool:
         # This function works out how many hours are meant by some
         # number of some unit.
+        #
+        # Case folding can be needed after localization, where it's not
+        # equilavant to .lower().
         hour_units = ["h", "hr", "hours", "hour", _("hour").casefold(), _("hours").casefold()]
         minute_units = ["m", "min", "minute", "minutes", _("minute").casefold(), _("minutes").casefold()]
         day_units = ["d", _("day").casefold(), _("days").casefold()]
