@@ -10,6 +10,7 @@ from lutris.api import has_version_architecture, parse_version_architecture
 from lutris.gui.dialogs.delegates import InstallUIDelegate
 from lutris.runners import RunnerInstallationError
 from lutris.runners.runner import LEGACY_BACKUP_SUFFIX, Runner
+from lutris.runtime import IGNORED_RUNNER_UPDATES_SECTION, RuntimeUpdater
 from lutris.util.steam_runtime import Runtime
 from lutris.util.test_config import setup_test_environment
 
@@ -252,3 +253,70 @@ class TestRunnerVersions(TestCase):
 
         self.assertEqual(self.runner.get_executable(), executable)
         self.assertEqual(self.get_backups(), [])
+
+
+class TestRunnerUpdater(TestRunnerVersions):
+    def setUp(self):
+        super().setUp()
+        self.ignored_versions = {}
+
+        def read_setting(key, default="", section="lutris"):
+            self.assertEqual(section, IGNORED_RUNNER_UPDATES_SECTION)
+            return self.ignored_versions.get(key, default)
+
+        def write_setting(key, value, section="lutris"):
+            self.assertEqual(section, IGNORED_RUNNER_UPDATES_SECTION)
+            self.ignored_versions[key] = value
+
+        for name, function in (("read_setting", read_setting), ("write_setting", write_setting)):
+            setting_patch = patch.object(settings, name, function)
+            setting_patch.start()
+            self.addCleanup(setting_patch.stop)
+
+        installed_patch = patch("lutris.runners.get_installed", side_effect=lambda: [self.runner])
+        installed_patch.start()
+        self.addCleanup(installed_patch.stop)
+        self.runtime_updater = RuntimeUpdater.__new__(RuntimeUpdater)
+        self.runtime_updater.runtime_versions = {"runners": {}}
+
+    def test_legacy_installs_need_confirmation(self):
+        self.make_legacy_install()
+        self.default_version_info = get_version_info(NEW_VERSION)
+        (updater,) = self.runtime_updater.create_runner_updaters()
+        self.assertTrue(updater.replaces_legacy_install)
+        self.assertEqual(updater.version, f"{NEW_VERSION}-{ARCH}")
+
+    def test_versioned_installs_update_without_confirmation(self):
+        self.make_versioned_install(OLD_VERSION)
+        self.default_version_info = get_version_info(NEW_VERSION)
+        (updater,) = self.runtime_updater.create_runner_updaters()
+        self.assertFalse(updater.replaces_legacy_install)
+
+    def test_up_to_date_runners_have_no_updater(self):
+        self.make_versioned_install(NEW_VERSION)
+        self.default_version_info = get_version_info(NEW_VERSION)
+        self.assertEqual(self.runtime_updater.create_runner_updaters(), [])
+
+    def test_ignored_updates_are_offered_again_for_newer_builds(self):
+        self.make_legacy_install()
+        self.default_version_info = get_version_info(NEW_VERSION)
+        (updater,) = self.runtime_updater.create_runner_updaters()
+        updater.ignore()
+
+        self.assertEqual(self.runtime_updater.create_runner_updaters(), [])
+        self.assertEqual(len(self.runtime_updater.create_runner_updaters(include_ignored=True)), 1)
+        self.default_version_info = get_version_info("3.0")
+        self.assertEqual(len(self.runtime_updater.create_runner_updaters()), 1)
+
+    def test_updater_installs_the_update(self):
+        self.make_legacy_install()
+        self.default_version_info = get_version_info(NEW_VERSION)
+        (updater,) = self.runtime_updater.create_runner_updaters()
+        archive_path = self.make_archive(NEW_VERSION)
+
+        with patch("lutris.gui.dialogs.delegates.InstallUIDelegate", lambda: ArchiveDelegate(archive_path)):
+            updater.install_update(self.runtime_updater)
+
+        self.assertTrue(updater.get_progress().has_ended)
+        self.assertEqual(self.runner.get_installed_versions(), [f"{NEW_VERSION}-{ARCH}"])
+        self.assertEqual(len(self.get_backups()), 1)
