@@ -15,7 +15,7 @@ from gi.repository import Gtk, Pango
 from lutris import settings, sysoptions
 from lutris.config import LutrisConfig
 from lutris.game import Game
-from lutris.gui.config.widget_generator import WidgetGenerator
+from lutris.gui.config.widget_generator import NOTES_OPTION_KEY, WidgetGenerator
 from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
@@ -410,6 +410,9 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
         btn.set_visible(False)
 
+        # reset any "notes_option" fields associated with the current when it is reset as well
+        if notes_option_key := option.get(NOTES_OPTION_KEY):
+            self.raw_config_view.pop(notes_option_key, None)
         self.raw_config_view.pop(option_key, None)
         self.lutris_config.update_cascaded_config()
 

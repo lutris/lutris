@@ -3912,7 +3912,7 @@ msgstr "“dst”参数的值不正确"
 #: lutris/installer/commands.py:487
 #, python-format
 msgid "Task '%s' is not defined for runner '%s'"
-msgstr "运行环境“%s”未定义任务“%s”"
+msgstr "任务“%s”未在运行环境“%s”中定义"
 
 #: lutris/installer/commands.py:502
 #, python-format
@@ -4118,7 +4118,7 @@ msgstr "Steam 路径不正确：%s"
 msgid ""
 "Failed to migrate old platform key to new 'platform' key for config '%s' "
 "using runner '%s' : %s"
-msgstr "无法将使用运行环境“%s”的配置“%s”中的旧平台键迁移为新的“platform”键：%s"
+msgstr "无法将配置“%s”（使用运行环境“%s”）中的旧平台键迁移为新的“platform”键：%s"
 
 #: lutris/migrations/migrate_multi_system_runners_to_use_platform_dict.py:60
 #, python-format

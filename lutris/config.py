@@ -224,18 +224,15 @@ class LutrisConfig:
     def merge_to_system_config(self, config: dict[str, Any] | None) -> None:
         """Merge a configuration to the system configuration"""
         if config:
-            existing_env = None
-            if self.system_config.get("env") and "env" in config:
-                # Copy this; it belongs to the config level we cascaded it from, and
-                # merging the next level's variables into it would alter that level.
-                existing_env = dict(self.system_config["env"])
-            self.system_config.update(config)
-            if existing_env:
-                existing_env.update(config["env"])
-                self.system_config["env"] = existing_env
+            for key, value in config.items():
+                existing = self.system_config.get(key)
+                if isinstance(existing, dict) and isinstance(value, dict):
+                    self.system_config[key] = {**existing, **value}
+                else:
+                    self.system_config[key] = value
 
         # Don't save env items where the key is empty; this would crash when used.
-        if "env" in self.system_config:
+        if "env" in self.system_config and isinstance(self.system_config["env"], dict):
             self.system_config["env"] = {k: v for k, v in self.system_config["env"].items() if k}
 
     def update_raw_config(self) -> None:

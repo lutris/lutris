@@ -475,6 +475,7 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "type": "mapping",
         "label": _("Environment variables"),
         "help": _("Environment variables loaded at run time"),
+        "notes_option": "env_notes",
     },
     {
         "section": _("Game execution"),
