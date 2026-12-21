@@ -12,29 +12,35 @@ from lutris.util.strings import gtk_safe
 from lutris.util.wine.wine import is_esync_limit_set, is_fsync_supported, is_installed_systemwide
 
 
+def N_(message: str) -> str:
+    """Marks a string for translation without translating it; xgettext's glib
+    preset picks these up, and the caller applies _() where it wants it."""
+    return message
+
+
 class SystemBox(BaseConfigBox):
     features_definitions = [
         {
-            "name": _("Vulkan support"),
+            "name": N_("Vulkan support"),
             "callable": linux.LINUX_SYSTEM.is_vulkan_supported,
         },
         {
-            "name": _("Esync support"),
+            "name": N_("Esync support"),
             "callable": is_esync_limit_set,
         },
         {
-            "name": _("Fsync support"),
+            "name": N_("Fsync support"),
             "callable": is_fsync_supported,
         },
         {
-            "name": _("Wine installed"),
+            "name": N_("Wine installed"),
             "callable": is_installed_systemwide,
         },
-        {"name": _("Gamescope"), "callable": system.can_find_executable, "args": ("gamescope",)},
-        {"name": _("Mangohud"), "callable": system.can_find_executable, "args": ("mangohud",)},
-        {"name": _("Gamemode"), "callable": linux.LINUX_SYSTEM.gamemode_available},
-        {"name": _("Steam"), "callable": linux.LINUX_SYSTEM.has_steam},
-        {"name": _("In Flatpak"), "callable": linux.LINUX_SYSTEM.is_flatpak},
+        {"name": N_("Gamescope"), "callable": system.can_find_executable, "args": ("gamescope",)},
+        {"name": N_("Mangohud"), "callable": system.can_find_executable, "args": ("mangohud",)},
+        {"name": N_("Gamemode"), "callable": linux.LINUX_SYSTEM.gamemode_available},
+        {"name": N_("Steam"), "callable": linux.LINUX_SYSTEM.has_steam},
+        {"name": N_("In Flatpak"), "callable": linux.LINUX_SYSTEM.is_flatpak},
     ]
 
     def __init__(self):
@@ -81,10 +87,12 @@ class SystemBox(BaseConfigBox):
         log_buffer.set_text(get_log_contents())
         return LogTextView(log_buffer)
 
-    def get_items(self) -> list:
+    def get_items(self, translated: bool = True) -> list:
         """Assembles a list of items to display; most items are name-value tuples
-        giving various bits of information, section headers appear also, as plain strings."""
-        features = self.get_features()
+        giving various bits of information, section headers appear also, as plain strings.
+
+        The copy for the clipboard is not translated, since it is pasted into bug reports."""
+        features = self.get_features(translated)
         items: list[str | tuple[str, str]] = [(f["name"], f["available_text"]) for f in features]
 
         system_info_readable = gather_system_info_dict()
@@ -131,14 +139,17 @@ class SystemBox(BaseConfigBox):
                 lines.append(f"{name}: {text}")
         return "\n".join(lines)
 
-    def get_features(self) -> list[dict[str, str]]:
+    def get_features(self, translated: bool = True) -> list[dict[str, str]]:
         """Provides a list of features that may be present in your system; each
-        is given as a dict, which hase 'name' and 'available_text' keys."""
-        yes = _("YES")
-        no = _("NO")
+        is given as a dict, which has 'name' and 'available_text' keys. Unless
+        translated is True, these are left in English."""
+        yes = _("YES") if translated else "YES"
+        no = _("NO") if translated else "NO"
 
         def eval_feature(feature):
             result = feature.copy()
+            if translated:
+                result["name"] = _(feature["name"])
             func = feature["callable"]
             args = feature.get("args", ())
             result["availability"] = bool(func(*args))
@@ -148,7 +159,7 @@ class SystemBox(BaseConfigBox):
         return [eval_feature(f) for f in self.features_definitions]
 
     def on_copy_clicked(self, _widget) -> None:
-        items = self.get_items()
+        items = self.get_items(translated=False)
         text = self.get_text(items)
         self.get_clipboard().set(text.strip())
 
