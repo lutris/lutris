@@ -182,9 +182,6 @@ class GOGDownloader(BaseDownloader):
         try:
             with open(self.dest, "r+b") as f:
                 while True:
-                    if self.stop_request and self.stop_request.is_set():
-                        # Drain remaining items on cancel
-                        break
                     try:
                         item = self._write_queue.get(timeout=0.5)
                     except queue.Empty:
