@@ -10,6 +10,7 @@ from gettext import gettext as _
 from lutris.exceptions import GameConfigError, MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
+from lutris.util.steam_runtime import Runtime
 from lutris.util.strings import split_arguments
 
 
@@ -19,6 +20,7 @@ class linux(Runner):
     platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "exe"
     suppressed_by_default = False
+    default_runtime = Runtime.SCOUT
 
     game_options = [
         {
