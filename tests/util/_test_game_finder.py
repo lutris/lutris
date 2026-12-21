@@ -6,6 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from lutris.util.game_finder import find_linux_game_executable, find_windows_game_executable
+from tests.util.wine._test_shell_link import make_shell_link
 
 # Magic strings as libmagic reports them for a typical Unity build.
 WINDOWS_UNITY_BUILD = {
@@ -206,3 +207,134 @@ class TestExcludedFolders(GameFinderTestCase):
         with self.game_folder(WINDOWS_UNITY_BUILD, dir_name="windows/stillleben") as game_dir:
             found = find_windows_game_executable(game_dir)
         self.assertEqual(os.path.basename(found), "StillLeben.exe")
+
+
+class TestInstallerShortcuts(TestCase):
+    """Installers create shortcuts to the game on the desktop and in the Start Menu, which
+    are under 'users' and 'ProgramData', the folders the search through the prefix skips."""
+
+    GUI_EXE = "PE32+ executable (GUI) x86-64, for MS Windows"
+
+    def setUp(self):
+        self.tmp_dir = TemporaryDirectory()
+        self.addCleanup(self.tmp_dir.cleanup)
+        self.prefix = os.path.join(self.tmp_dir.name, "my-game")
+        self.drive_c = os.path.join(self.prefix, "drive_c")
+        self.desktop = os.path.join(self.drive_c, "users", "user", "Desktop")
+        self.start_menu = os.path.join(self.drive_c, "ProgramData", "Microsoft", "Windows", "Start Menu", "Programs")
+        os.makedirs(self.drive_c)
+        open(os.path.join(self.prefix, "user.reg"), "w").close()
+        magic_patch = patch("lutris.util.magic.from_file", self.fake_from_file)
+        magic_patch.start()
+        self.addCleanup(magic_patch.stop)
+
+    @staticmethod
+    def fake_from_file(path, **_kwargs):
+        if path.lower().endswith(".lnk"):
+            return "MS Windows shortcut, Item id list present"
+        if path.lower().endswith(".exe"):
+            return TestInstallerShortcuts.GUI_EXE
+        return "data"
+
+    def add_exe(self, windows_path):
+        path = os.path.join(self.drive_c, *windows_path[3:].split("\\"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "wb").close()
+        return path
+
+    def add_shortcut(self, folder, name, target, arguments=""):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name + ".lnk"), "wb") as link_file:
+            link_file.write(make_shell_link(target, arguments=arguments))
+        return os.path.join(folder, name + ".lnk")
+
+    def test_shortcut_target_beats_an_executable_found_earlier(self):
+        """The prefix search reaches the launcher first, but the installer's shortcuts
+        point to the game's binary, one folder deeper."""
+        self.add_exe("C:\\Games\\MyGame\\Launcher.exe")
+        target = "C:\\Games\\MyGame\\Binaries\\MyGame.exe"
+        game_exe = self.add_exe(target)
+        self.add_exe("C:\\Games\\MyGame\\unins000.exe")
+        self.add_shortcut(self.desktop, "My Game", target)
+        menu = os.path.join(self.start_menu, "My Game")
+        self.add_shortcut(menu, "My Game", target)
+        self.add_shortcut(menu, "Uninstall My Game", "C:\\Games\\MyGame\\unins000.exe")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_shortcut_named_after_the_game_wins(self):
+        self.add_exe("C:\\Games\\MyGame\\Editor.exe")
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.start_menu, "My Game Editor", "C:\\Games\\MyGame\\Editor.exe")
+        self.add_shortcut(self.start_menu, "My Game", "C:\\Games\\MyGame\\Game.exe")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_target_of_more_shortcuts_wins_when_no_name_matches(self):
+        self.add_exe("C:\\Games\\MyGame\\Editor.exe")
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.start_menu, "Level Editor", "C:\\Games\\MyGame\\Editor.exe")
+        self.add_shortcut(self.start_menu, "Great Adventure", "C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.desktop, "Great Adventure", "C:\\Games\\MyGame\\Game.exe")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_more_shortcuts_beat_a_name_that_only_starts_with_the_game(self):
+        """A tool is named by adding words to the game's name, while the game's own
+        shortcut may not start with the name of the folder it's installed to."""
+        self.add_exe("C:\\Games\\MyGame\\Editor.exe")
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.start_menu, "My Game Editor", "C:\\Games\\MyGame\\Editor.exe")
+        self.add_shortcut(self.start_menu, "Return to My Game", "C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.desktop, "Return to My Game", "C:\\Games\\MyGame\\Game.exe")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_shorter_shortcut_name_wins_a_tie(self):
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_exe("C:\\Games\\MyGame\\Editor.exe")
+        self.add_shortcut(self.start_menu, "Great Adventure Editor", "C:\\Games\\MyGame\\Editor.exe")
+        self.add_shortcut(self.start_menu, "Great Adventure", "C:\\Games\\MyGame\\Game.exe")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_shortcut_seen_through_a_linked_user_folder_counts_once(self):
+        """Lutris links the user's own name to Proton's 'steamuser', which would show a
+        tool's desktop shortcut twice and let it tie with the game's two shortcuts."""
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_exe("C:\\Games\\MyGame\\Tool.exe")
+        public_desktop = os.path.join(self.drive_c, "users", "Public", "Desktop")
+        self.add_shortcut(public_desktop, "Great Adventure", "C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.start_menu, "Great Adventure", "C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.desktop, "Tool", "C:\\Games\\MyGame\\Tool.exe")
+        os.symlink("user", os.path.join(self.drive_c, "users", "sist"))
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_shortcut_with_arguments_is_used_itself(self):
+        self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        shortcut = self.add_shortcut(self.desktop, "My Game", "C:\\Games\\MyGame\\Game.exe", "-dx12")
+        self.assertEqual(find_windows_game_executable(self.prefix), shortcut)
+
+    def test_broken_shortcuts_fall_back_to_the_prefix_search(self):
+        game_exe = self.add_exe("C:\\Games\\MyGame\\Game.exe")
+        self.add_shortcut(self.desktop, "My Game", "C:\\Games\\MyGame\\Missing.exe")
+        self.add_shortcut(self.desktop, "Manual", "C:\\Games\\MyGame\\Manual.pdf")
+        self.add_shortcut(self.desktop, "Elsewhere", "Z:\\opt\\game.exe")
+        with open(os.path.join(self.desktop, "Garbage.lnk"), "wb") as link_file:
+            link_file.write(b"not a shortcut")
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
+
+    def test_shortcuts_in_a_desktop_linked_out_of_the_prefix_are_ignored(self):
+        """When the prefix's Desktop is a link to the user's own, the shortcuts in it may
+        belong to another prefix."""
+        # Shallower than the other prefix's game, so the prefix search finds it first
+        game_exe = self.add_exe("C:\\Games\\Game.exe")
+        self.add_exe("C:\\Games\\Other\\Other.exe")
+        outside_desktop = os.path.join(self.tmp_dir.name, "Desktop")
+        self.add_shortcut(outside_desktop, "My Game", "C:\\Games\\Other\\Other.exe")
+        os.makedirs(os.path.dirname(self.desktop))
+        os.symlink(outside_desktop, self.desktop)
+        found = find_windows_game_executable(self.prefix)
+        self.assertEqual(os.path.realpath(found), os.path.realpath(game_exe))
