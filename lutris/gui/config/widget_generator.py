@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 # Dropdown ID for the 'Custom' choice of a choice_with_entry; can't collide with a real choice value
 CUSTOM_CHOICE_ID = "\0custom"
 
+# Key used to determine if a mapping option should also have a "Notes" column
+NOTES_OPTION_KEY = "notes_option"
+
 
 class WidgetGenerator(ABC):
     """This class generates widgets for an options page. It even adds the widgets
@@ -776,19 +779,56 @@ class WidgetGenerator(ABC):
     def _generate_mapping(self, option, value, default) -> Gtk.Widget:
         """Adds an editable grid widget"""
 
-        def on_changed(widget):
-            values = dict(widget.get_data())
-            self.changed.fire(option_key, values)
-
         option_key = option["option"]
-        value = value or default or {}
-        try:
-            value = list(value.items())
-        except AttributeError:
-            logger.error("Invalid value of type %s passed to grid widget: %s", type(value), value)
-            value = []
+        notes_option_key = option.get(NOTES_OPTION_KEY, None)
 
-        grid = EditableGrid(value, columns=["Key", "Value"])
+        def on_changed(widget) -> None:
+            values: dict[Any, Any] = {}
+            notes: dict[Any, Any] = {}
+            for data_val in widget.get_data():
+                values[data_val[0]] = data_val[1]
+                # Skip over empty notes
+                if notes_option_key and data_val[2]:
+                    notes[data_val[0]] = data_val[2]
+
+            self.changed.fire(option_key, values)
+            if notes_option_key:
+                # Update the notes option key as well
+                self.changed.fire(notes_option_key, notes)
+
+        mapping_columns = [_("Key"), _("Value")]
+        grid_values: list[list[Any]] = []
+
+        value = value or default or {}
+        if not isinstance(value, dict):
+            logger.error("Invalid value of type %s passed to grid widget: %s", type(value), value)
+            value_dict = {}
+        else:
+            value_dict = value
+
+        for row_key, row_value in value_dict.items():
+            grid_values.append([row_key, row_value])
+
+        # Handle case of adding notes as the 3rd column
+        if notes_option_key:
+            mapping_columns.append(_("Notes"))
+            grid_notes = self.get_setting(notes_option_key, {})
+            if not isinstance(grid_notes, dict):
+                logger.error(
+                    'Notes field "%s" is not a dictionary: type=%s, value="%s"',
+                    notes_option_key,
+                    type(grid_notes),
+                    grid_notes,
+                )
+                # Add empty note for each row
+                for grid_value in grid_values:
+                    grid_value.append("")
+            else:
+                for grid_value in grid_values:
+                    row_note = grid_notes.get(grid_value[0], "")
+                    grid_value.append(row_note)
+
+        grid = EditableGrid(grid_values, columns=mapping_columns)
         grid.connect("changed", on_changed)
         return self.build_option_widget(option, grid)
 
