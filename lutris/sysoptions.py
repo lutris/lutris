@@ -163,6 +163,20 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Lutris"),
+        "option": "libraries",
+        "type": "mapping",
+        "label": _("Additional libraries"),
+        "mapping_columns": [_("Library"), _("Architectures")],
+        "advanced": True,
+        "visible": _supports_container_runtime,
+        "help": _(
+            "Libraries the game needs that the runtime doesn't provide. Lutris downloads "
+            "them and makes them available to the game. Give the name the game asks "
+            "for, like libpng12.so.0, and the architectures needed: i386, x86_64 or aarch64."
+        ),
+    },
+    {
+        "section": _("Lutris"),
         "option": "cloud_save_sync",
         "type": "bool",
         "label": _("Cloud save sync"),

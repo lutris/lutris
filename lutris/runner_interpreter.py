@@ -29,10 +29,11 @@ def get_launch_parameters(runner, gameplay_info):
     # The game itself runs in the runtime container; the tools that wrap it stay outside
     runtime = runner.get_runtime()
     game_ld_library_path = gameplay_info.get("ld_library_path")
+    library_paths = game_ld_library_path.split(os.pathsep) if game_ld_library_path else []
+    library_paths += runner.get_library_paths()
     if runtime.is_container:
-        library_paths = game_ld_library_path.split(os.pathsep) if game_ld_library_path else []
         launch_arguments = get_runtime_command(runtime, launch_arguments, library_paths)
-        game_ld_library_path = None
+        library_paths = []
 
     # MangoHud
     if runner.name == "steam":
@@ -77,9 +78,8 @@ def get_launch_parameters(runner, gameplay_info):
         env["LD_PRELOAD"] = ld_preload
 
     # LD_LIBRARY_PATH
-    if game_ld_library_path:
-        ld_library_path = env.get("LD_LIBRARY_PATH")
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [game_ld_library_path, ld_library_path]))
+    if library_paths:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [*library_paths, env.get("LD_LIBRARY_PATH")]))
 
     # Feral gamemode
     gamemode = system_config.get("gamemode") and LINUX_SYSTEM.gamemode_available()

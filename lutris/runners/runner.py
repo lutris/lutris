@@ -24,7 +24,7 @@ from lutris.database.games import get_game_by_field
 from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnavailableLibrariesError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError, RunnerInstallationError
-from lutris.util import flatpak, strings, system
+from lutris.util import flatpak, shared_libraries, strings, system
 from lutris.util.extract import ExtractError, extract_archive
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
@@ -615,6 +615,18 @@ class Runner:  # pylint: disable=too-many-public-methods
             logger.warning("umu is not available to run %s in the %s runtime", self.name, selected_runtime.value)
             return Runtime.HOST
         return selected_runtime
+
+    def install_libraries(self) -> None:
+        """Download the additional libraries the game is configured to use, if they
+        aren't there yet; raises LibraryDownloadError if that fails."""
+        if self.supports_container_runtime:
+            shared_libraries.install_libraries(self.system_config.get("libraries"))
+
+    def get_library_paths(self) -> list[str]:
+        """Return the folders of the additional libraries the game is configured to use."""
+        if not self.supports_container_runtime:
+            return []
+        return shared_libraries.get_library_paths(self.system_config.get("libraries"))
 
     def get_build_runtime(self) -> Runtime:
         """Return the runtime the installed build of the runner is made for."""
