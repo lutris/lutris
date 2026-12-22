@@ -210,8 +210,6 @@ class LibrarySyncer:
                 # The remote record stays, but the sync ignores it while a local game has its slug
                 delete_game(db_game["id"])
                 any_merged = True
-        if any_merged:
-            self.games_categories = get_all_games_categories()
         return any_merged
 
     def _db_games_to_api(self, db_games, since=None):
@@ -247,8 +245,15 @@ class LibrarySyncer:
             _IS_LOCAL_LIBRARY_SYNCING = True
             # Once is enough, as the sync no longer creates duplicates
             merge_duplicates = not settings.read_bool_setting(DUPLICATES_MERGED_SETTING, False)
+            merge_failed = False
             if merge_duplicates:
-                any_local_changes = self._merge_duplicate_records()
+                try:
+                    any_local_changes = self._merge_duplicate_records()
+                except Exception:
+                    # Sync anyway. Some games may have been merged already, so still send all games.
+                    logger.exception("Failed to merge duplicate library entries")
+                    merge_failed = any_local_changes = True
+                self.games_categories = get_all_games_categories()
             all_games = get_games()
             local_library = self._db_games_to_api(all_games)
             # After merging, send all games, not just those played since the last sync. Otherwise the
@@ -259,7 +264,7 @@ class LibrarySyncer:
             except http.HTTPError as ex:
                 logger.error("Could not send local library to server: %s", ex)
                 return None
-            if merge_duplicates:
+            if merge_duplicates and not merge_failed:
                 # Only now, so that all games are sent again next time if the server was not reachable
                 settings.write_setting(DUPLICATES_MERGED_SETTING, True)
             library_keys = set()

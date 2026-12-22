@@ -8,6 +8,7 @@ from lutris import settings
 from lutris.database import categories, games, schema
 from lutris.util.http import HTTPError
 from lutris.util.library_sync import DUPLICATES_MERGED_SETTING, LibrarySyncer
+from lutris.util.merge_games import merge_library_data
 from lutris.util.settings import SettingsIO
 
 
@@ -109,6 +110,33 @@ class TestSyncLocalLibrary(TestCase):
             with self.subTest(post_error=post_error):
                 sent_games = self.sync([], post_error=post_error)
                 self.assertEqual([(game["slug"], game["runner"]) for game in sent_games], [("test-game", "wine")])
+
+    def test_failed_merge_does_not_block_the_sync(self):
+        merged_id = self.add_record(runner="wine", platform="Windows")
+        duplicate_id = self.add_record(runner="linux")
+        categories.add_game_to_category(duplicate_id, categories.add_category("Shooters"))
+        self.add_record(name="Unlucky Game", slug="unlucky-game", runner="wine")
+        broken_id = self.add_record(name="Unlucky Game", slug="unlucky-game", runner="linux")
+        # A last sync in the far future, so no game counts as changed
+        settings.write_setting("last_library_sync_at", 99999999999)
+
+        def fail_for_broken_game(source, target):
+            if source.id == broken_id:
+                raise ValueError("Unexpected data")
+            merge_library_data(source, target)
+
+        with patch("lutris.util.library_sync.merge_library_data", side_effect=fail_for_broken_game):
+            sent_games = self.sync([{**remote_game(), "name": "New Game", "slug": "new-game"}])
+
+        # The sync did its work, and got the category of the game that was merged before the failure
+        self.assertEqual(len(games.get_games_where(slug="new-game")), 1)
+        self.assertEqual(self.get_local_ids(), [merged_id])
+        self.assertIn(("test-game", ["Shooters"]), [(game["slug"], game["categories"]) for game in sent_games])
+        self.assertEqual(len(games.get_games_where(slug="unlucky-game")), 2)
+
+        # The merge is tried again
+        self.sync([])
+        self.assertEqual(len(games.get_games_where(slug="unlucky-game")), 1)
 
     def test_duplicates_are_merged_only_once(self):
         self.sync([])
