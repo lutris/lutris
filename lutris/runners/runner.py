@@ -3,25 +3,34 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
+import time
 from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from lutris import runtime, settings
-from lutris.api import format_runner_version, get_default_runner_version_info
+from lutris.api import (
+    format_runner_version,
+    get_default_runner_version_info,
+    get_runner_build_runtime,
+    get_runner_version_from_cache,
+    has_version_architecture,
+    is_versioned_runner_build,
+)
 from lutris.config import LutrisConfig
 from lutris.database.games import get_game_by_field
 from lutris.exceptions import MisconfigurationError, MissingExecutableError, UnavailableLibrariesError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError, RunnerInstallationError
-from lutris.util import flatpak, strings, system
+from lutris.util import flatpak, shared_libraries, strings, system
 from lutris.util.extract import ExtractError, extract_archive
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.process import Process
-from lutris.util.sniper import get_sniper_ld_library_path, get_sniper_run_command
+from lutris.util.steam_runtime import Runtime, is_runtime_available, parse_runtime
 
 if TYPE_CHECKING:
     from lutris.api import RunnerVersionDict
@@ -35,6 +44,9 @@ if TYPE_CHECKING:
 GamePlayInfoDict: TypeAlias = dict[str, Any]
 RunnerOptionDict: TypeAlias = dict[str, Any]
 RunDataDict: TypeAlias = dict[str, Any]
+
+LEGACY_BACKUP_SUFFIX = ".backup-"
+LEGACY_BACKUP_TIME_FORMAT = "%Y%m%d-%H%M%S"
 
 
 def kill_processes(sig: int, pids: Iterable[int]) -> None:
@@ -67,7 +79,8 @@ class Runner:  # pylint: disable=too-many-public-methods
     runner_name: str = ""
     human_name = ""
     description = ""
-    use_sniper_runtime = False
+    default_runtime = Runtime.HOST
+    supports_container_runtime = True
 
     def __init__(self, config: LutrisConfig | None = None):
         """Initialize runner."""
@@ -96,6 +109,58 @@ class Runner:  # pylint: disable=too-many-public-methods
     @property
     def directory(self) -> str:
         return os.path.join(settings.RUNNER_DIR, self.name)
+
+    def get_installed_versions(self) -> list[str]:
+        """Return the builds installed in their own folder of the runner directory. Like
+        Wine versions, these folders are named after the version and its architecture."""
+        if not os.path.isdir(self.directory):
+            return []
+        return sorted(
+            (
+                name
+                for name in os.listdir(self.directory)
+                if has_version_architecture(name) and os.path.isdir(os.path.join(self.directory, name))
+            ),
+            key=strings.parse_version,
+        )
+
+    def get_current_version(self) -> str | None:
+        """Return the installed build to use: the default one if it's installed, or the
+        most recent of the installed ones. None if no build has its own folder."""
+        installed_versions = self.get_installed_versions()
+        if not installed_versions:
+            return None
+        default_version_info = get_runner_version_from_cache(self.name, None)
+        if default_version_info:
+            default_version = format_runner_version(default_version_info)
+            if default_version in installed_versions:
+                return default_version
+        return installed_versions[-1]
+
+    def get_legacy_path(self, path: str) -> str:
+        """Return the absolute path of a file of a build installed straight into
+        the runners directory; 'path' is relative to the runners directory."""
+        return os.path.join(settings.RUNNER_DIR, path)
+
+    def get_versioned_path(self, path: str, version: str) -> str:
+        """Return the absolute path of a file of a build installed in its own folder; 'path'
+        is relative to the runners directory, and starts with the top level folder of the
+        runner archive, which isn't kept in versioned folders."""
+        _archive_folder, separator, path_in_build = path.partition(os.sep)
+        return os.path.join(self.directory, version, path_in_build if separator else path)
+
+    def resolve_runner_path(self, path: str) -> str:
+        """Return the absolute path of a runner file, in the build Lutris should use;
+        'path' is relative to the runners directory."""
+        version = self.get_current_version()
+        if version:
+            return self.get_versioned_path(path, version)
+        return self.get_legacy_path(path)
+
+    def has_legacy_install(self) -> bool:
+        """True if a build is installed straight into the runners directory, as was
+        done before builds had their own folder."""
+        return bool(self.runner_executable_path) and os.path.isfile(self.get_legacy_path(self.runner_executable_path))
 
     @property
     def config(self) -> LutrisConfig:
@@ -239,7 +304,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         if not self.runner_executable_path:
             raise MisconfigurationError("runner_executable not set for {}".format(self.name))
 
-        exe = os.path.join(settings.RUNNER_DIR, self.runner_executable_path)
+        exe = self.resolve_runner_path(self.runner_executable_path)
         if not os.path.isfile(exe):
             raise MissingExecutableError(_("The executable '%s' could not be found.") % exe)
         return exe
@@ -257,23 +322,6 @@ class Runner:  # pylint: disable=too-many-public-methods
                 return flatpak.get_run_command(cast(str, self.flatpak_id))
 
             raise
-
-        if self.sniper_enabled:
-            sniper_cmd = get_sniper_run_command()
-            if sniper_cmd:
-                # pressure-vessel overrides LD_LIBRARY_PATH, so we must set
-                # library paths inside the container via bash -c. Sniper runtime
-                # paths come first (so module-loading libs like gdk-pixbuf use
-                # their own loaders), then host /run/host/ paths as fallback for
-                # libraries missing from Sniper (e.g. libgtkmm-3.0, libpulsecommon).
-                host_lib_paths = get_sniper_ld_library_path()
-                shell_cmd = 'export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:%s"; exec "$@"' % host_lib_paths
-                command = [sniper_cmd, "--", "bash", "-c", shell_cmd, "bash"] + command
-            else:
-                logger.warning(
-                    "Runner %s wants Sniper runtime but it is not available; falling back to running without it.",
-                    self.name,
-                )
 
         return command
 
@@ -555,17 +603,41 @@ class Runner:  # pylint: disable=too-many-public-methods
         command_runner = MonitoredCommand(command, runner=self, env=env)
         command_runner.start()
 
-    @property
-    def sniper_enabled(self) -> bool:
-        """Whether the Sniper runtime should be used for this runner.
+    def get_runtime(self) -> Runtime:
+        """Return the runtime the runner's games should run in. Unless one is set in the
+        configuration, this is the runtime the installed build of the runner is made for."""
+        if not self.supports_container_runtime:
+            return Runtime.HOST
+        selected_runtime = parse_runtime(self.system_config.get("runtime"))
+        if selected_runtime == Runtime.AUTO:
+            selected_runtime = self.get_build_runtime()
+        if selected_runtime.is_container and not is_runtime_available():
+            logger.warning("umu is not available to run %s in the %s runtime", self.name, selected_runtime.value)
+            return Runtime.HOST
+        return selected_runtime
 
-        The system option takes precedence; if not set, falls back to the
-        runner's class attribute (use_sniper_runtime).
-        """
-        config_value = self.system_config.get("use_sniper_runtime")
-        if config_value is not None:
-            return bool(config_value)
-        return self.use_sniper_runtime
+    def install_libraries(self) -> None:
+        """Download the additional libraries the game is configured to use, if they
+        aren't there yet; raises LibraryDownloadError if that fails."""
+        if self.supports_container_runtime:
+            shared_libraries.install_libraries(self.system_config.get("libraries"))
+
+    def get_library_paths(self) -> list[str]:
+        """Return the folders of the additional libraries the game is configured to use."""
+        if not self.supports_container_runtime:
+            return []
+        return shared_libraries.get_library_paths(self.system_config.get("libraries"))
+
+    def get_build_runtime(self) -> Runtime:
+        """Return the runtime the installed build of the runner is made for."""
+        version = self.get_current_version()
+        if not version or self.runner_config.get("runner_executable"):
+            return self.default_runtime
+        version_info = get_runner_version_from_cache(self.name, version)
+        if version_info:
+            return get_runner_build_runtime(version_info)
+        # Only the builds made for a runtime have their own folder
+        return Runtime.STEAMRT4
 
     def use_runtime(self) -> bool:
         if runtime.RUNTIME_DISABLED:
@@ -574,8 +646,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         if self.system_config.get("disable_runtime"):
             logger.info("Runtime disabled by system configuration")
             return False
-        if self.sniper_enabled and get_sniper_run_command():
-            logger.info("Using Sniper runtime; old Lutris runtime disabled for %s", self.name)
+        if self.get_runtime().is_container:
             return False
         return True
 
@@ -701,6 +772,10 @@ class Runner:  # pylint: disable=too-many-public-methods
             else:
                 raise RunnerInstallationError(_("The the '%s' runner can't be downloaded." % self.name))
 
+        if is_versioned_runner_build(runner_version_info):
+            opts["merge_single"] = True
+            opts["dest"] = os.path.join(self.directory, format_runner_version(runner_version_info))
+
         if "wine" in self.name:
             opts["merge_single"] = True
             opts["dest"] = os.path.join(self.directory, format_runner_version(runner_version_info))
@@ -715,6 +790,62 @@ class Runner:  # pylint: disable=too-many-public-methods
 
         url: str = runner_version_info["url"]
         self.download_and_extract(url, **opts)
+
+    def get_available_update(self) -> RunnerVersionDict | None:
+        """Return the default build of the runner if Lutris should replace the installed
+        one with it, or None when there's nothing to update. Updates are offered for
+        builds installed in their own folder; older installs are migrated to one."""
+        if self.supports_version_install() or self.runner_config.get("runner_executable"):
+            return None
+        version_info = get_runner_version_from_cache(self.name, None)
+        if not version_info or "url" not in version_info or not is_versioned_runner_build(version_info):
+            return None
+        installed_versions = self.get_installed_versions()
+        if format_runner_version(version_info) in installed_versions:
+            return None
+        if not installed_versions and not self.has_legacy_install():
+            return None
+        return version_info
+
+    def update(self, install_ui_delegate: InstallUIDelegate, backup_legacy: bool = True) -> str | None:
+        """Install the default build of the runner in its own folder, then take the build
+        installed straight into the runners directory out of the way, if there's one.
+
+        Returns the path of the backup of the older install, if one was made."""
+        version_info = self.get_available_update()
+        if not version_info:
+            logger.info("No update available for %s", self.name)
+            return None
+        version = format_runner_version(version_info)
+        logger.info("Updating %s to %s", self.name, version)
+        self.install(install_ui_delegate, version=str(version_info["version"]))
+        if version not in self.get_installed_versions():
+            raise RunnerInstallationError(_("Failed to update {} to {}").format(self.human_name, version))
+        return self.retire_legacy_install(backup=backup_legacy)
+
+    def retire_legacy_install(self, backup: bool = True) -> str | None:
+        """Move everything but the versioned builds out of the runner directory, as it
+        may hold configuration or saves along with the old build. This is kept
+        next to the runner directory as a backup, or sent to the trash.
+
+        Returns the path of the backup, if one was made."""
+        legacy_names = (
+            [name for name in os.listdir(self.directory) if name not in self.get_installed_versions()]
+            if os.path.isdir(self.directory)
+            else []
+        )
+        if not legacy_names:
+            return None
+        backup_path = self.directory + LEGACY_BACKUP_SUFFIX + time.strftime(LEGACY_BACKUP_TIME_FORMAT)
+        os.makedirs(backup_path)
+        for name in legacy_names:
+            shutil.move(os.path.join(self.directory, name), os.path.join(backup_path, name))
+        if backup:
+            logger.info("Previous install of %s kept in %s", self.name, backup_path)
+            return backup_path
+        logger.info("Trashing the previous install of %s", self.name)
+        system.remove_folder(backup_path)
+        return None
 
     def download_and_extract(self, url: str, **opts: Any) -> None:
         dest = opts.get("dest")
@@ -751,7 +882,7 @@ class Runner:  # pylint: disable=too-many-public-methods
             clear_wine_version_cache()
 
         if self.runner_executable_path:
-            runner_executable = os.path.join(settings.RUNNER_DIR, self.runner_executable_path)
+            runner_executable = self.resolve_runner_path(self.runner_executable_path)
             if os.path.isfile(runner_executable):
                 system.make_executable(runner_executable)
 
