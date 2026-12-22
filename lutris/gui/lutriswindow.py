@@ -49,7 +49,7 @@ from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
 from lutris.gui.widgets.stock_icon_image import StockIconImage
 from lutris.gui.widgets.utils import get_widget_children, load_icon_theme, open_uri, set_cursor_by_name
-from lutris.runtime import ComponentUpdater, RuntimeUpdater
+from lutris.runtime import ComponentUpdater, RunnerUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
 from lutris.services.base import SERVICE_GAMES_LOADED, SERVICE_LOGIN, SERVICE_LOGOUT
@@ -1429,8 +1429,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             which can easily block."""
             runtime_updater = RuntimeUpdater(force=force_updates)
             component_updaters = runtime_updater.create_component_updaters()
+            runner_updaters = runtime_updater.create_runner_updaters()
             supported_client_version = runtime_updater.check_client_versions()
-            return component_updaters, runtime_updater, supported_client_version
+            return component_updaters, runner_updaters, runtime_updater, supported_client_version
 
         def create_runtime_updater_cb(result, error):
             """Picks up the component updates when we know what they are, and begins the installation.
@@ -1439,7 +1440,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             if error:
                 logger.exception("Failed to obtain updates from Lutris.net: %s", error)
             else:
-                component_updaters, runtime_updater, supported_client_version = result
+                component_updaters, runner_updaters, runtime_updater, supported_client_version = result
 
                 # TODO: The notification is too big, too low contrast, rounded corners.
                 if supported_client_version and not LINUX_SYSTEM.is_flatpak():
@@ -1451,12 +1452,46 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                     self.version_notification_label.set_label(markup)
                     self.version_notification_revealer.set_reveal_child(True)
 
+                component_updaters += self.confirm_runner_updates(runner_updaters)
                 if component_updaters:
                     self.install_runtime_component_updates(component_updaters, runtime_updater)
                 else:
                     logger.debug("Runtime up to date")
 
         AsyncCall(create_runtime_updater, create_runtime_updater_cb)
+
+    def confirm_runner_updates(self, runner_updaters: list[RunnerUpdater]) -> list[ComponentUpdater]:
+        """Returns the runner updates to install. Updates that replace an install made straight
+        into the runners directory are only returned if the user agrees to them, as that
+        install may hold configuration or saves; the user chooses whether to keep a backup.
+        Declined updates are not offered again until a newer build is available."""
+        legacy_updaters = [u for u in runner_updaters if u.replaces_legacy_install]
+        confirmed_updaters: list[ComponentUpdater] = [u for u in runner_updaters if not u.replaces_legacy_install]
+        if not legacy_updaters:
+            return confirmed_updaters
+
+        backup_check = Gtk.CheckButton(label=_("Keep a backup of the current installations"), active=True)
+        dialog = QuestionDialog(
+            {
+                "parent": self,
+                "title": _("Update runners?"),
+                "question": _(
+                    "New builds are available for these runners:\n\n%s\n\n"
+                    "They replace the current installations, whose folders may contain "
+                    "your configuration or saved games."
+                )
+                % gtk_safe(", ".join(u.name for u in legacy_updaters)),
+                "widgets": [backup_check],
+            }
+        )
+        if dialog.result != QuestionDialog.YES:
+            for updater in legacy_updaters:
+                updater.ignore()
+            return confirmed_updaters
+
+        for updater in legacy_updaters:
+            updater.backup_legacy = backup_check.get_active()
+        return [*confirmed_updaters, *legacy_updaters]
 
     def install_runtime_component_updates(
         self,

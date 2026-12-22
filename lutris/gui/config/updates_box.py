@@ -103,6 +103,7 @@ class UpdatesBox(BaseConfigBox):
 
         updater = updater_factory()
         component_updaters = updater.create_component_updaters()
+        component_updaters += window.confirm_runner_updates(updater.create_runner_updaters(include_ignored=True))
         if component_updaters:
 
             def on_complete(_result):
