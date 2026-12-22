@@ -221,7 +221,10 @@ class BaseDownloader(abc.ABC):
         self.stop_request = self.thread.stop_request
 
     def _run_transfer(self) -> None:
-        """Run the transfer on the background thread, keeping the computer awake."""
+        """Run the transfer on the background thread, keeping the computer awake.
+
+        This wraps async_download() instead of being part of it, because subclasses override that
+        method. The computer may suspend again however the transfer ends: done, failed or cancelled."""
         with DOWNLOAD_SUSPEND_INHIBITOR.inhibit():
             self.async_download()
 

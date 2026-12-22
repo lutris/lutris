@@ -21,7 +21,10 @@ class SuspendInhibitor:
     def __init__(self, reason: str) -> None:
         self.reason = reason
         self._lock = threading.Lock()
+        # Number of threads inside inhibit(); shared between threads, so only use it with the lock
         self._active_count = 0
+        # The inhibition we hold: GTK wants the same application and cookie back to end it, and a
+        # cookie of 0 means that there is none. Only used on the main thread, so without the lock.
         self._app: Gtk.Application | None = None
         self._cookie = 0
 
@@ -35,20 +38,26 @@ class SuspendInhibitor:
             self._adjust(-1)
 
     def _adjust(self, change: int) -> None:
+        """Count a thread in (1) or out (-1), and have the inhibition updated if that matters."""
         with self._lock:
             was_active = self._active_count > 0
             self._active_count += change
             is_active = self._active_count > 0
+        # Only the first thread to enter and the last one to leave make a difference
         if was_active != is_active:
             schedule_at_idle(self._update)
 
     def _update(self) -> None:
+        """Start or end the GTK inhibition as needed; runs on the main thread."""
+        # Look at the current count, not at the one when this was scheduled: another download may
+        # have started or ended since. That also makes it harmless to run this too often.
         with self._lock:
             is_active = self._active_count > 0
 
         if is_active and not self._cookie:
             app = Gio.Application.get_default()
             if not isinstance(app, Gtk.Application):
+                # Without the Lutris application, as in the tests, there is nothing to inhibit with
                 return
             # GTK returns 0 if the platform can't inhibit suspending.
             self._cookie = app.inhibit(app.get_active_window(), Gtk.ApplicationInhibitFlags.SUSPEND, self.reason)
