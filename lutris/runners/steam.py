@@ -103,6 +103,7 @@ def is_running():
 class steam(Runner):
     description = _("Runs Steam for Linux games")
     human_name = _("Steam")
+    supports_container_runtime = False
     platform_dict = Runner.to_platform_dict([_("Linux")])
     runner_executable = "steam"
     flatpak_id = "com.valvesoftware.Steam"

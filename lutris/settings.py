@@ -29,6 +29,7 @@ sio = SettingsIO(CONFIG_FILE)
 
 RUNNER_DIR = sio.read_setting("runner_dir") or os.path.join(DATA_DIR, "runners")
 RUNTIME_DIR = sio.read_setting("runtime_dir") or os.path.join(DATA_DIR, "runtime")
+LIBRARY_DIR = os.path.join(DATA_DIR, "libraries")
 CACHE_DIR = sio.read_setting("cache_dir") or os.path.join(GLib.get_user_cache_dir(), "lutris")
 TMP_DIR = os.path.join(CACHE_DIR, "tmp")
 GAME_CONFIG_DIR = os.path.join(CONFIG_DIR, "games")
@@ -62,6 +63,7 @@ INSTALLER_URL = SITE_URL + "/api/installers/%s"
 INSTALLER_REVISION_URL = SITE_URL + "/api/installers/game/%s/revisions/%s"
 GAME_URL = SITE_URL + "/games/%s/"
 RUNTIME_URL = SITE_URL + "/api/runtimes"
+LIBRARY_URL = SITE_URL + "/api/libraries"
 
 GITHUB_URL = "https://github.com/lutris/lutris"
 BUG_TRACKER_URL = GITHUB_URL + "/issues"
