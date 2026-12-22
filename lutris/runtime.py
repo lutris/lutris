@@ -5,12 +5,13 @@ import os
 import threading
 import time
 from gettext import gettext as _
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from lutris import settings
 from lutris.api import (
     check_stale_runtime_versions,
     download_runtime_versions,
+    format_runner_version,
     get_runtime_versions,
     get_time_from_api_date,
 )
@@ -28,8 +29,12 @@ from lutris.util.wine.dxvk import DXVKManager
 from lutris.util.wine.dxvk_nvapi import DXVKNVAPIManager
 from lutris.util.wine.vkd3d import VKD3DManager
 
+if TYPE_CHECKING:
+    from lutris.runners.runner import Runner
+
 RUNTIME_DISABLED = os.environ.get("LUTRIS_RUNTIME", "").casefold() in ("0", "off")
 DEFAULT_RUNTIME = "Ubuntu-18.04"
+IGNORED_RUNNER_UPDATES_SECTION = "ignored_runner_updates"
 
 DLL_MANAGERS = {
     "dxvk": DXVKManager,
@@ -197,6 +202,20 @@ class RuntimeUpdater:
 
         return [u for u in updaters if u.should_update]
 
+    def create_runner_updaters(self, include_ignored: bool = False) -> list["RunnerUpdater"]:
+        """Creates the updaters for the installed runners that have a newer default build.
+
+        Unlike the component updaters, these may replace installs that hold configuration
+        or saves, so the ones where 'replaces_legacy_install' is set should be confirmed
+        by the user before they are applied. Updates the user has declined are left
+        out unless 'include_ignored' is set."""
+        from lutris.runners import get_installed
+
+        if not self.runtime_versions:
+            return []
+        updaters = [RunnerUpdater(runner) for runner in get_installed() if runner.get_available_update()]
+        return [u for u in updaters if include_ignored or not u.is_ignored]
+
     def check_client_versions(self) -> str | None:
         """Checks if the client is of an old version and no longer supported; this can be blocked
         with an env-var, and can be temporarily ignored as well, but if we're out of date, then
@@ -235,6 +254,47 @@ class RuntimeUpdater:
                 logger.exception("Unable to download %s: %s", name, ex)
 
         return updaters
+
+
+class RunnerUpdater(ComponentUpdater):
+    """Component updater that installs the default build of a runner in place of the
+    installed one."""
+
+    def __init__(self, runner: "Runner") -> None:
+        self.runner = runner
+        self.state = ComponentUpdater.PENDING
+        self.version = format_runner_version(runner.get_available_update() or {})
+        self.replaces_legacy_install = runner.has_legacy_install()
+        self.backup_legacy = True
+
+    @property
+    def name(self) -> str:
+        return self.runner.human_name or self.runner.name
+
+    @property
+    def is_ignored(self) -> bool:
+        """True if the user declined the update to this version of the runner"""
+        ignored_version = settings.read_setting(self.runner.name, section=IGNORED_RUNNER_UPDATES_SECTION)
+        return bool(self.version) and ignored_version == self.version
+
+    def ignore(self) -> None:
+        """Stop offering the update, until a newer build becomes available."""
+        settings.write_setting(self.runner.name, self.version, section=IGNORED_RUNNER_UPDATES_SECTION)
+
+    def install_update(self, updater: "RuntimeUpdater") -> None:
+        from lutris.gui.dialogs.delegates import InstallUIDelegate
+
+        self.state = ComponentUpdater.DOWNLOADING
+        try:
+            self.runner.update(InstallUIDelegate(), backup_legacy=self.backup_legacy)
+        finally:
+            self.state = ComponentUpdater.COMPLETED
+
+    def get_progress(self) -> ProgressInfo:
+        status_text = ComponentUpdater.status_formats[self.state] % self.name
+        if self.state == ComponentUpdater.COMPLETED:
+            return ProgressInfo.ended(status_text)
+        return ProgressInfo(0.0 if self.state == ComponentUpdater.PENDING else None, status_text)
 
 
 class RuntimeComponentUpdater(ComponentUpdater):

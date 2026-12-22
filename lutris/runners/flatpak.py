@@ -22,6 +22,7 @@ class flatpak(Runner):
     platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "appid"
     human_name = _("Flatpak")
+    supports_container_runtime = False
     runnable_alone = False
     system_options_override = [{"option": "disable_runtime", "default": True}]
 

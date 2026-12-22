@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import PropertyMock, patch
+from unittest.mock import patch
 
 from lutris.config import LutrisConfig
 from lutris.runners import import_runner
@@ -321,12 +321,10 @@ class TestJsonAllBundledRunners(unittest.TestCase):
                 runner = import_runner(runner_name)(lutris_config)
                 with (
                     patch.object(runner, "get_executable", return_value="."),
-                    patch.object(type(runner), "sniper_enabled", new_callable=PropertyMock, return_value=False),
                 ):
                     self.assertIsNotNone(runner)
 
                     expected_play_command = runner.get_command() + expected_play_dict["args"]
-                    # Disable Steam sniper runtime getting in the way of the test
                     play_dict = runner.play()
                     actual_play_command = play_dict["command"]
 

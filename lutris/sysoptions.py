@@ -10,7 +10,7 @@ from lutris import runners
 from lutris.util import linux, system
 from lutris.util.display import SCREEN_SAVER_INHIBITOR, get_display_manager, is_compositing_enabled, is_display_x11
 from lutris.util.graphics.gpu import get_gpus
-from lutris.util.sniper import get_sniper_run_command
+from lutris.util.steam_runtime import Runtime, is_runtime_available
 
 if TYPE_CHECKING:
     from lutris.config import LutrisConfig
@@ -89,15 +89,13 @@ def get_output_list() -> list[tuple[str, str]]:
     return choices
 
 
-def _is_not_wine_runner(_option_key: str, config: "LutrisConfig") -> bool:
-    """Hide option for Wine-based runners since they already use Sniper via umu."""
+def _supports_container_runtime(_option_key: str, config: "LutrisConfig") -> bool:
+    """Hide the option for the runners that can't be run in a runtime container,
+    like Wine, which gets its runtime from umu already."""
     if not config.runner_slug:
         return True
     try:
-        from lutris.runners.wine import wine
-
-        runner = runners.import_runner(config.runner_slug)
-        return not issubclass(runner, wine)
+        return runners.import_runner(config.runner_slug).supports_container_runtime
     except (runners.InvalidRunnerError, ImportError):
         return True
 
@@ -143,16 +141,38 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Lutris"),
-        "option": "use_sniper_runtime",
-        "type": "bool",
-        "label": _("Use Sniper runtime"),
-        "default": False,
-        "condition": lambda: get_sniper_run_command() is not None,
-        "visible": _is_not_wine_runner,
+        "option": "runtime",
+        "type": "choice",
+        "label": _("Runtime"),
+        "choices": [
+            (_("Automatic"), Runtime.AUTO.value),
+            (_("None (run on the host system)"), Runtime.HOST.value),
+            (_("Steam Linux Runtime 1.0 (scout)"), Runtime.SCOUT.value),
+            (_("Steam Linux Runtime 3.0 (sniper)"), Runtime.STEAMRT3.value),
+            (_("Steam Linux Runtime 4.0"), Runtime.STEAMRT4.value),
+        ],
+        "default": Runtime.AUTO.value,
+        "condition": is_runtime_available,
+        "visible": _supports_container_runtime,
         "help": _(
-            "Run the game inside the Steam Sniper runtime (pressure-vessel container). "
-            "This replaces the Lutris runtime with Valve's curated library set. "
-            "Requires umu-launcher or Steam to be installed."
+            "Run the game inside a Steam Linux Runtime container, which provides the "
+            "libraries games expect instead of relying on the ones of your system. "
+            "Scout suits older games, including 32-bit ones. Automatic uses the "
+            "runtime the runner was built for."
+        ),
+    },
+    {
+        "section": _("Lutris"),
+        "option": "libraries",
+        "type": "mapping",
+        "label": _("Additional libraries"),
+        "mapping_columns": [_("Library"), _("Architectures")],
+        "advanced": True,
+        "visible": _supports_container_runtime,
+        "help": _(
+            "Libraries the game needs that the runtime doesn't provide. Lutris downloads "
+            "them and makes them available to the game. Give the name the game asks "
+            "for, like libpng12.so.0, and the architectures needed: i386, x86_64 or aarch64."
         ),
     },
     {

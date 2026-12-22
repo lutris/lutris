@@ -25,6 +25,8 @@ CUSTOM_CHOICE_ID = "\0custom"
 
 # Key used to determine if a mapping option should also have a "Notes" column
 NOTES_OPTION_KEY = "notes_option"
+# Key used to give the columns of a mapping option their own titles
+MAPPING_COLUMNS_KEY = "mapping_columns"
 
 
 class WidgetGenerator(ABC):
@@ -796,7 +798,7 @@ class WidgetGenerator(ABC):
                 # Update the notes option key as well
                 self.changed.fire(notes_option_key, notes)
 
-        mapping_columns = [_("Key"), _("Value")]
+        mapping_columns = list(option.get(MAPPING_COLUMNS_KEY) or [_("Key"), _("Value")])
         grid_values: list[list[Any]] = []
 
         value = value or default or {}
