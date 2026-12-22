@@ -314,7 +314,8 @@ class mame(Runner):  # pylint: disable=invalid-name
         listxml_command = self.get_command() + ["-listxml"]
         os.makedirs(self.cache_dir, exist_ok=True)
         try:
-            output, error_output = system.execute_with_error(listxml_command, env=env)
+            # The list is huge, so this can take a while even when all is well
+            output, error_output = system.execute_with_error(listxml_command, env=env, timeout=300)
         except OSError as ex:
             logger.warning("Failed to run mame -listxml: %s", ex)
             return
@@ -353,6 +354,7 @@ class mame(Runner):  # pylint: disable=invalid-name
                 self.get_command() + ["-createconfig", "-inipath", self.config_dir],
                 env=runtime.get_env(),
                 cwd=self.config_dir,
+                timeout=30,
             )
 
     @staticmethod

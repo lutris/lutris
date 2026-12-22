@@ -227,11 +227,12 @@ def get_desktop_environment() -> DesktopEnvironment | None:
 def _get_command_output(command: list[str]) -> bytes | None:
     """Some rogue function that gives no shit about residing in the correct module"""
     try:
-        return subprocess.Popen(  # pylint: disable=consider-using-with
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, close_fds=True
-        ).communicate()[0]
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=5).stdout
     except FileNotFoundError:
         logger.error("Unable to run command, %s not found", command[0])
+    except subprocess.TimeoutExpired as ex:
+        logger.error("Unable to get the output of a command: %s", ex)
+        return b""
 
     return None
 

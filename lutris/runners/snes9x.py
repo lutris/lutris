@@ -1,6 +1,5 @@
 # Standard Library
 import os
-import subprocess
 import xml.etree.ElementTree as etree
 from gettext import gettext as _
 
@@ -59,8 +58,7 @@ class snes9x(Runner):
     def set_option(self, option, value):
         config_file = os.path.expanduser("~/.snes9x/snes9x.xml")
         if not system.path_exists(config_file):
-            with subprocess.Popen(self.get_command() + ["-help"]) as snes9x_process:
-                snes9x_process.communicate()
+            system.execute(self.get_command() + ["-help"], timeout=10)
         if not system.path_exists(config_file):
             logger.error("Snes9x config file creation failed")
             return

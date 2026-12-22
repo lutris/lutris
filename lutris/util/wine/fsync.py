@@ -80,23 +80,24 @@ def _get_syscall_nr_from_headers(syscall_name):
     bits = ctypes.sizeof(ctypes.c_void_p) * 8
 
     try:
-        with subprocess.Popen(
+        completed = subprocess.run(
             ("cpp", "-m" + str(bits), "-E", "-P", "-x", "c", "-"),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            close_fds=True,
-            universal_newlines=True,
-        ) as popen:
-            stdout, stderr = popen.communicate("#include <sys/syscall.h>\n__NR_" + syscall_name + "\n")
+            input="#include <sys/syscall.h>\n__NR_" + syscall_name + "\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
     except FileNotFoundError as ex:
         raise RuntimeError(
             "failed to determine " + syscall_name + " syscall number: cpp not installed or not in PATH"
         ) from ex
+    except subprocess.TimeoutExpired as ex:
+        raise RuntimeError("failed to determine " + syscall_name + " syscall number: cpp timed out") from ex
 
-    if popen.returncode:
+    stdout = completed.stdout
+    if completed.returncode:
         raise RuntimeError(
-            "failed to determine " + syscall_name + " syscall number: cpp returned nonzero exit code", stderr
+            "failed to determine " + syscall_name + " syscall number: cpp returned nonzero exit code", completed.stderr
         )
 
     if not stdout:
