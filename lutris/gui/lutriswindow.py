@@ -49,7 +49,7 @@ from lutris.gui.widgets.game_bar import GameBar
 from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
 from lutris.gui.widgets.stock_icon_image import StockIconImage
-from lutris.gui.widgets.utils import get_widget_children, load_icon_theme, open_uri, set_cursor_by_name
+from lutris.gui.widgets.utils import get_widget_children, keep_square, load_icon_theme, open_uri, set_cursor_by_name
 from lutris.runtime import ComponentUpdater, RunnerUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
@@ -84,6 +84,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     search_entry: Gtk.SearchEntry = Gtk.Template.Child()
     search_filters_button: Gtk.MenuButton = Gtk.Template.Child()
     search_box: Gtk.Box = Gtk.Template.Child()
+    add_game_button: Gtk.Button = Gtk.Template.Child()
+    viewtype_button: Gtk.Button = Gtk.Template.Child()
+    viewoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
+    mainoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
     zoom_adjustment: Gtk.Adjustment = Gtk.Template.Child()
     blank_overlay: Gtk.Box = Gtk.Template.Child()
     viewtype_icon: Gtk.Image = Gtk.Template.Child()
@@ -153,6 +157,15 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             fallback_name="system-search-symbolic",
         )
         self.search_filters_button.set_child(filter_button_image)
+
+        for header_button in (
+            self.add_game_button,
+            self.search_filters_button,
+            self.viewtype_button,
+            self.viewoptions_menubutton,
+            self.mainoptions_menubutton,
+        ):
+            keep_square(header_button)
         self.filter_box_search_name = ""
         self._filter_popover = None
 
