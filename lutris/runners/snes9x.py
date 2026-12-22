@@ -58,6 +58,7 @@ class snes9x(Runner):
     def set_option(self, option, value):
         config_file = os.path.expanduser("~/.snes9x/snes9x.xml")
         if not system.path_exists(config_file):
+            # We don't need the help text; this is only to have Snes9x create its config file
             system.execute(self.get_command() + ["-help"], timeout=10)
         if not system.path_exists(config_file):
             logger.error("Snes9x config file creation failed")

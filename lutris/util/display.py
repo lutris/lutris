@@ -231,6 +231,8 @@ def _get_command_output(command: list[str]) -> bytes | None:
     except FileNotFoundError:
         logger.error("Unable to run command, %s not found", command[0])
     except subprocess.TimeoutExpired as ex:
+        # No output means "not active" to _check_compositor_active(), while None would mean
+        # "active" for commands without an 'active_result'
         logger.error("Unable to get the output of a command: %s", ex)
         return b""
 

@@ -147,6 +147,7 @@ def _get_gamescope_fsr_option():
     no way to query the version number more directly."""
     if system.can_find_executable("gamescope"):
         # '-F fsr' is the trigger in gamescope 3.12.
+        # If this times out, the help text is empty and we fall back to the old trigger.
         stdout, stderr = system.execute_with_error(["gamescope", "--help"], timeout=5)
         help_text = stdout + stderr
         if "-F, --filter" in help_text:

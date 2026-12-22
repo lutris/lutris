@@ -117,6 +117,8 @@ class mednafen(Runner):
         joy_ids = []
         if not self.is_installed(suppress_allowed=False):
             return []
+        # Mednafen lists the joysticks while it starts, and then exits because there is no game
+        # called "dummy". Without a list, the game still starts, just without mapped controllers.
         output = system.execute([self.get_executable(), "dummy"], timeout=10).split("\n")
         found = False
         joy_list = []

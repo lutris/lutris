@@ -553,6 +553,7 @@ class scummvm(Runner):
 
     def get_game_list(self) -> list[list[str]]:
         """Return the entire list of games supported by ScummVM."""
+        # Allow for a slow first start, for instance as a Flatpak. The list is empty on a timeout.
         game_list = system.execute(self.get_command() + ["--list-games"], timeout=30).split("\n")
         game_array = []
         game_list_start = False

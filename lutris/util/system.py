@@ -54,7 +54,9 @@ def execute(
         env (dict): Dict of values to add to the current environment
         cwd (str): Working directory
         quiet (bool): Do not display log messages
-        timeout (int): Number of seconds the program is allowed to run, disabled by default
+        timeout (int): Number of seconds the program is allowed to run, disabled by default.
+            After that it is killed, and the output is empty as for any other failure. Set this
+            for programs that only answer a question, since one that hangs would freeze Lutris.
 
     Returns:
         str: stdout output
@@ -80,7 +82,9 @@ def execute_with_error(
         env (dict): Dict of values to add to the current environment
         cwd (str): Working directory
         quiet (bool): Do not display log messages
-        timeout (int): Number of seconds the program is allowed to run, disabled by default
+        timeout (int): Number of seconds the program is allowed to run, disabled by default.
+            After that it is killed, and the output is empty as for any other failure. Set this
+            for programs that only answer a question, since one that hangs would freeze Lutris.
         stderr_file (IO): Binary file to collect stderr in, instead of a pipe; its content is
             still returned. Only required for commands that leave a process behind holding the
             stderr they inherited, since a pipe would not reach EOF until that process exits.
@@ -148,7 +152,8 @@ def _execute(
             try:
                 stdout, stderr = command_process.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
-                # Leaving the 'with' block waits for the process, however long that takes
+                # Popen does not stop the process by itself, and leaving the 'with' block waits
+                # for it to exit, however long that takes. So without this, the timeout is useless.
                 command_process.kill()
                 raise
     except (OSError, TypeError) as ex:
@@ -364,6 +369,7 @@ def is_process_running(pattern: str, filter_string: str | None = None) -> bool:
     except FileNotFoundError:
         return False
     except subprocess.TimeoutExpired as ex:
+        # Same answer as without pgrep: we can't tell, so don't claim that it is running
         logger.error("Unable to look for running processes: %s", ex)
         return False
     if result.returncode != 0:
@@ -697,6 +703,7 @@ def update_desktop_icons() -> None:
     if can_find_executable("gtk-update-icon-cache"):
         for data_dir in (GLib.get_user_data_dir(), settings.RUNTIME_DIR):
             icon_dir = os.path.join(data_dir, "icons/hicolor")
+            # Large icon folders can take a while, and an outdated cache is only a cosmetic problem
             execute(["gtk-update-icon-cache", "-tf", icon_dir], quiet=True, timeout=30)
 
 
@@ -722,6 +729,7 @@ def get_locale_list() -> list[str]:
         completed = subprocess.run(["locale", "-a"], stdout=subprocess.PIPE, timeout=5)
         locales = completed.stdout.decode("ASCII").split()  # locale names use only ascii characters
     except (FileNotFoundError, subprocess.TimeoutExpired) as ex:
+        # Offer at least the locale in use, so that the user can still select it
         logger.warning("Unable to list the available locales: %s", ex)
         lang = os.environ.get("LANG", "")
         if lang:
@@ -767,6 +775,8 @@ def find_mount_point(path: str) -> str:
 
 
 def set_keyboard_layout(layout: str) -> None:
+    """Set the keyboard layout of the X server, like 'setxkbmap <layout> -print | xkbcomp - $DISPLAY'.
+    The two commands run one after the other, so that each can have its own timeout."""
     setxkbmap_command = ["setxkbmap", "-model", "pc101", layout, "-print"]
     xkbcomp_command = ["xkbcomp", "-", os.environ.get("DISPLAY", ":0")]
     keymap = execute(setxkbmap_command, timeout=5)
@@ -774,6 +784,7 @@ def set_keyboard_layout(layout: str) -> None:
         logger.error("Unable to get the '%s' keyboard layout from setxkbmap", layout)
         return
     try:
+        # execute() strips the output, so put back the newline that ends the keymap
         subprocess.run(xkbcomp_command, input=keymap + "\n", text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired) as ex:
         logger.error("Unable to set the keyboard layout: %s", ex)

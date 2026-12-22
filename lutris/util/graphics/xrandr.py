@@ -11,7 +11,7 @@ from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.system import execute, read_process_output
 
-# Seconds; changing modes is slower than reading them, as the displays have to follow
+# In seconds. This is longer than for reading the modes, so that slow displays have time to switch.
 XRANDR_CHANGE_TIMEOUT = 15
 
 Output = namedtuple("Output", ("name", "mode", "position", "rotation", "primary", "rate", "preferred_mode"))

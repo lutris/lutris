@@ -92,6 +92,7 @@ def _get_syscall_nr_from_headers(syscall_name):
             "failed to determine " + syscall_name + " syscall number: cpp not installed or not in PATH"
         ) from ex
     except subprocess.TimeoutExpired as ex:
+        # Callers already handle a RuntimeError as "syscall number unknown"
         raise RuntimeError("failed to determine " + syscall_name + " syscall number: cpp timed out") from ex
 
     stdout = completed.stdout
