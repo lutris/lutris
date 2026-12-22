@@ -4,6 +4,7 @@ from unittest.mock import patch
 from lutris.config import LutrisConfig
 from lutris.runner_interpreter import get_launch_parameters
 from lutris.runners import import_runner
+from lutris.runners.wine import wine
 from lutris.util.steam_runtime import Runtime, get_runtime_command, get_runtime_env, parse_runtime
 from lutris.util.test_config import setup_test_environment
 from lutris.util.wine import proton
@@ -56,6 +57,10 @@ class TestLaunchParameters(TestCase):
         umu_patch = patch.object(proton, "get_umu_path", return_value=UMU_PATH)
         umu_patch.start()
         self.addCleanup(umu_patch.stop)
+        # The DLL managers need their runtime components installed, and only affect DLL overrides
+        dll_patch = patch.object(wine, "get_dll_managers", return_value={})
+        dll_patch.start()
+        self.addCleanup(dll_patch.stop)
 
     def get_launch_parameters(self, runner_name, system_config, ld_library_path=None):
         runner = import_runner(runner_name)(LutrisConfig(runner_slug=runner_name))

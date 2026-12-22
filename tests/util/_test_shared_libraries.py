@@ -10,6 +10,7 @@ from lutris.exceptions import LibraryDownloadError
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.runner_interpreter import get_launch_parameters
 from lutris.runners import import_runner
+from lutris.runners.wine import wine
 from lutris.util import http, shared_libraries
 from lutris.util.shared_libraries import Library
 from lutris.util.steam_runtime import Runtime
@@ -199,6 +200,10 @@ class TestLibraryLaunchParameters(LibraryTestCase):
         umu_patch = patch.object(proton, "get_umu_path", return_value=UMU_PATH)
         umu_patch.start()
         self.addCleanup(umu_patch.stop)
+        # The DLL managers need their runtime components installed, and only affect DLL overrides
+        dll_patch = patch.object(wine, "get_dll_managers", return_value={})
+        dll_patch.start()
+        self.addCleanup(dll_patch.stop)
         self.server.add(Library(PNG, I386), NEW_VERSION)
         self.option_value = {PNG: I386}
 
