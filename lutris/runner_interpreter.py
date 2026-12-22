@@ -21,6 +21,12 @@ def get_mangohud_conf(system_config):
     return None, None
 
 
+def get_prefix_command(system_config) -> list[str]:
+    """Return the user's "Command prefix" option as arguments to put in front of a command.
+    The list is empty if the option is not set."""
+    return shlex.split(os.path.expandvars(system_config.get("prefix_command") or ""))
+
+
 def get_launch_parameters(runner, gameplay_info):
     system_config = runner.system_config
     launch_arguments = gameplay_info["command"]
@@ -47,9 +53,7 @@ def get_launch_parameters(runner, gameplay_info):
             launch_arguments = mango_args + launch_arguments
             env.update(mango_env)
 
-    prefix_command = system_config.get("prefix_command") or ""
-    if prefix_command:
-        launch_arguments = shlex.split(os.path.expandvars(prefix_command)) + launch_arguments
+    launch_arguments = get_prefix_command(system_config) + launch_arguments
 
     single_cpu = system_config.get("single_cpu") or False
     if single_cpu:

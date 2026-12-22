@@ -13,6 +13,7 @@ from lutris import runtime, settings
 from lutris.config import LutrisConfig
 from lutris.exceptions import MissingExecutableError
 from lutris.monitored_command import MonitoredCommand
+from lutris.runner_interpreter import get_prefix_command
 from lutris.runners import import_runner
 from lutris.runners.commands import register_runner_task
 from lutris.util import linux, system
@@ -108,6 +109,7 @@ def set_regedit_file(
         blocking=True,
         env=env,
         proton_verb=proton_verb,
+        use_command_prefix=False,  # a sandbox could hide the .reg file from regedit
     )
 
 
@@ -127,6 +129,7 @@ def delete_registry_key(key, wine_path=None, prefix=None, arch=WINE_DEFAULT_ARCH
         blocking=True,
         env=env,
         proton_verb=proton_verb,
+        use_command_prefix=False,  # this is Lutris' own change, like in set_regedit_file()
     )
 
 
@@ -388,6 +391,7 @@ def wineexec(
     overrides=None,
     runner: "wine | None" = None,
     proton_verb: str | None = None,
+    use_command_prefix: bool = True,
 ):
     """
     Execute a Wine command.
@@ -405,6 +409,8 @@ def wineexec(
         include_processes (list or str): list of process names to monitor (even when in an ignore list)
         exclude_processes (list or str): list of process names that should not be monitored
         runner (runner): the wine runner that carries the configuration to use
+        use_command_prefix (bool): put the user's "Command prefix" option in front of the command;
+            only meant to be turned off for Lutris' own changes to the registry
 
     Returns:
         Process results if the process is running in blocking mode or
@@ -505,15 +511,28 @@ def wineexec(
         command_parameters.append(real_executable)
     command_parameters += split_arguments(args)
 
+    prefix_command = get_prefix_command(wine_system_config)
+    if use_command_prefix:
+        # Users sandbox their games with this option (e.g. with firejail). Setup programs are
+        # no more trustworthy than the games they install, so they must not run without it.
+        command_parameters = prefix_command + command_parameters
+
     runner.prelaunch(executable)
 
     if blocking:
         # We collect stderr in a file rather than a pipe: wineserver keeps running with the
         # stderr it inherited from us, so a pipe would not reach EOF until wineserver times
         # out, adding seconds to every command.
+        # We do want that wait if this command skips the user's command prefix: a sandboxed
+        # program started next would share the wineserver and services left behind outside the
+        # sandbox, and could have those services run things for it.
+        wait_for_wineserver = bool(prefix_command) and not use_command_prefix
         with tempfile.TemporaryFile() as stderr_file:
             stdout, stderr = system.execute_with_error(
-                command_parameters, env=baseenv, cwd=working_dir, stderr_file=stderr_file
+                command_parameters,
+                env=baseenv,
+                cwd=working_dir,
+                stderr_file=None if wait_for_wineserver else stderr_file,
             )
         # Blocking commands aren't monitored, so nothing else would report what they said;
         # regedit in particular reports its failures here and still exits 0. This is debug
