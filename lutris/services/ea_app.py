@@ -236,15 +236,8 @@ class EAAppService(OnlineService):
     cache_path = os.path.join(settings.CACHE_DIR, "ea_app/cache/")
     cookies_path = os.path.join(settings.CACHE_DIR, "ea_app/cookies")
     token_path = os.path.join(settings.CACHE_DIR, "ea_app/auth_token")
-    origin_redirect_uri = "https://www.origin.com/views/login.html"
     login_url = "https://www.ea.com/login"
     redirect_uris = ["https://www.ea.com/"]
-    origin_login_url = (
-        "https://accounts.ea.com/connect/auth"
-        "?response_type=code&client_id=ORIGIN_SPA_ID&display=originXWeb/login"
-        "&locale=en_US&release_type=prod"
-        "&redirect_uri=%s"
-    ) % origin_redirect_uri
     api_url = "https://service-aggregation-layer.juno.ea.com/graphql"
     login_user_agent = settings.DEFAULT_USER_AGENT + " QtWebEngine/5.8.0"
 
