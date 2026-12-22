@@ -16,6 +16,7 @@ from lutris.gui.dialogs import (
     InstallerSourceDialog,
     ModelessDialog,
     QuestionDialog,
+    SteamPermissionDialog,
     display_error,
 )
 from lutris.gui.dialogs.cache import CacheConfigurationDialog
@@ -1159,6 +1160,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             game = Game(game_id)
             if self.config.get("create_steam_shortcut"):
                 AsyncCall(steam_shortcut.create_shortcut, None, game)
+                SteamPermissionDialog.show_if_needed(parent=self)
             game.save()
 
         self.install_in_progress = False
