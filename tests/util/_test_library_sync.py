@@ -6,7 +6,9 @@ from unittest.mock import MagicMock, patch
 
 from lutris import settings
 from lutris.database import categories, games, schema
-from lutris.util.library_sync import LibrarySyncer
+from lutris.util.http import HTTPError
+from lutris.util.library_sync import DUPLICATES_MERGED_SETTING, LibrarySyncer
+from lutris.util.settings import SettingsIO
 
 
 def remote_game(runner="", platform="", playtime=0.0):
@@ -31,17 +33,18 @@ class TestSyncLocalLibrary(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         schema.syncdb()
-        for patcher in (
-            patch.object(settings, "read_setting", return_value=None),
-            patch.object(settings, "write_setting"),
-        ):
+        # Keep the settings in the test directory, too
+        test_settings = SettingsIO(str(Path(directory.name) / "lutris.conf"))
+        for name in ("read_setting", "read_bool_setting", "write_setting"):
+            patcher = patch.object(settings, name, getattr(test_settings, name))
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def sync(self, remote_library):
+    def sync(self, remote_library, post_error=None):
         """Sync with a remote library, and return the games that were sent to it"""
         request = MagicMock()
         request.json = remote_library
+        request.post.side_effect = post_error
         with patch.object(LibrarySyncer, "_get_request", return_value=request):
             LibrarySyncer().sync_local_library()
         return json.loads(request.post.call_args.kwargs["data"])
@@ -99,10 +102,22 @@ class TestSyncLocalLibrary(TestCase):
         self.add_record(runner="wine", playtime=5.0)
         self.add_record(runner="linux")
         # A last sync in the far future, so neither game counts as changed
-        with patch.object(settings, "read_setting", return_value="99999999999"):
-            sent_games = self.sync([])
+        settings.write_setting("last_library_sync_at", 99999999999)
 
-        self.assertEqual([(game["slug"], game["runner"]) for game in sent_games], [("test-game", "wine")])
+        # If the server doesn't get the merged game, it must be sent again
+        for post_error in (HTTPError("Server not reachable"), None):
+            with self.subTest(post_error=post_error):
+                sent_games = self.sync([], post_error=post_error)
+                self.assertEqual([(game["slug"], game["runner"]) for game in sent_games], [("test-game", "wine")])
+
+    def test_duplicates_are_merged_only_once(self):
+        self.sync([])
+        # Whatever creates such entries in the future, they must not disappear
+        ids = [self.add_record(runner="wine"), self.add_record(runner="linux")]
+
+        self.sync([])
+
+        self.assertEqual(self.get_local_ids(), ids)
 
     def test_entries_that_are_not_plain_records_are_kept(self):
         """Anything the user installed or changed must survive, whatever else has the same slug"""
@@ -122,6 +137,7 @@ class TestSyncLocalLibrary(TestCase):
                 self.assertEqual(self.get_local_ids(), ids)
                 for game_id in ids:
                     games.delete_game(game_id)
+                settings.write_setting(DUPLICATES_MERGED_SETTING, False)
 
     def test_same_game_from_two_stores_is_kept(self):
         steam_id = self.add_record(service="steam", service_id="1")
@@ -131,3 +147,26 @@ class TestSyncLocalLibrary(TestCase):
         self.sync([])
 
         self.assertEqual(self.get_local_ids(), [steam_id, gog_id])
+
+    def test_record_without_a_store_id_is_merged_into_the_game_from_that_store(self):
+        """The remote library doesn't always return the ID"""
+        self.add_record(service="gog")
+        gog_id = self.add_record(service="gog", service_id="2")
+        other_id = self.add_record(service="gog", service_id="3")
+
+        self.sync([])
+
+        self.assertEqual(self.get_local_ids(), [gog_id, other_id])
+
+    def test_record_from_a_store_is_kept_next_to_a_game_without_one(self):
+        """Merging the record would lose the link to the store"""
+        installed_id = self.add_record(installed=1, configpath="test-game-1")
+        gog_id = self.add_record(service="gog", service_id="2", playtime=5.0)
+        self.add_record(service="gog", service_id="2")
+
+        self.sync([])
+
+        self.assertEqual(self.get_local_ids(), [installed_id, gog_id])
+        installed_game, gog_game = (games.get_game_by_field(game_id, "id") for game_id in (installed_id, gog_id))
+        self.assertFalse(installed_game["service"])
+        self.assertEqual((gog_game["service"], gog_game["service_id"]), ("gog", "2"))

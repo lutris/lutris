@@ -283,8 +283,8 @@ class SteamService(BaseService):
     def remove_duplicates(self, appid: str, db_games: list[DbGameDict]) -> int:
         """Reduce the installed entries of a Steam game to one, and return the number of entries removed.
 
-        Entries that were both played and changed by the user are never removed: they may be there on
-        purpose, for instance to start the game with other options."""
+        Entries that the user changed are never removed, even if they were not played yet: they may be
+        there on purpose, for instance to start the game with other options."""
         steam_games = []
         unmodified_imports = []
         # Oldest entry first
@@ -308,15 +308,14 @@ class SteamService(BaseService):
         kept_game = min(steam_games, key=lambda game: (game in unmodified_imports, not game.playtime))
 
         removed = 0
-        for steam_game in steam_games:
+        for steam_game in unmodified_imports:
             if steam_game is kept_game:
-                continue
-            if steam_game.playtime and steam_game not in unmodified_imports:
                 continue
             # Merge first, so that nothing is lost if removing the entry fails
             merge_library_data(steam_game, kept_game)
-            if steam_game.game_config_id == kept_game.game_config_id:
-                # Both entries use the same config file, and uninstall() would delete it.
+            steam_games.remove(steam_game)
+            if any(steam_game.game_config_id == game.game_config_id for game in steam_games):
+                # A remaining entry uses the same config file, and uninstall() would delete it.
                 # Only remove the entry from the database.
                 delete_game(steam_game.id)
             else:

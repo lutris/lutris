@@ -194,7 +194,9 @@ class TestImportInstalledSteamGames(TestCase):
     def add_steam_import(self, playtime=0.0, installed=1, configpath=None, **options):
         """Add an entry the way the Steam import creates it"""
         if not configpath:
-            configpath = write_game_config("steam-%s" % APPID, {"game": {"appid": APPID, **options}})
+            # The args keep the file names apart, which otherwise only differ by the time in seconds
+            config_name = "steam-%s%s" % (APPID, options.get("args", ""))
+            configpath = write_game_config(config_name, {"game": {"appid": APPID, **options}})
         return games.add_game(
             name="Test Game",
             slug="test-game-2",
@@ -259,12 +261,32 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertEqual(self.sync(), [oldest_id])
         self.assert_playable(oldest_id)
 
-    def test_played_entries_set_up_by_the_user_are_all_kept(self):
-        user_ids = [self.add_game_installed_by_lutris_installer(), self.add_steam_import(PLAYTIME, args="-windowed")]
+    def test_entries_set_up_by_the_user_are_all_kept(self):
+        for playtime in (0, PLAYTIME):
+            with self.subTest(playtime=playtime):
+                user_ids = [
+                    self.add_game_installed_by_lutris_installer(playtime=playtime),
+                    self.add_steam_import(playtime, args="-windowed"),
+                    self.add_steam_import(playtime, args="-fullscreen"),
+                ]
+                self.add_steam_import(playtime)
 
-        self.assertEqual(self.sync(), user_ids)
+                self.assertEqual(self.sync(), user_ids)
+                for game_id in user_ids:
+                    self.assert_playable(game_id)
+                    games.delete_game(game_id)
 
-    def test_played_import_the_user_changed_is_not_removed(self):
+    def test_config_shared_with_another_remaining_entry_is_kept(self):
+        user_id = self.add_game_installed_by_lutris_installer()
+        shared_config = write_game_config("shared", {"game": {"appid": APPID}})
+        renamed_id = self.add_steam_import(playtime=PLAYTIME, configpath=shared_config)
+        games.update_existing(id=renamed_id, name="My Name")
+        self.add_steam_import(playtime=PLAYTIME, configpath=shared_config)
+
+        self.assertEqual(self.sync(), [user_id, renamed_id])
+        self.assert_playable(renamed_id)
+
+    def test_import_the_user_changed_is_not_removed(self):
         """Renaming an entry or making a shortcut to it is lost if it is removed, so it must stay"""
         changes = {
             "name": lambda game_id: games.update_existing(id=game_id, name="My Name"),
@@ -290,8 +312,8 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertEqual(games.get_game_by_field(renamed_id, "id")["name"], "My Name")
         self.assert_playable(renamed_id)
 
-    def test_unplayed_entry_is_removed_when_the_user_played_another(self):
-        self.add_steam_import(args="-windowed")
+    def test_unplayed_import_is_removed_when_the_user_played_another(self):
+        self.add_steam_import()
         played_id = self.add_game_installed_by_lutris_installer()
 
         self.assertEqual(self.sync(), [played_id])
