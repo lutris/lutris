@@ -80,6 +80,8 @@ class Runner:  # pylint: disable=too-many-public-methods
     human_name = ""
     description = ""
     default_runtime = Runtime.HOST
+    # The runtime of the builds installed in versioned folders, when the API has nothing to say about one
+    versioned_build_runtime = Runtime.STEAMRT4
     supports_container_runtime = True
 
     def __init__(self, config: LutrisConfig | None = None):
@@ -634,10 +636,11 @@ class Runner:  # pylint: disable=too-many-public-methods
         if not version or self.runner_config.get("runner_executable"):
             return self.default_runtime
         version_info = get_runner_version_from_cache(self.name, version)
-        if version_info:
+        # Only the builds made for a runtime have their own folder, so what the API says
+        # about a host build of the same version doesn't apply.
+        if version_info and is_versioned_runner_build(version_info):
             return get_runner_build_runtime(version_info)
-        # Only the builds made for a runtime have their own folder
-        return Runtime.STEAMRT4
+        return self.versioned_build_runtime
 
     def use_runtime(self) -> bool:
         if runtime.RUNTIME_DISABLED:

@@ -158,6 +158,20 @@ class TestRunnerVersions(TestCase):
             self.assertEqual(self.runner.get_runtime(), Runtime.STEAMRT4)
             self.assertFalse(self.runner.use_runtime())
 
+    def test_host_build_of_the_same_version_does_not_apply_to_versioned_installs(self):
+        self.make_versioned_install(NEW_VERSION)
+        self.default_version_info = get_version_info(NEW_VERSION, runtime=Runtime.HOST)
+        with patch("lutris.runners.runner.is_runtime_available", return_value=True):
+            self.assertEqual(self.runner.get_runtime(), Runtime.STEAMRT4)
+
+    def test_runners_can_state_the_runtime_of_their_builds(self):
+        self.make_versioned_install(NEW_VERSION)
+        with (
+            patch.object(fakerunner, "versioned_build_runtime", Runtime.STEAMRT3),
+            patch("lutris.runners.runner.is_runtime_available", return_value=True),
+        ):
+            self.assertEqual(self.runner.get_runtime(), Runtime.STEAMRT3)
+
     def test_versioned_installs_run_on_the_host_without_umu(self):
         self.make_versioned_install(NEW_VERSION)
         with patch("lutris.runners.runner.is_runtime_available", return_value=False):
