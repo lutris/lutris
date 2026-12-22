@@ -1,7 +1,7 @@
 """libretro runner"""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from gettext import gettext as _
 from operator import itemgetter
 from zipfile import ZipFile
@@ -161,18 +161,40 @@ def _download_libretro_info():
     return False
 
 
-@cache_single
-def get_libretro_cores():
-    """Return the list of available libretro cores by reading installed info files.
+def _get_configured_directory(config_file: str, key: str) -> str | None:
+    """Return a directory set in a RetroArch config file, or None if it is not set there."""
+    if not system.path_exists(config_file):
+        return None
+    directory = RetroConfig(config_file).get(key)
+    if not directory or directory == "default":
+        return None
+    # RetroArch expands a leading ':' to the directory containing the config file.
+    if directory.startswith(":"):
+        directory = os.path.join(os.path.dirname(config_file), directory[1:].lstrip("/\\"))
+    return os.path.expanduser(directory)
 
-    If the info archive hasn't been downloaded yet, performs a synchronous download. Callers on
-    the UI thread should prefer triggering the async download via get_core_choices() first, so
-    this fallback is rarely reached in practice.
-    """
-    info_path = os.path.join(RETROARCH_DIR, "info")
-    if not os.path.exists(info_path):
-        if not _download_libretro_info():
-            return []
+
+def _get_config_file(config: LutrisConfig | None) -> str:
+    config_file = config.runner_config.get("config_file") if config else None
+    return config_file or os.path.join(RETROARCH_DIR, "retroarch.cfg")
+
+
+def _get_custom_info_directory(config_file: str) -> str | None:
+    """Return the directory where a custom RetroArch has its core info files, or None if
+    it uses those that Lutris downloads."""
+    # Without a setting for it, RetroArch looks for them next to the cores
+    info_path = _get_configured_directory(config_file, "libretro_info_path") or _get_configured_directory(
+        config_file, "libretro_directory"
+    )
+    if not info_path or not os.path.isdir(info_path):
+        return None
+    if os.path.realpath(info_path) == os.path.realpath(get_default_config_path("info")):
+        return None
+    return info_path
+
+
+def _read_libretro_cores(info_path: str) -> list[tuple[str, str, str]]:
+    """Return (label, identifier, system) for the emulators among the info files in a directory."""
     cores = []
     for info_file in os.listdir(info_path):
         if "_libretro.info" not in info_file:
@@ -187,21 +209,66 @@ def get_libretro_cores():
     return cores
 
 
+@cache_single
+def get_libretro_cores():
+    """Return the list of cores that Lutris can install, by reading the info files it downloaded.
+
+    If the info archive hasn't been downloaded yet, performs a synchronous download. Callers on
+    the UI thread should prefer triggering the async download via get_core_choices() first, so
+    this fallback is rarely reached in practice.
+    """
+    info_path = os.path.join(RETROARCH_DIR, "info")
+    if not os.path.exists(info_path):
+        if not _download_libretro_info():
+            return []
+    return _read_libretro_cores(info_path)
+
+
+def _get_custom_cores(config_file: str) -> list[tuple[str, str, str]]:
+    """Return the cores that a custom RetroArch knows about. This is not cached, since other
+    programs can add cores there at any time."""
+    try:
+        info_path = _get_custom_info_directory(config_file)
+        return _read_libretro_cores(info_path) if info_path else []
+    except OSError as ex:
+        # We have no control over these files, and can do without them
+        logger.warning("Can't read the core info of the RetroArch configured in %s: %s", config_file, ex)
+        return []
+
+
+def _iter_cores(config_file: str) -> Iterator[tuple[str, str, str]]:
+    """Yield the cores of a custom RetroArch, then those Lutris can install; a core can be in
+    both. This is a generator so that a core found in the former needs no download."""
+    yield from _get_custom_cores(config_file)
+    yield from get_libretro_cores()
+
+
+def _get_pending_core_choices(_option_key: str = "core", config: LutrisConfig | None = None) -> list[tuple[str, str]]:
+    """The choices that are available while the info archive is still being downloaded."""
+    return [(core[0], core[1]) for core in _get_custom_cores(_get_config_file(config))]
+
+
 @async_choices(
     generate=_download_libretro_info,
     ready=lambda: os.path.exists(os.path.join(RETROARCH_DIR, "info")),
     invalidate=get_libretro_cores.cache_clear,
     error_message="Failed to download libretro info archive",
+    get_pending=_get_pending_core_choices,
 )
-def get_core_choices():
-    """Return (label, identifier) pairs for all installed libretro cores, for use as a choices callable.
+def get_core_choices(_option_key: str = "core", config: LutrisConfig | None = None) -> list[tuple[str, str]]:
+    """Return (label, identifier) pairs for all known libretro cores, for use as a choices callable.
+
+    This includes the cores of a custom RetroArch, if the config has a config file for one.
 
     If RetroArch is installed but the info archive hasn't been downloaded yet, kicks off a
-    background download and returns [] immediately. Any callbacks registered via
+    background download and returns only those of the custom RetroArch. Any callbacks registered via
     register_reload_callback() are invoked on the UI thread when the download completes, so
     dropdowns can repopulate without the user having to close and reopen the dialog.
     """
-    return [(core[0], core[1]) for core in get_libretro_cores()]
+    labels: dict[str, str] = {}
+    for label, identifier, _system in _iter_cores(_get_config_file(config)):
+        labels.setdefault(identifier, label)
+    return sorted(((label, identifier) for identifier, label in labels.items()), key=itemgetter(0))
 
 
 class libretro(Runner):
@@ -253,7 +320,7 @@ class libretro(Runner):
         if not game_core:
             logger.warning("Game don't have a core set")
             return
-        for core in get_libretro_cores():
+        for core in _iter_cores(self.get_config_file()):
             if core[1] == game_core:
                 return RETROARCH_TO_LUTRIS_PLATFORM_MAP.get(core[2]) or core[2]
         logger.warning("'%s' not found in Libretro cores", game_core)
@@ -267,17 +334,9 @@ class libretro(Runner):
         ~/.config/retroarch/cores) works. Falls back to Lutris's own managed cores folder when the
         config file is missing or doesn't specify a directory.
         """
-        lutris_cores_folder = get_default_config_path("cores")
-        config_file = self.get_config_file()
-        if system.path_exists(config_file):
-            libretro_directory = RetroConfig(config_file).get("libretro_directory")
-            if libretro_directory and libretro_directory != "default":
-                # RetroArch expands a leading ':' to the directory containing the config file.
-                if libretro_directory.startswith(":"):
-                    config_dir = os.path.dirname(config_file)
-                    libretro_directory = os.path.join(config_dir, libretro_directory[1:].lstrip("/\\"))
-                return os.path.expanduser(libretro_directory)
-        return lutris_cores_folder
+        return _get_configured_directory(self.get_config_file(), "libretro_directory") or get_default_config_path(
+            "cores"
+        )
 
     def get_core_path(self, core):
         """Prefer the configured core, falling back to the copy installed by Lutris."""
@@ -287,6 +346,16 @@ class libretro(Runner):
         if not os.path.isfile(configured) and os.path.isfile(managed):
             return managed
         return configured
+
+    def get_core_info_path(self, core: str) -> str:
+        """Prefer the info file of a custom RetroArch, falling back to the one Lutris downloaded."""
+        info_filename = "{}_libretro.info".format(core)
+        custom_directory = _get_custom_info_directory(self.get_config_file())
+        if custom_directory:
+            custom = os.path.join(custom_directory, info_filename)
+            if os.path.isfile(custom):
+                return custom
+        return os.path.join(get_default_config_path("info"), info_filename)
 
     def get_version(self, use_default=True):
         return self.game_config["core"]
@@ -350,7 +419,7 @@ class libretro(Runner):
         }
 
     def get_config_file(self):
-        return self.runner_config.get("config_file") or os.path.join(RETROARCH_DIR, "retroarch.cfg")
+        return _get_config_file(self.config)
 
     @staticmethod
     def get_system_directory(retro_config):
@@ -393,7 +462,7 @@ class libretro(Runner):
             retro_config = RetroConfig(config_file)
 
         core = self.game_config.get("core")
-        info_file = os.path.join(RETROARCH_DIR, f"info/{core}_libretro.info")
+        info_file = self.get_core_info_path(core)
         if system.path_exists(info_file):
             core_info = RetroConfig(info_file)
             try:
