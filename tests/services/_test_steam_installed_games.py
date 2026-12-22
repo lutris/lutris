@@ -47,6 +47,8 @@ class TestImportInstalledSteamGames(TestCase):
             ),
             # Don't touch the real desktop and Steam shortcuts when uninstalling
             patch("lutris.game.xdgshortcuts.remove_launcher"),
+            patch("lutris.util.xdgshortcuts.get_launcher_path", self.get_launcher_path),
+            patch("lutris.util.xdgshortcuts.get_menu_launcher_path", self.get_launcher_path),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -56,6 +58,10 @@ class TestImportInstalledSteamGames(TestCase):
         patcher = patch("lutris.services.steam.sync_media")
         self.sync_media = patcher.start()
         self.addCleanup(patcher.stop)
+
+    def get_launcher_path(self, slug, game_id):
+        """Look for shortcuts in the test directory instead of on the real desktop"""
+        return str(self.directory / f"{slug}-{game_id}.desktop")
 
     def set_installed_in_steam(self, installed):
         manifest = self.steamapps / ("appmanifest_%s.acf" % APPID)
@@ -184,3 +190,147 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertTrue(game.is_installed)
         self.assertEqual(game.runner_name, "steam")
         self.assertEqual(game.config.game_level["game"]["appid"], APPID)
+
+    def add_steam_import(self, playtime=0.0, installed=1, configpath=None, **options):
+        """Add an entry the way the Steam import creates it"""
+        if not configpath:
+            configpath = write_game_config("steam-%s" % APPID, {"game": {"appid": APPID, **options}})
+        return games.add_game(
+            name="Test Game",
+            slug="test-game-2",
+            installer_slug="steam-%s" % APPID,
+            runner="steam",
+            installed=installed,
+            configpath=configpath,
+            service="steam",
+            service_id=APPID,
+            playtime=playtime,
+        )
+
+    def sync(self):
+        """Sync a library that has the game installed in Steam, and return the ids of its entries"""
+        self.set_installed_in_steam(True)
+        SteamService().add_installed_games()
+        return sorted((game["id"] for game in self.get_imported_games()), key=int)
+
+    def assert_playable(self, game_id):
+        game = Game(game_id)
+        self.assertTrue(game.is_installed)
+        self.assertTrue(Path(game.config.game_config_path).exists())
+        self.assertEqual(game.config.game_level["game"]["appid"], APPID)
+
+    def test_one_of_several_unplayed_duplicates_is_kept(self):
+        self.add_steam_import()
+        user_id = self.add_game_installed_by_lutris_installer(playtime=0)
+
+        self.assertEqual(self.sync(), [user_id])
+        self.assert_playable(user_id)
+
+    def test_unplayed_installed_entry_is_kept_next_to_an_uninstalled_one(self):
+        uninstalled_id = self.add_steam_import(installed=0)
+        installed_id = self.add_game_installed_by_lutris_installer(playtime=0)
+
+        self.assertEqual(self.sync(), [uninstalled_id, installed_id])
+        self.assert_playable(installed_id)
+
+    def test_played_import_is_merged_into_the_users_entry(self):
+        """Steam's playtime is set on every entry of a game, so duplicates usually have some"""
+        import_id = self.add_steam_import(playtime=5.0)
+        user_id = self.add_game_installed_by_lutris_installer()
+        games.update_existing(id=import_id, lastplayed=200, notes="From the import")
+        games.update_existing(id=user_id, lastplayed=100, notes="From the user")
+        for name in ("Shooters", "Coop"):
+            categories.add_game_to_category(import_id, categories.add_category(name))
+        categories.add_game_to_category(user_id, categories.get_category_by_name("Coop")["id"])
+
+        self.assertEqual(self.sync(), [user_id])
+        self.assert_playable(user_id)
+        game = games.get_game_by_field(user_id, "id")
+        self.assertEqual(game["playtime"], 5.0)
+        self.assertEqual(game["lastplayed"], 200)
+        self.assertEqual(game["notes"], "From the user\n\nFrom the import")
+        self.assertEqual(sorted(categories.get_categories_in_game(user_id)), ["Coop", "Shooters"])
+
+    def test_oldest_of_two_played_imports_is_kept(self):
+        oldest_id = self.add_steam_import(playtime=PLAYTIME)
+        shared_config = games.get_game_by_field(oldest_id, "id")["configpath"]
+        self.add_steam_import(playtime=PLAYTIME, configpath=shared_config)
+
+        self.assertEqual(self.sync(), [oldest_id])
+        self.assert_playable(oldest_id)
+
+    def test_played_entries_set_up_by_the_user_are_all_kept(self):
+        user_ids = [self.add_game_installed_by_lutris_installer(), self.add_steam_import(PLAYTIME, args="-windowed")]
+
+        self.assertEqual(self.sync(), user_ids)
+
+    def test_played_import_the_user_changed_is_not_removed(self):
+        """Renaming an entry or making a shortcut to it is lost if it is removed, so it must stay"""
+        changes = {
+            "name": lambda game_id: games.update_existing(id=game_id, name="My Name"),
+            "sortname": lambda game_id: games.update_existing(id=game_id, sortname="Game, Test"),
+            "shortcut": lambda game_id: Path(self.get_launcher_path("test-game-2", game_id)).touch(),
+        }
+        for change, apply_change in changes.items():
+            with self.subTest(change=change):
+                user_id = self.add_game_installed_by_lutris_installer()
+                import_id = self.add_steam_import(playtime=PLAYTIME)
+                apply_change(import_id)
+
+                self.assertEqual(self.sync(), [user_id, import_id])
+                games.delete_game(user_id)
+                games.delete_game(import_id)
+
+    def test_changed_import_is_kept_over_an_older_unchanged_one(self):
+        self.add_steam_import(playtime=PLAYTIME)
+        renamed_id = self.add_steam_import(playtime=PLAYTIME)
+        games.update_existing(id=renamed_id, name="My Name")
+
+        self.assertEqual(self.sync(), [renamed_id])
+        self.assertEqual(games.get_game_by_field(renamed_id, "id")["name"], "My Name")
+        self.assert_playable(renamed_id)
+
+    def test_unplayed_entry_is_removed_when_the_user_played_another(self):
+        self.add_steam_import(args="-windowed")
+        played_id = self.add_game_installed_by_lutris_installer()
+
+        self.assertEqual(self.sync(), [played_id])
+        self.assert_playable(played_id)
+
+    def test_merged_game_is_hidden_only_if_every_entry_was(self):
+        hidden = categories.add_category(".hidden")
+        for import_is_hidden in (False, True):
+            with self.subTest(import_is_hidden=import_is_hidden):
+                user_id = self.add_game_installed_by_lutris_installer()
+                import_id = self.add_steam_import(playtime=PLAYTIME)
+                categories.add_game_to_category(user_id, hidden)
+                if import_is_hidden:
+                    categories.add_game_to_category(import_id, hidden)
+
+                self.assertEqual(self.sync(), [user_id])
+                self.assertEqual(".hidden" in categories.get_categories_in_game(user_id), import_is_hidden)
+                games.delete_game(user_id)
+
+    def test_wine_install_is_not_a_duplicate(self):
+        """The Windows version can be installed next to the native one; they are different installs"""
+        for playtime in (0, PLAYTIME):
+            with self.subTest(playtime=playtime):
+                native_id = self.add_steam_import(playtime=playtime)
+                configpath = write_game_config("test-game-wine", {"game": {"exe": "/game.exe"}})
+                wine_id = games.add_game(
+                    name="Test Game",
+                    slug="test-game",
+                    installer_slug="test-game-windows",
+                    runner="wine",
+                    installed=1,
+                    configpath=configpath,
+                    service="steam",
+                    service_id=APPID,
+                    playtime=playtime,
+                )
+
+                self.assertEqual(self.sync(), [native_id, wine_id])
+                self.assert_playable(native_id)
+                self.remove_steam_shortcut.assert_not_called()
+                games.delete_game(native_id)
+                games.delete_game(wine_id)

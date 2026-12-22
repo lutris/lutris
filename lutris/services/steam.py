@@ -9,7 +9,7 @@ from gettext import gettext as _
 from lutris import settings
 from lutris.config import LutrisConfig, write_game_config
 from lutris.database import sql
-from lutris.database.games import add_game, get_games, update_existing
+from lutris.database.games import DbGameDict, add_game, delete_game, get_games, update_existing
 from lutris.database.services import ServiceGameCollection
 from lutris.game import Game
 from lutris.installer.installer_file import InstallerFile
@@ -17,7 +17,9 @@ from lutris.services.base import BaseService
 from lutris.services.lutris import sync_media
 from lutris.services.service_game import ServiceGame
 from lutris.services.service_media import ServiceMedia
+from lutris.util import xdgshortcuts
 from lutris.util.log import logger
+from lutris.util.merge_games import merge_library_data
 from lutris.util.steam.appmanifest import AppManifest, get_appmanifests
 from lutris.util.steam.config import get_active_steamid64, get_steam_library, get_steamapps_dirs
 from lutris.util.strings import slugify
@@ -241,27 +243,88 @@ class SteamService(BaseService):
         db_appids = defaultdict(list)
         db_games = get_games(filters={"service": "steam"})
         for db_game in db_games:
-            db_appids[db_game["service_id"]].append(db_game["id"])
+            db_appids[db_game["service_id"]].append(db_game)
 
-        for _appid, game_ids in db_appids.items():
-            if len(game_ids) == 1:
-                continue
-            for game_id in game_ids:
-                steam_game = Game(game_id)
-                if steam_game.config is None:
-                    logger.warning("Steam game %s has no config for deduplication", game_id)
-                    continue
-                if not steam_game.playtime:
-                    try:
-                        # Unsafe to emit a signal from a worker thread!
-                        steam_game.uninstall()
-                        steam_game.delete()
-                        stats["deduped"] += 1
-                    except Exception as ex:
-                        logger.error("Failed to deduplicate game %s: %s", game_id, ex)
+        for appid, duplicates in db_appids.items():
+            # Entries without a Steam ID have nothing in common, so they can't be duplicates
+            if appid and len(duplicates) > 1:
+                try:
+                    stats["deduped"] += self.remove_duplicates(appid, duplicates)
+                except Exception as ex:
+                    logger.error("Failed to deduplicate Steam game %s: %s", appid, ex)
 
         sync_media(installed_slugs)
         logger.debug("%s Steam games deduplicated", stats["deduped"])
+
+    def is_unmodified_import(self, game: Game, db_game: DbGameDict) -> bool:
+        """True if install_from_steam() added this entry and the user has not changed it since.
+        Such an entry can be removed safely: the import would create the same one again."""
+        # Entries from a Lutris installer have that installer's slug instead
+        if db_game["installer_slug"] != "%s-%s" % (self.id, game.appid):
+            return False
+
+        # The import copies the name from Steam and leaves the other fields empty
+        service_game = ServiceGameCollection.get_game(self.id, game.appid)
+        if not service_game or game.name != service_game["name"]:
+            return False
+        if game.sortname or game.year or game.custom_images:
+            return False
+
+        # Shortcuts contain the ID of their entry, so they would stop working without it
+        if xdgshortcuts.desktop_launcher_exists(game.slug, game.id):
+            return False
+        if xdgshortcuts.menu_launcher_exists(game.slug, game.id):
+            return False
+
+        # The import only sets the Steam ID; sections without options are not a change
+        config = game.config.game_level if game.config else {}
+        return {section: options for section, options in config.items() if options} == {"game": {"appid": game.appid}}
+
+    def remove_duplicates(self, appid: str, db_games: list[DbGameDict]) -> int:
+        """Reduce the installed entries of a Steam game to one, and return the number of entries removed.
+
+        Entries that were both played and changed by the user are never removed: they may be there on
+        purpose, for instance to start the game with other options."""
+        steam_games = []
+        unmodified_imports = []
+        # Oldest entry first
+        for db_game in sorted(db_games, key=lambda game: int(game["id"])):
+            steam_game = Game(db_game["id"])
+            if steam_game.config is None:
+                # Uninstalled entries have no config; install_from_steam() deals with those
+                logger.warning("Steam game %s has no config for deduplication", db_game["id"])
+                continue
+            if steam_game.runner_name != self.runner:
+                # Not a duplicate but another install, like the Windows version in Wine
+                continue
+            steam_games.append(steam_game)
+            if self.is_unmodified_import(steam_game, db_game):
+                unmodified_imports.append(steam_game)
+        if len(steam_games) < 2:
+            return 0
+
+        # Prefer an entry the user changed, then a played one. False sorts before True, and min()
+        # returns the first of several equal entries, which is the oldest.
+        kept_game = min(steam_games, key=lambda game: (game in unmodified_imports, not game.playtime))
+
+        removed = 0
+        for steam_game in steam_games:
+            if steam_game is kept_game:
+                continue
+            if steam_game.playtime and steam_game not in unmodified_imports:
+                continue
+            # Merge first, so that nothing is lost if removing the entry fails
+            merge_library_data(steam_game, kept_game)
+            if steam_game.game_config_id == kept_game.game_config_id:
+                # Both entries use the same config file, and uninstall() would delete it.
+                # Only remove the entry from the database.
+                delete_game(steam_game.id)
+            else:
+                # Unsafe to emit a signal from a worker thread!
+                steam_game.uninstall()
+                steam_game.delete()
+            removed += 1
+        return removed
 
     def generate_installer(self, db_game):
         """Generate a basic Steam installer"""
