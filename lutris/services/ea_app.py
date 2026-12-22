@@ -3,6 +3,7 @@
 import json
 import os
 import ssl
+import urllib.parse
 from gettext import gettext as _
 from typing import Any
 from xml.etree import ElementTree
@@ -236,8 +237,14 @@ class EAAppService(OnlineService):
     cache_path = os.path.join(settings.CACHE_DIR, "ea_app/cache/")
     cookies_path = os.path.join(settings.CACHE_DIR, "ea_app/cookies")
     token_path = os.path.join(settings.CACHE_DIR, "ea_app/auth_token")
-    login_url = "https://www.ea.com/login"
-    redirect_uris = ["https://www.ea.com/"]
+    login_url = "https://accounts.ea.com/connect/auth?" + urllib.parse.urlencode(
+        (
+            ("client_id", "DX_DROP_JS_WEB_APP"),
+            ("response_type", "token"),
+            ("redirect_uri", "https://www.ea.com/static-pages/auth.html"),
+        )
+    )
+    redirect_uris = ["https://www.ea.com/static-pages/auth.html"]
     api_url = "https://service-aggregation-layer.juno.ea.com/graphql"
     login_user_agent = settings.DEFAULT_USER_AGENT + " QtWebEngine/5.8.0"
 
