@@ -1,14 +1,12 @@
 # pylint: disable=no-member
 import os
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from gettext import gettext as _
 from gettext import ngettext
-from typing import Any
 
 from gi.repository import GObject, Gtk
 
 from lutris import settings
-from lutris.config import LutrisConfig
 from lutris.database.games import get_game_by_field, get_games
 from lutris.game import Game
 from lutris.gui.dialogs import ErrorDialog, QuestionDialog
@@ -21,54 +19,30 @@ from lutris.util.log import logger
 from lutris.util.path_cache import remove_from_path_cache
 from lutris.util.strings import get_natural_sort_key, gtk_safe, human_size
 from lutris.util.system import get_disk_size, is_removeable, path_contains
-from lutris.util.yaml import read_yaml_from_file
 
 
-def _iter_absolute_paths(value: Any) -> Iterator[str]:
-    """Yield the absolute paths in a config value; these can be nested, like in launch configs."""
-    if isinstance(value, str):
-        if os.path.isabs(os.path.expanduser(value)):
-            yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _iter_absolute_paths(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _iter_absolute_paths(item)
-
-
-def get_installed_game_paths() -> dict[str, set[str]]:
-    """Return the paths that each installed game needs, by game ID: its directory, and the
-    paths in its config. Games that were added manually have no directory, and a game can
-    use files from elsewhere, like the Wine prefix of another game."""
-    game_paths = {}
+def get_installed_game_directories() -> dict[str, str]:
+    """Return the directory of each installed game by its ID. Games that were added manually have
+    none in the database, so this is our best guess for them, usually where the executable is."""
+    directories = {}
     for game in get_games(filters={"installed": 1}):
-        paths = {game["directory"]} if game["directory"] else set()
-        config_path = LutrisConfig.get_game_config_path(game["configpath"])
-        if config_path:
-            try:
-                # Only this file is needed, and a LutrisConfig would read two more for each game
-                config = read_yaml_from_file(config_path)
-                paths.update(_iter_absolute_paths(config.get("game")))
-            except Exception as ex:
-                # Any damage to the file must not prevent removing games, including this one
-                logger.warning("Can't read the paths used by %s from %s: %s", game["name"], config_path, ex)
-        game_paths[game["id"]] = paths
-    return game_paths
+        try:
+            directories[game["id"]] = game["directory"] or Game(game["id"]).resolve_game_path()
+        except Exception as ex:
+            # A damaged config must not prevent removing games, including this one
+            logger.warning("Can't find the directory of %s: %s", game["name"], ex)
+    return directories
 
 
-def get_installed_games_in_directory(directory: str, game_paths: dict[str, set[str]] | None = None) -> set[str]:
-    """Return the IDs of the installed games that need 'directory' or anything under it; all of
-    these would break if 'directory' were deleted. To check several directories, pass the
-    result of get_installed_game_paths() so it's not computed again each time."""
-    if game_paths is None:
-        game_paths = get_installed_game_paths()
-
-    def is_inside(path: str) -> bool:
-        # The same directory can be reached by another path with a symlink
-        return path_contains(directory, path) or path_contains(directory, path, resolve_symlinks=True)
-
-    return {game_id for game_id, paths in game_paths.items() if any(is_inside(path) for path in paths)}
+def get_installed_games_in_directory(directory: str, game_directories: dict[str, str]) -> set[str]:
+    """Return the IDs of the games whose directory is 'directory' or anywhere under it; all of
+    these would go if 'directory' were deleted. This takes the result of
+    get_installed_game_directories(), so that checking several directories stays fast."""
+    return {
+        game_id
+        for game_id, game_directory in game_directories.items()
+        if game_directory and path_contains(directory, game_directory)
+    }
 
 
 @Gtk.Template(filename=os.path.join(datapath.get(), "ui", "uninstall-dialog.ui"))
@@ -162,10 +136,10 @@ class UninstallDialog(Gtk.Window):
         self.any_shared = False
         self.any_protected = False
 
-        installed_game_paths = get_installed_game_paths()
+        game_directories = get_installed_game_directories()
 
         def is_shared(directory: str) -> bool:
-            dir_users = get_installed_games_in_directory(directory, installed_game_paths)
+            dir_users = get_installed_games_in_directory(directory, game_directories)
             for g in self.games:
                 dir_users.discard(g.id)
             return bool(dir_users)
