@@ -31,7 +31,7 @@ DEFAULT_CHUNK_SIZE = 1024 * 512  # 512KB
 # so the speed shown follows the connection without jumping at every burst.
 SPEED_WINDOW_SECONDS = 5
 
-# Shared by all downloads, so parallel ones only inhibit suspending once.
+# This lets the screen turn off and lock on purpose, unlike the inhibitor for games.
 DOWNLOAD_SUSPEND_INHIBITOR = SuspendInhibitor("Downloading files")
 
 
