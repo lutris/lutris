@@ -124,6 +124,34 @@ class WinePrefixManager:
         elif system.path_exists(proton_user_dir) and not system.path_exists(wine_user_dir, check_symlinks=True):
             system.create_symlink(proton_user_dir, wine_user_dir)
 
+    def make_user_dir_real(self, is_proton: bool) -> None:
+        """Ensure that the profile that is about to be used is a real directory, and the other one
+        the link to it; create_user_symlinks() makes whichever existed first the real one.
+
+        Wine reports a link to a directory as a reparse point, and the sandbox of Chromium refuses
+        paths that contain one. So games and launchers with an embedded browser (CEF) fail to start
+        its processes if %USERPROFILE% is a link."""
+        used_dir = self.get_user_dir(default_user="steamuser" if is_proton else None)
+        other_dir = self.get_user_dir(default_user=None if is_proton else "steamuser")
+
+        # Leave everything alone but a link from one to the other: if both are real they have
+        # different files, and any other link was made by the user.
+        if not os.path.islink(used_dir) or os.path.islink(other_dir) or not os.path.isdir(other_dir):
+            return
+        if not os.path.exists(used_dir) or not os.path.samefile(used_dir, other_dir):
+            return
+
+        logger.info("Making %s the real user directory instead of %s", used_dir, other_dir)
+        # The files are never copied or deleted, only their directory is renamed. If this gets
+        # interrupted, one of the names is missing, and create_user_symlinks() adds it next time.
+        try:
+            os.unlink(used_dir)
+            os.rename(other_dir, used_dir)
+        except OSError as ex:
+            # The game may still work with the link, so this must not prevent the launch
+            logger.warning("Can't rename %s to %s: %s", other_dir, used_dir, ex)
+        self.create_user_symlinks()
+
     def get_registry_path(self, key):
         """Matches registry keys to a registry file
 
