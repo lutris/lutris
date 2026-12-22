@@ -173,9 +173,14 @@ class LutrisConfig:
 
     @property
     def game_config_path(self) -> str | None:
-        if not self.game_config_id:
+        return self.get_game_config_path(self.game_config_id)
+
+    @staticmethod
+    def get_game_config_path(game_config_id: str | None) -> str | None:
+        """Return the path of a game's config file, without the need to load it"""
+        if not game_config_id:
             return None
-        return os.path.join(settings.CONFIG_DIR, "games/%s.yml" % self.game_config_id)
+        return os.path.join(settings.CONFIG_DIR, "games/%s.yml" % game_config_id)
 
     def initialize_config(self) -> None:
         """Init and load config files"""
