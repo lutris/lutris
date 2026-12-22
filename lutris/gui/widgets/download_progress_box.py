@@ -145,6 +145,9 @@ class DownloadProgressBox(Gtk.Box):
                 self.emit("error", downloader.error)
             return False
         self.progressbar.set_fraction(progress)
+        if downloader.is_reconnecting and downloader.state == downloader.DOWNLOADING:
+            self._set_text(_("Download interrupted, retrying…"))
+            return True
         megabytes = 1024 * 1024
         progress_text = _("{downloaded} / {size} ({speed:0.2f}MB/s), {time} remaining").format(
             downloaded=human_size(downloader.downloaded_size),
