@@ -148,7 +148,6 @@ def keep_square(widget: Gtk.Widget) -> None:
             return GLib.SOURCE_CONTINUE  # not allocated yet
         width, height = round(bounds.get_width()), round(bounds.get_height())
         if width < height:
-            logger.debug("Widening %s from %dpx to %dpx", target.get_name(), width, height)
             target.set_size_request(height, -1)
         return GLib.SOURCE_REMOVE
 
