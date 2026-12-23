@@ -9,7 +9,7 @@ from lutris import settings
 from lutris.api import has_version_architecture, parse_version_architecture
 from lutris.gui.dialogs.delegates import InstallUIDelegate
 from lutris.runners import RunnerInstallationError
-from lutris.runners.runner import LEGACY_BACKUP_SUFFIX, Runner
+from lutris.runners.runner import INSTALL_FILE_LIST, LEGACY_BACKUP_SUFFIX, Runner
 from lutris.runtime import IGNORED_RUNNER_UPDATES_SECTION, RuntimeUpdater
 from lutris.util.steam_runtime import Runtime
 from lutris.util.test_config import setup_test_environment
@@ -22,6 +22,7 @@ ARCH = "x86_64"
 OLD_VERSION = "1.0"
 NEW_VERSION = "2.0"
 USER_FILE = "saves/slot1.sav"
+MIGRATED_FOLDER = "saves"
 
 
 class fakerunner(Runner):  # pylint: disable=invalid-name
@@ -30,6 +31,10 @@ class fakerunner(Runner):  # pylint: disable=invalid-name
 
     human_name = "Fake Runner"
     runner_executable = os.path.join(RUNNER_NAME, EXECUTABLE)
+    user_files_dir = ""
+
+    def get_legacy_user_files(self):
+        return {MIGRATED_FOLDER: os.path.join(self.user_files_dir, MIGRATED_FOLDER)} if self.user_files_dir else {}
 
 
 class ArchiveDelegate(InstallUIDelegate):
@@ -231,6 +236,63 @@ class TestRunnerVersions(TestCase):
         self.assertTrue(os.path.isfile(os.path.join(backup_path, USER_FILE)))
         self.assertTrue(os.path.isfile(os.path.join(backup_path, EXECUTABLE)))
         self.assertIsNone(self.runner.get_available_update())
+
+    def use_user_files_dir(self):
+        self.runner.user_files_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.runner.user_files_dir, ignore_errors=True)
+        return os.path.join(self.runner.user_files_dir, USER_FILE)
+
+    def test_update_moves_user_files_out_of_the_legacy_install(self):
+        self.make_legacy_install()
+        self.default_version_info = get_version_info(NEW_VERSION)
+        migrated_file = self.use_user_files_dir()
+
+        with patch("lutris.runners.runner.system.remove_folder"):
+            backup_path = self.runner.update(ArchiveDelegate(self.make_archive(NEW_VERSION)), backup_legacy=False)
+
+        self.assertIsNone(backup_path)
+        self.assertTrue(os.path.isfile(migrated_file))
+        self.assertEqual(os.listdir(self.runner_path), [f"{NEW_VERSION}-{ARCH}"])
+
+    def test_uninstall_moves_user_files_out_of_the_legacy_install(self):
+        self.make_legacy_install()
+        migrated_file = self.use_user_files_dir()
+
+        with patch("lutris.runners.runner.system.remove_folder") as remove_folder:
+            self.runner.uninstall()
+
+        remove_folder.assert_called_once()
+        self.assertTrue(os.path.isfile(migrated_file))
+        self.assertFalse(os.path.exists(os.path.join(self.runner_path, USER_FILE)))
+
+    def test_files_changed_since_install_are_found(self):
+        """Builds are deleted on updates and uninstalls, so runners mustn't keep files in them."""
+        self.default_version_info = get_version_info(NEW_VERSION)
+        self.runner.install(ArchiveDelegate(self.make_archive(NEW_VERSION)), version=NEW_VERSION)
+        build_dir = self.runner.get_build_dirs()[0]
+        self.assertEqual(sorted(os.listdir(build_dir)), [INSTALL_FILE_LIST, "bin"])
+        self.assertEqual(self.runner.get_files_changed_since_install(build_dir), [])
+
+        self.make_file(f"{NEW_VERSION}-{ARCH}", USER_FILE)
+
+        self.assertEqual(self.runner.get_files_changed_since_install(build_dir), [USER_FILE])
+        with (
+            patch("lutris.runners.runner.system.remove_folder"),
+            patch("lutris.runners.runner.logger.warning") as warning,
+        ):
+            self.runner.uninstall()
+        self.assertIn(USER_FILE, warning.call_args.args)
+
+    def test_builds_without_a_file_list_have_no_known_changes(self):
+        self.make_versioned_install(OLD_VERSION)
+        self.assertEqual(self.runner.get_files_changed_since_install(self.runner.get_build_dirs()[0]), [])
+
+    def test_build_dir_is_the_folder_of_the_build_in_use(self):
+        self.assertIsNone(self.runner.get_build_dir())
+        self.make_legacy_install()
+        self.assertEqual(self.runner.get_build_dir(), os.path.join(self.runner_path, "bin"))
+        self.make_versioned_install(NEW_VERSION)
+        self.assertEqual(self.runner.get_build_dir(), os.path.join(self.runner_path, f"{NEW_VERSION}-{ARCH}", "bin"))
 
     def test_update_without_backup_trashes_the_legacy_install(self):
         self.make_legacy_install()
