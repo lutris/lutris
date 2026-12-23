@@ -1,6 +1,10 @@
-lutris (0.5.24) jammy; urgency=medium
+lutris (0.6.0) jammy; urgency=medium
 
   * Port the user interface to GTK 4; Lutris now requires GTK 4 and WebKitGTK 6.0
+  * Run native games and runners in Steam Linux Runtime containers, replacing the Ubuntu 18.04 based
+    runtime; the runtime is chosen with the new 'Runtime' system option
+  * Download the additional libraries a game declares with the new 'Libraries' system option
+  * Keep runners in versioned folders and offer their updates along with the runtime updates
   * Add an editor for launch configs to the Game Options tab of the game configuration
   * Add personal notes to games
   * Hide Flatpak emulators and other runners installed outside of Lutris until you choose to use them;

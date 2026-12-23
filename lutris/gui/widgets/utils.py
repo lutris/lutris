@@ -130,6 +130,31 @@ def get_widget_children(widget: Gtk.Widget | None, child_type: type[TChildWidget
     return children
 
 
+def keep_square(widget: Gtk.Widget) -> None:
+    """Widens an icon-only button to its height once it has been laid out. A
+    header bar stretches its buttons to the height of its tallest child, and
+    themes do not always make them as wide as that, which CSS can't express."""
+
+    # A menu button is only a container; the button that gets drawn is its child.
+    target = widget.get_first_child() if isinstance(widget, Gtk.MenuButton) else widget
+    if target is None:
+        return
+
+    def on_tick(_widget: Gtk.Widget, _frame_clock: Gdk.FrameClock) -> bool:
+        # The bounds cover the padding and border, as does the size request;
+        # get_width() and get_height() would give the content size only.
+        computed, bounds = target.compute_bounds(target)
+        if not computed or not target.get_height():
+            return GLib.SOURCE_CONTINUE  # not allocated yet
+        width, height = round(bounds.get_width()), round(bounds.get_height())
+        if width < height:
+            logger.debug("Widening %s from %dpx to %dpx", target.get_name(), width, height)
+            target.set_size_request(height, -1)
+        return GLib.SOURCE_REMOVE
+
+    target.add_tick_callback(on_tick)
+
+
 def open_uri(uri: str) -> None:
     """Opens a local or remote URI with the default application"""
     system.spawn(["xdg-open", uri])

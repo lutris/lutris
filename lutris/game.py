@@ -856,7 +856,11 @@ class Game:
                     raise error
                 self.configure_game(launch_ui_delegate)
 
-            jobs.AsyncCall(self.runner.prelaunch, configure_game)
+            def prelaunch() -> None:
+                self.runner.install_libraries()
+                self.runner.prelaunch()
+
+            jobs.AsyncCall(prelaunch, configure_game)
 
         launch_ui_delegate.wait_for_component_updates(self, proceed)
         return True
