@@ -30,10 +30,10 @@ class TestGamesInDirectory(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def add_game(self, slug, directory, installed=1, **game_config):
+    def add_game(self, slug, directory, installed=1, runner="linux", **game_config):
         configpath = write_game_config(slug, {"game": game_config}) if game_config else ""
         game_id = add_game(
-            name=slug, slug=slug, runner="linux", directory=directory, installed=installed, configpath=configpath
+            name=slug, slug=slug, runner=runner, directory=directory, installed=installed, configpath=configpath
         )
         self.addCleanup(delete_game, game_id)
         return game_id
@@ -59,6 +59,19 @@ class TestGamesInDirectory(TestCase):
         self.add_game("elsewhere", "", exe="/mnt/games-old/game", args="/mnt/games/manual")
         self.add_game("uninstalled", "", installed=0, exe="/mnt/games/uninstalled/game")
         self.assertEqual(self.get_games_in("/mnt/games"), {manual})
+
+    def test_ignores_relative_paths(self):
+        """We can't tell what these are relative to, but paths under ~ are fine"""
+        relative = self.add_game("relative", "", exe="drive_c/Games/relative/game.exe")
+        home = self.add_game("home", "", exe="~/Games/home/game")
+        directories = get_installed_game_directories()
+        self.assertNotIn(relative, directories)
+        self.assertEqual(directories[home], os.path.expanduser("~/Games/home"))
+
+    def test_ignores_runners_that_give_no_path(self):
+        """ScummVM's game_path is None, not "", when the config has no path"""
+        game_id = self.add_game("scummvm", "", runner="scummvm", game_id="monkey")
+        self.assertNotIn(game_id, get_installed_game_directories())
 
     def test_broken_config_is_ignored(self):
         game_id = self.add_game("intact", "/mnt/games/intact")

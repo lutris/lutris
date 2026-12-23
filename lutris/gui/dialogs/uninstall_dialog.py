@@ -23,14 +23,20 @@ from lutris.util.system import get_disk_size, is_removeable, path_contains
 
 def get_installed_game_directories() -> dict[str, str]:
     """Return the directory of each installed game by its ID. Games that were added manually have
-    none in the database, so this is our best guess for them, usually where the executable is."""
+    none in the database, so this is our best guess for them, usually where the executable is.
+    Relative paths are left out, as we can't tell what they are relative to."""
     directories = {}
     for game in get_games(filters={"installed": 1}):
         try:
-            directories[game["id"]] = game["directory"] or Game(game["id"]).resolve_game_path()
+            directory = game["directory"] or Game(game["id"]).resolve_game_path()
         except Exception as ex:
             # A damaged config must not prevent removing games, including this one
-            logger.warning("Can't find the directory of %s: %s", game["name"], ex)
+            logger.exception("Can't find the directory of %s: %s", game["name"], ex)
+            continue
+        # Some runners give None, not "", when they don't know
+        directory = os.path.expanduser(directory or "")
+        if os.path.isabs(directory):
+            directories[game["id"]] = directory
     return directories
 
 
