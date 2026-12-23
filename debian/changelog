@@ -19,6 +19,7 @@ lutris (0.6.0) jammy; urgency=medium
   * Keep the settings, saves and BIOS files of MAME, RetroArch and Supermodel in their own folders
     (~/.mame, ~/.config/retroarch, ~/.config/supermodel and ~/.local/share/supermodel) instead of the
     runner's folder, which is deleted on updates; files left there by earlier versions are moved
+  * Remove the Redream runner; its games now use the Flycast libretro core
   * Drop the python-magic and protobuf dependencies
   * Keep the previous service library when reloading it fails
   * Keep GOG credentials when the token can't be refreshed because GOG is unreachable
