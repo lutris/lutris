@@ -3,10 +3,11 @@ import os
 from gettext import gettext as _
 
 # Lutris Modules
-from lutris import settings
 from lutris.exceptions import MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
+
+CORE_LIBRARY = "libmupen64plus.so.2"
 
 
 class mupen64plus(Runner):
@@ -32,12 +33,27 @@ class mupen64plus(Runner):
         {"option": "hideosd", "type": "bool", "label": _("Hide OSD"), "default": True},
     ]
 
-    @property
-    def working_dir(self):
-        return os.path.join(settings.RUNNER_DIR, "mupen64plus")
+    def get_build_arguments(self) -> list[str]:
+        """Point Mupen64Plus to its core library, its plugins and its data files, which it
+        would otherwise look for in the working directory. It keeps the user's files in
+        ~/.config/mupen64plus and ~/.local/share/mupen64plus on its own."""
+        build_dir = self.get_build_dir()
+        if not build_dir:
+            # Another Mupen64Plus (e.g. the one of the system) finds its own files.
+            return []
+        return [
+            # The paths of a build are not for the config file, which outlives it
+            "--nosaveoptions",
+            "--corelib",
+            os.path.join(build_dir, CORE_LIBRARY),
+            "--plugindir",
+            build_dir,
+            "--datadir",
+            build_dir,
+        ]
 
     def play(self):
-        arguments = self.get_command()
+        arguments = self.get_command() + self.get_build_arguments()
         if self.runner_config.get("hideosd"):
             arguments.append("--noosd")
         else:

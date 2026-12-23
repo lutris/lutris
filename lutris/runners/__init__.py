@@ -29,6 +29,7 @@ __all__ = [
     "shadps4",
     "snes9x",
     "steam",
+    "supermodel",
     "vice",
     "vita3k",
     "web",
