@@ -21,13 +21,27 @@ from lutris.util.strings import get_natural_sort_key, gtk_safe, human_size
 from lutris.util.system import get_disk_size, is_removeable, path_contains
 
 
-def get_installed_games_in_directory(directory: str) -> set[str]:
-    """Return the IDs of the installed games whose directory is 'directory' or anywhere
-    under it; all of these would go if 'directory' were deleted."""
+def get_installed_game_directories() -> dict[str, str]:
+    """Return the directory of each installed game by its ID. Games that were added manually have
+    none in the database, so this is our best guess for them, usually where the executable is."""
+    directories = {}
+    for game in get_games(filters={"installed": 1}):
+        try:
+            directories[game["id"]] = game["directory"] or Game(game["id"]).resolve_game_path()
+        except Exception as ex:
+            # A damaged config must not prevent removing games, including this one
+            logger.warning("Can't find the directory of %s: %s", game["name"], ex)
+    return directories
+
+
+def get_installed_games_in_directory(directory: str, game_directories: dict[str, str]) -> set[str]:
+    """Return the IDs of the games whose directory is 'directory' or anywhere under it; all of
+    these would go if 'directory' were deleted. This takes the result of
+    get_installed_game_directories(), so that checking several directories stays fast."""
     return {
-        game["id"]
-        for game in get_games(filters={"installed": 1})
-        if game["directory"] and path_contains(directory, game["directory"])
+        game_id
+        for game_id, game_directory in game_directories.items()
+        if game_directory and path_contains(directory, game_directory)
     }
 
 
@@ -122,8 +136,10 @@ class UninstallDialog(Gtk.Window):
         self.any_shared = False
         self.any_protected = False
 
+        game_directories = get_installed_game_directories()
+
         def is_shared(directory: str) -> bool:
-            dir_users = get_installed_games_in_directory(directory)
+            dir_users = get_installed_games_in_directory(directory, game_directories)
             for g in self.games:
                 dir_users.discard(g.id)
             return bool(dir_users)
