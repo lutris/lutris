@@ -21,7 +21,6 @@ __all__ = [
     "osmose",
     "pcsx2",
     "pico8",
-    "redream",
     "reicast",
     "rpcs3",
     "ryujinx",
