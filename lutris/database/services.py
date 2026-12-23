@@ -44,6 +44,26 @@ class ServiceGameCollection:
         return results[0]
 
     @classmethod
+    def link_service_game(cls, service: str, appid: str, lutris_slug: str) -> None:
+        """Update a service game to point to a Lutris game slug."""
+        sql.db_update(
+            settings.DB_PATH,
+            "service_games",
+            {"lutris_slug": lutris_slug},
+            conditions={"appid": appid, "service": service},
+        )
+
+    @classmethod
+    def link_lutris_game(cls, service: str, appid: str, lutris_game_id: str) -> None:
+        """Update a Lutris game to point to a service game."""
+        sql.db_update(
+            settings.DB_PATH,
+            "games",
+            {"service": service, "service_id": appid},
+            conditions={"id": lutris_game_id},
+        )
+        
+    @classmethod
     def replace_for_service(cls, service: str, games: Sequence[DBServiceGame]) -> None:
         """Replace everything stored for a service with `games`, in a single transaction, so
         that it either all happens or nothing does. Each game is a row as returned by
