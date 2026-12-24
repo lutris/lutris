@@ -301,15 +301,15 @@ class GameSearch(BaseSearch):
     def get_duration_predicate(self, value_function: Callable, tokens: TokenReader, tag: str) -> SearchPredicate:
         def match_greater_playtime(db_game):
             game_playtime = value_function(db_game)
-            return game_playtime and game_playtime > duration
+            return game_playtime is not None and game_playtime > duration
 
         def match_lesser_playtime(db_game):
             game_playtime = value_function(db_game)
-            return game_playtime and game_playtime < duration
+            return game_playtime is not None and game_playtime < duration
 
         def match_playtime(db_game):
             game_playtime = value_function(db_game)
-            return game_playtime and duration_parts.matches(game_playtime)
+            return game_playtime is not None and duration_parts.matches(game_playtime)
 
         operator = tokens.peek_token()
         if operator == ">":

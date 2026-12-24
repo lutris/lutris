@@ -23,15 +23,12 @@ from lutris.util.strings import time_ago
 class AccountsBox(BaseConfigBox):
     def __init__(self):
         super().__init__()
-        self.add(self.get_section_label(_("Lutris")))
-        frame = Gtk.Frame(visible=True, shadow_type=Gtk.ShadowType.ETCHED_IN)
-        frame.get_style_context().add_class("info-frame")
-        self.bullshit_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, visible=True)
-        self.pack_start(frame, False, False, 0)
+        self.append(self.get_section_label(_("Lutris")))
+        self.lutris_frame = Gtk.Frame()
+        self.lutris_frame.add_css_class("info-frame")
+        self.append(self.lutris_frame)
 
-        self.lutris_options = self.get_lutris_options()
-        self.bullshit_box.add(self.lutris_options)
-        frame.add(self.bullshit_box)
+        self.lutris_frame.set_child(self.get_lutris_options())
 
         self.library_syncing_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.library_synced_registration = EMPTY_NOTIFICATION_REGISTRATION
@@ -44,20 +41,22 @@ class AccountsBox(BaseConfigBox):
         self.sync_frame = self._get_framed_options_list_box([self.sync_box])
         self.sync_frame.set_visible(settings.read_bool_setting("library_sync_enabled", True))
 
-        self.pack_start(self.sync_frame, False, False, 0)
+        self.append(self.sync_frame)
 
-        self.add(self.get_section_label(_("Steam accounts")))
-        self.add(
+        self.append(self.get_section_label(_("Steam accounts")))
+        self.append(
             self.get_description_label(
                 _("Select which Steam account is used for Lutris integration and creating Steam shortcuts.")
             )
         )
-        self.frame = Gtk.Frame(visible=True, shadow_type=Gtk.ShadowType.ETCHED_IN)
-        self.frame.get_style_context().add_class("info-frame")
-        self.pack_start(self.frame, False, False, 0)
+        self.frame = Gtk.Frame()
+        self.frame.add_css_class("info-frame")
+        self.append(self.frame)
 
-        self.accounts_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=True)
-        self.frame.add(self.accounts_box)
+        self.accounts_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6
+        )
+        self.frame.set_child(self.accounts_box)
 
     def on_realize(self, _widget):
         self.library_syncing_registration = LOCAL_LIBRARY_SYNCING.register(self.on_local_library_syncing)
@@ -81,16 +80,17 @@ class AccountsBox(BaseConfigBox):
     def get_user_box(self):
         user_info = read_user_info()
 
-        user_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, visible=True)
+        user_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 
-        label = Gtk.Label(visible=True)
-        label.set_alignment(0, 0.5)
+        label = Gtk.Label()
+        label.set_halign(Gtk.Align.START)
         if user_info:
             label.set_markup(_("Connected as <b>%s</b>") % user_info["username"])
         else:
             label.set_markup(_("Not connected"))
         self.space_widget(label)
-        user_box.pack_start(label, True, True, 0)
+        label.set_hexpand(True)
+        user_box.append(label)
 
         if user_info:
             button_text = _("Logout")
@@ -98,28 +98,28 @@ class AccountsBox(BaseConfigBox):
         else:
             button_text = _("Login")
             button_handler = self.on_login_clicked
-        button = Gtk.Button(button_text, visible=True)
+        button = Gtk.Button(label=button_text)
         button.connect("clicked", button_handler)
         self.space_widget(button)
-        user_box.pack_start(button, False, False, 0)
+        user_box.append(button)
         return user_box
 
     def get_lutris_options(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=True)
-        box.add(self.get_user_box())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(self.get_user_box())
 
-        sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, visible=True)
-        sync_label = Gtk.Label(label=_("Keep your game library synced with Lutris.net"), visible=True)
-        sync_switch = Gtk.Switch(visible=True)
+        sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        sync_label = Gtk.Label(label=_("Keep your game library synced with Lutris.net"))
+        sync_switch = Gtk.Switch()
         sync_switch.set_active(settings.read_bool_setting("library_sync_enabled", default=True))
         sync_switch.connect("state-set", self.on_sync_state_set)
-        sync_box.pack_start(sync_label, False, False, 0)
-        sync_box.pack_end(sync_switch, False, False, 0)
+        sync_box.append(sync_label)
+        sync_box.append(sync_switch)
         self.space_widget(sync_box, bottom=0)
-        box.add(sync_box)
+        box.append(sync_box)
 
-        label = Gtk.Label(visible=True)
-        label.set_alignment(0, 0.5)
+        label = Gtk.Label()
+        label.set_halign(Gtk.Align.START)
         label.set_markup(
             _(
                 "<i>This will send play time, last played, runner, platform \n"
@@ -128,46 +128,45 @@ class AccountsBox(BaseConfigBox):
             )
         )
         self.space_widget(label, top=0)
-        box.add(label)
+        box.append(label)
 
         return box
 
     def populate_steam_accounts(self):
-        main_radio_button = None
         active_steam_account = settings.read_setting(STEAM_ACCOUNT_SETTING)
 
         steam_users = get_steam_users()
+        if not steam_users:
+            no_account_label = Gtk.Label(label=_("No Steam account found"))
+            no_account_label.set_hexpand(True)
+            self.accounts_box.append(no_account_label)
+            return
+
+        none_button = Gtk.CheckButton(label=_("None"), halign=Gtk.Align.START)
+        none_button.set_active(not active_steam_account)
+        none_button.connect("toggled", self.on_steam_account_toggled, "")
+        none_button.set_hexpand(True)
+        self.accounts_box.append(none_button)
+
         for account in steam_users:
             steamid64 = account["steamid64"]
             name = account.get("PersonaName") or f"#{steamid64}"
-            radio_button = Gtk.RadioButton.new_with_label_from_widget(main_radio_button, name)
-            self.space_widget(radio_button)
-            radio_button.show()
+            radio_button = Gtk.CheckButton(label=name, halign=Gtk.Align.START)
+            radio_button.set_group(none_button)
             radio_button.set_active(active_steam_account == steamid64)
             radio_button.connect("toggled", self.on_steam_account_toggled, steamid64)
-            self.accounts_box.pack_start(radio_button, True, True, 0)
-            if not main_radio_button:
-                main_radio_button = radio_button
-        if not steam_users:
-            self.accounts_box.pack_start(
-                self.space_widget(Gtk.Label(label=_("No Steam account found"), visible=True)),
-                True,
-                True,
-                0,
-            )
+            radio_button.set_hexpand(True)
+            self.accounts_box.append(radio_button)
 
     def rebuild_lutris_options(self):
-        self.bullshit_box.remove(self.lutris_options)
-        self.lutris_options.destroy()
-        self.lutris_options = self.get_lutris_options()
-        self.bullshit_box.add(self.lutris_options)
+        self.lutris_frame.set_child(self.get_lutris_options())
 
     def on_logout_clicked(self, _widget):
         disconnect()
         self.rebuild_lutris_options()
 
     def on_login_clicked(self, _widget):
-        login_dialog = ClientLoginDialog(parent=self.get_toplevel())
+        login_dialog = ClientLoginDialog(parent=self.get_root())
         login_dialog.connect("connected", self.on_connect_response)
 
     def on_connect_response(self, _dialog, bliblu):
@@ -192,7 +191,8 @@ class AccountsBox(BaseConfigBox):
 
     def on_steam_account_toggled(self, radio_button, steamid64):
         """Handler for switching the active Steam account."""
-        settings.write_setting(STEAM_ACCOUNT_SETTING, steamid64)
+        if radio_button.get_active():
+            settings.write_setting(STEAM_ACCOUNT_SETTING, steamid64)
 
     def on_sync_state_set(self, switch, state):
         if not settings.read_setting("last_library_sync_at"):

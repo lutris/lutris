@@ -3,7 +3,7 @@ import importlib
 from lutris import settings
 from lutris.util.log import logger
 
-MIGRATION_VERSION = 20  # Never decrease this number
+MIGRATION_VERSION = 21  # Never decrease this number
 
 # Replace deprecated migrations with empty lists
 MIGRATIONS = [
@@ -27,6 +27,7 @@ MIGRATIONS = [
     ["retrieve_discord_appids"],
     ["migrate_multi_system_runners_to_use_platform_dict"],
     ["migrate_sidebar_visibility"],
+    ["redream_to_flycast"],
 ]
 
 

@@ -2,9 +2,9 @@
 
 import os
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar, cast
 
-import cairo
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 from lutris import settings
@@ -65,40 +65,93 @@ def get_widget_window(widget: Gtk.Widget | None) -> Gtk.Window | None:
         return None
 
 
+def reraise_window(window: Gtk.Window) -> None:
+    """Presents a window that is already open, to bring it forward and give it the focus.
+
+    On Wayland, present() has GDK tell Mutter which surface it believes has keyboard
+    focus, and Mutter focuses the window only if that surface is under the pointer.
+
+    After a click on a menu that has closed already, GDK still believes the menu
+    has keyboard focus; it has not yet read Mutter's message that focus returned
+    to the menu's window. A 1ms timeout lets the main loop poll for that message
+    (an idle would run too soon), so GDK names that window instead. This still fails
+    if the menu item was outside the window, so a menu that can lead here should stay
+    open until its callback returns, as ContextualMenu does.
+
+    We detect a closed menu by GDK's pointer surface, which is equally stale."""
+    seat = window.get_display().get_default_seat()
+    pointer = seat.get_pointer() if seat else None
+    pointer_surface = pointer.get_surface_at_position()[0] if pointer else None
+    if pointer_surface and pointer_surface.get_mapped():
+        window.present()
+    else:
+        GLib.timeout_add(1, window.present)  # returns None, so this runs just once
+
+
 def set_cursor_by_name(widget: Gtk.Widget, name: str | None) -> None:
     """Applies the named cursor to a widget; if 'name' is None the widget reverts to
-    its default cursor. Does nothing if the widget has not been realized, or if the cursor
-    theme in use has no cursor of that name; Gdk.Cursor.new_from_name() returns NULL then,
-    which PyGObject reports as a TypeError."""
-    gdk_window = widget.get_window()
-    if not gdk_window:
-        return
+    its default cursor.
 
+    Gdk.Cursor.new_from_name() is documented to return NULL when the cursor theme has no
+    cursor of that name, which PyGObject reports as None or as a TypeError depending on how
+    the constructor is bound; that is what crashed GTK 3 on hover (#6868). GTK 4 resolves the
+    name lazily at render time and hands back a cursor object for any name, so the guard
+    below rarely fires now - but it stays, so the policy lives in one place rather than at
+    each call site, as it did before it was lost once already."""
     cursor = None
     if name:
         try:
-            cursor = Gdk.Cursor.new_from_name(widget.get_display(), name)
+            cursor = Gdk.Cursor.new_from_name(name)
         except TypeError:
+            cursor = None
+
+        if cursor is None:
             logger.warning("The cursor '%s' is not available in the current cursor theme.", name)
             return
 
-    gdk_window.set_cursor(cursor)
+    widget.set_cursor(cursor)
 
 
 TChildWidget = TypeVar("TChildWidget", bound=Gtk.Widget)
 
 
 def get_widget_children(widget: Gtk.Widget | None, child_type: type[TChildWidget] | None = None) -> list[TChildWidget]:
-    """Returns the children of any widget; non-containers have no children
-    and returns an empty list. This can filter out a specific type of child widget if child_type
+    """Returns the children of any widget by iterating with get_first_child()/get_next_sibling().
+    This can filter out a specific type of child widget if child_type
     is not None, but otherwise it returns all children."""
-    if isinstance(widget, Gtk.Container):
-        if child_type:
-            return [w for w in widget.get_children() if isinstance(w, child_type)]
-        else:
-            return list(cast(Iterable[TChildWidget], widget.get_children()))
-    else:
+    if widget is None:
         return []
+    children: list[TChildWidget] = []
+    child = widget.get_first_child()
+    while child is not None:
+        if child_type is None or isinstance(child, child_type):
+            children.append(cast(TChildWidget, child))
+        child = child.get_next_sibling()
+    return children
+
+
+def keep_square(widget: Gtk.Widget) -> None:
+    """Widens an icon-only button to its height once it has been laid out. A
+    header bar stretches its buttons to the height of its tallest child, and
+    themes do not always make them as wide as that, which CSS can't express."""
+
+    # A menu button is only a container; the button that gets drawn is its child.
+    target = widget.get_first_child() if isinstance(widget, Gtk.MenuButton) else widget
+    if target is None:
+        return
+
+    def on_tick(_widget: Gtk.Widget, _frame_clock: Gdk.FrameClock) -> bool:
+        # The bounds cover the padding and border, as does the size request;
+        # get_width() and get_height() would give the content size only.
+        computed, bounds = target.compute_bounds(target)
+        if not computed or not target.get_height():
+            return GLib.SOURCE_CONTINUE  # not allocated yet
+        width, height = round(bounds.get_width()), round(bounds.get_height())
+        if width < height:
+            target.set_size_request(height, -1)
+        return GLib.SOURCE_REMOVE
+
+    target.add_tick_callback(on_tick)
 
 
 def open_uri(uri: str) -> None:
@@ -129,54 +182,104 @@ def get_image_file_extension(path: str) -> str | None:
     return None
 
 
-def get_surface_size(surface: cairo.ImageSurface) -> tuple[float, float]:
-    """Returns the size of a surface, accounting for the device scale;
-    the surface's get_width() and get_height() are in physical pixels."""
-    device_scale_x, device_scale_y = surface.get_device_scale()
-    width = surface.get_width() / device_scale_x
-    height = surface.get_height() / device_scale_y
-    return width, height
+@dataclass(init=False, slots=True)
+class ScaledTexture:
+    """A pixbuf scaled to fit a target size at a given device scale, uploaded
+    to the GPU as a ``Gdk.Texture``.
 
-
-def get_scaled_surface_by_path(
-    path: str, size: tuple[float, float], device_scale: float, preserve_aspect_ratio: bool = True
-) -> cairo.ImageSurface | None:
-    """Returns a Cairo surface containing the image at the path given. It has the size indicated.
-
-    You specify the device_scale, and the bitmap is generated at an enlarged size accordingly,
-    but with the device scale of the surface also set; in this way a high-DPI image can be
-    rendered conveniently.
-
-    If you pass True for preserve_aspect_ratio, the aspect ratio of the image is preserved,
-    but will be no larger than the size (times the device_scale).
-
-    If there's no file at the path, or it is empty, this function returns None.
+    ``corner_is_bright`` is True when the bottom-right corner region of the
+    scaled pixbuf has all RGB(A) channels at 128 or above at the sampled
+    pixels; callers use it to pick badge contrast colours. It is always False
+    when the caller does not supply a ``corner_size_physical``.
     """
-    pixbuf = get_pixbuf_by_path(path)
-    if not pixbuf:
-        return None
 
-    pixbuf_width = pixbuf.get_width()
-    pixbuf_height = pixbuf.get_height()
+    texture: Gdk.Texture
+    logical_size: tuple[float, float]
+    corner_is_bright: bool
 
-    scale_x = (size[0] / pixbuf_width) * device_scale
-    scale_y = (size[1] / pixbuf_height) * device_scale
+    def __init__(
+        self,
+        pixbuf: GdkPixbuf.Pixbuf,
+        size: tuple[float, float],
+        device_scale: float,
+        preserve_aspect_ratio: bool = True,
+        corner_size_physical: tuple[int, int] | None = None,
+    ) -> None:
+        pixbuf_width = pixbuf.get_width()
+        pixbuf_height = pixbuf.get_height()
 
-    if preserve_aspect_ratio:
-        scale_x = min(scale_x, scale_y)
-        scale_y = scale_x
+        scale_x = (size[0] / pixbuf_width) * device_scale
+        scale_y = (size[1] / pixbuf_height) * device_scale
 
-    pixel_width = round(pixbuf_width * scale_x)
-    pixel_height = round(pixbuf_height * scale_y)
+        if preserve_aspect_ratio:
+            scale_x = min(scale_x, scale_y)
+            scale_y = scale_x
 
-    surface = cairo.ImageSurface(cairo.Format.ARGB32, pixel_width, pixel_height)  # pylint:disable=no-member
-    cr = cairo.Context(surface)  # pylint:disable=no-member
-    cr.scale(scale_x, scale_y)
-    Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
-    cr.get_source().set_extend(cairo.Extend.PAD)  # pylint: disable=no-member
-    cr.paint()
-    surface.set_device_scale(device_scale, device_scale)
-    return surface
+        pixel_width = max(1, round(pixbuf_width * scale_x))
+        pixel_height = max(1, round(pixbuf_height * scale_y))
+
+        if pixel_width != pixbuf_width or pixel_height != pixbuf_height:
+            scaled = pixbuf.scale_simple(pixel_width, pixel_height, GdkPixbuf.InterpType.BILINEAR)
+            if scaled is None:
+                raise RuntimeError(f"Unable to scale pixbuf to {pixel_width}x{pixel_height}")
+        else:
+            scaled = pixbuf
+
+        corner_is_bright = False
+        if corner_size_physical and corner_size_physical[0] > 0 and corner_size_physical[1] > 0:
+            corner_is_bright = self._is_bright_pixbuf_corner(scaled, corner_size_physical)
+
+        self.texture = Gdk.Texture.new_for_pixbuf(scaled)
+        self.logical_size = (pixel_width / device_scale, pixel_height / device_scale)
+        self.corner_is_bright = corner_is_bright
+
+    @classmethod
+    def from_path(
+        cls,
+        path: str,
+        size: tuple[float, float],
+        device_scale: float,
+        preserve_aspect_ratio: bool = True,
+        corner_size_physical: tuple[int, int] | None = None,
+    ) -> "ScaledTexture | None":
+        """Load an image file and return it as a ``ScaledTexture`` fitted to
+        ``size`` at ``device_scale``. Returns ``None`` if the file is missing or
+        the pixbuf can't be loaded; raises if scaling fails."""
+        pixbuf = get_pixbuf_by_path(path)
+        if not pixbuf:
+            return None
+        return cls(pixbuf, size, device_scale, preserve_aspect_ratio, corner_size_physical)
+
+    @staticmethod
+    def _is_bright_pixbuf_corner(pixbuf: GdkPixbuf.Pixbuf, corner_size: tuple[int, int]) -> bool:
+        """Tests four pixels in the bottom-right corner region of the pixbuf. Returns True if
+        all sampled pixels have every colour channel (and alpha, if present) at 128 or above.
+        This matches the surface-based heuristic previously used for badge contrast."""
+        corner_w, corner_h = corner_size
+        pixel_w = pixbuf.get_width()
+        pixel_h = pixbuf.get_height()
+        n_channels = pixbuf.get_n_channels()
+        rowstride = pixbuf.get_rowstride()
+        data = pixbuf.get_pixels()
+
+        # Clamp number of channels to at most 4 (RGB or RGBA). Pixbufs are 8 bits per sample.
+        check_channels = min(n_channels, 4)
+
+        def is_bright(x: int, y: int) -> bool:
+            if not (0 <= x < pixel_w and 0 <= y < pixel_h):
+                return False
+            offset = y * rowstride + x * n_channels
+            for i in range(check_channels):
+                if data[offset + i] < 128:
+                    return False
+            return True
+
+        return (
+            is_bright(pixel_w - 1, pixel_h - 1)
+            and is_bright(pixel_w - corner_w, pixel_h - 1)
+            and is_bright(pixel_w - 1, pixel_h - corner_h)
+            and is_bright(pixel_w - corner_w, pixel_h - corner_h)
+        )
 
 
 def get_default_icon_path(size: tuple[int, int]) -> str:
@@ -232,7 +335,10 @@ def has_stock_icon(name: str) -> bool:
     if not name:
         return False
 
-    theme = Gtk.IconTheme.get_default()
+    display = Gdk.Display.get_default()
+    if not display:
+        return False
+    theme = Gtk.IconTheme.get_for_display(display)
     return theme.has_icon(name)
 
 
@@ -279,35 +385,26 @@ def get_runtime_icon_path(icon_name: str) -> str | None:
     return None
 
 
-def convert_to_background(background_path: str, target_size: tuple[int, int] = (320, 1080)) -> "Image.Image":
-    """Converts an image to a pane background"""
-    coverart = Image.open(background_path)
-    coverart = coverart.convert("RGBA")
+def get_runtime_icon_image(icon_name: str, fallback_stock_icon_name: str | None = None) -> Gtk.Image:
+    """Returns a Gtk.Image of an icon for a runtime or service; the image has the
+    default icon size. If the icon can't be found, we'll fall back onto another,
+    stock icon. If you don't supply one (or it's not available) we'll fall back
+    further to 'package-x-generic-symbolic'; we always give you something."""
+    path = get_runtime_icon_path(icon_name)
+    if path:
+        pixbuf = get_pixbuf_by_path(path, ICON_SIZE)
+        if pixbuf:
+            texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+            icon = Gtk.Image.new_from_paintable(texture)
+            icon.set_pixel_size(ICON_SIZE[0])
+            return icon
 
-    target_width, target_height = target_size
-    image_height = int(target_height * 0.80)  # 80% of the mask is visible
-    orig_width, orig_height = coverart.size
+    if not fallback_stock_icon_name or not has_stock_icon(fallback_stock_icon_name):
+        fallback_stock_icon_name = "package-x-generic-symbolic"
 
-    # Resize and crop coverart
-    width = int(orig_width * (image_height / orig_height))
-    offset = int((width - target_width) / 2)
-    coverart = coverart.resize((width, image_height), resample=Image.Resampling.BICUBIC)
-    coverart = coverart.crop((offset, 0, target_width + offset, image_height))
-
-    # Resize canvas of coverart by putting transparent pixels on the bottom
-    coverart_bg = Image.new("RGBA", (target_width, target_height), (0, 0, 0, 0))
-    coverart_bg.paste(coverart, (0, 0, target_width, image_height))
-
-    # Apply a tint to the base image
-    # tint = Image.new('RGBA', (target_width, target_height), (0, 0, 0, 255))
-    # coverart = Image.blend(coverart, tint, 0.6)
-
-    # Paste coverart on transparent image while applying a gradient mask
-    background = Image.new("RGBA", (target_width, target_height), (0, 0, 0, 0))
-    mask = Image.open(os.path.join(datapath.get(), "media/mask.png"))
-    background.paste(coverart_bg, mask=mask)
-
-    return background
+    icon = Gtk.Image.new_from_icon_name(fallback_stock_icon_name)
+    icon.set_icon_size(Gtk.IconSize.LARGE)
+    return icon
 
 
 def thumbnail_image(base_image: "Image.Image", target_size: tuple[int, int]) -> "Image.Image":
@@ -343,7 +440,11 @@ def paste_overlay(base_image: "Image.Image", overlay_image: "Image.Image", posit
 
 def load_icon_theme() -> None:
     """Add the lutris icon folder to the default theme"""
-    icon_theme = Gtk.IconTheme.get_default()
+    display = Gdk.Display.get_default()
+    if not display:
+        return
+    icon_theme = Gtk.IconTheme.get_for_display(display)
     local_theme_path = os.path.join(settings.RUNTIME_DIR, "icons")
-    if local_theme_path not in icon_theme.get_search_path():
-        icon_theme.prepend_search_path(local_theme_path)
+    search_path = icon_theme.get_search_path()
+    if not search_path or local_theme_path not in search_path:
+        icon_theme.add_search_path(local_theme_path)

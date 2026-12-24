@@ -7,6 +7,7 @@ from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.game import GAME_UPDATED, Game
 from lutris.gui.dialogs import QuestionDialog, SavableModelessDialog
+from lutris.gui.widgets.utils import get_widget_children
 from lutris.util.strings import get_natural_sort_key
 
 
@@ -25,42 +26,45 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         self.category_games = {
             game_id: Game(game_id) for game_id in categories_db.get_game_ids_for_categories([self.category])
         }
-        self.grid = Gtk.Grid()
+        self.checkbox_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 
         self.set_default_size(500, 350)
 
         self.vbox.set_homogeneous(False)
         self.vbox.set_spacing(10)
-        name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, vexpand=False)
         name_label = Gtk.Label(label=_("Name"))
         self.name_entry = Gtk.Entry()
         self.name_entry.set_text(self.category)
-        name_box.pack_start(name_label, False, False, 0)
-        name_box.pack_start(self.name_entry, True, True, 0)
+        name_box.append(name_label)
+        self.name_entry.set_hexpand(True)
+        self.name_entry.set_vexpand(True)
+        name_box.append(self.name_entry)
 
-        self.vbox.pack_start(name_box, False, False, 0)
-        self.vbox.pack_start(self._create_games_checkboxes(), True, True, 0)
+        self.vbox.append(name_box)
+        games_checkboxes = self._create_games_checkboxes()
+        games_checkboxes.set_hexpand(True)
+        games_checkboxes.set_vexpand(True)
+        self.vbox.append(games_checkboxes)
 
-        delete_button = self.add_styled_button(Gtk.STOCK_DELETE, Gtk.ResponseType.NONE, css_class="destructive-action")
+        delete_button = self.add_styled_button(_("Delete"), Gtk.ResponseType.NONE, css_class="destructive-action")
         delete_button.connect("clicked", self.on_delete_clicked)
-
-        self.show_all()
 
     def _create_games_checkboxes(self):
         frame = Gtk.Frame()
         sw = Gtk.ScrolledWindow()
-        row = Gtk.VBox()
         category_games_names = sorted([x.name for x in self.category_games.values()])
         for game in self.available_games:
             label = game.name
-            checkbutton_option = Gtk.CheckButton(label)
+            checkbutton_option = Gtk.CheckButton(label=label)
             if label in category_games_names:
                 checkbutton_option.set_active(True)
-            self.grid.attach_next_to(checkbutton_option, None, Gtk.PositionType.BOTTOM, 3, 1)
+            self.checkbox_box.append(checkbutton_option)
 
-        row.pack_start(self.grid, True, True, 0)
-        sw.add_with_viewport(row)
-        frame.add(sw)
+        self.checkbox_box.set_hexpand(True)
+        self.checkbox_box.set_vexpand(True)
+        sw.set_child(self.checkbox_box)
+        frame.set_child(sw)
         return frame
 
     def on_delete_clicked(self, _button):
@@ -96,7 +100,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         checked_game_ids: set[str] = set()
         updated_games: dict[str, Game] = {}
 
-        for game_checkbox in self.grid.get_children():
+        for game_checkbox in get_widget_children(self.checkbox_box):
             label = game_checkbox.get_label()
             db_game = games_db.get_game_by_field(label, "name")
             if not db_game:

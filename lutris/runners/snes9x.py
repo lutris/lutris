@@ -10,6 +10,7 @@ from lutris.exceptions import MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
 from lutris.util.log import logger
+from lutris.util.steam_runtime import Runtime
 
 SNES9X_DIR = os.path.join(settings.DATA_DIR, "runners/snes9x")
 
@@ -20,8 +21,9 @@ class snes9x(Runner):
     platform_dict = Runner.to_platform_dict([_("Nintendo SNES")])
     runnable_alone = True
     runner_executable = "snes9x/bin/snes9x-gtk"
+    # The interface uses GTK 3, which the Steam Linux Runtime 4 doesn't have
+    versioned_build_runtime = Runtime.STEAMRT3
     flatpak_id = "com.snes9x.Snes9x"
-    use_sniper_runtime = True
     game_options = [
         {
             "option": "main_file",

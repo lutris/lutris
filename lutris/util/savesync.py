@@ -12,6 +12,7 @@ except ImportError:
 
 from lutris import settings
 from lutris.game import Game
+from lutris.util.files import FILE_MODIFIED_KEY, get_file_list
 from lutris.util.log import logger
 from lutris.util.strings import human_size
 from lutris.util.wine.prefix import find_prefix
@@ -79,18 +80,8 @@ class SaveInfo:
         return path_files
 
     def format_dir_info(self, path: str) -> list:
-        path_files = self.get_dir_info(path)
-        output = []
-        for path_file in sorted(path_files, key=lambda k: path_files[k].st_mtime, reverse=True):
-            fstats = path_files[path_file]
-            output.append(
-                {
-                    "file": path_file,
-                    "size": fstats.st_size,
-                    "modified": fstats.st_mtime,
-                }
-            )
-        return output
+        """Return the file list of a path, most recently modified files first"""
+        return sorted(get_file_list(path), key=lambda file_info: file_info[FILE_MODIFIED_KEY], reverse=True)
 
     def get_save_files(self) -> dict:
         """Return list of files with their details for each type along with metadata related to the save info"""

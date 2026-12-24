@@ -85,6 +85,15 @@ class UnavailableLibrariesError(MisconfigurationError):
         self.libraries = libraries
 
 
+class LibraryDownloadError(LutrisError):
+    """Raised when shared libraries a game needs can't be downloaded"""
+
+    def __init__(self, libraries: Iterable[str]) -> None:
+        message = _("The following libraries could not be downloaded:\n{libs}").format(libs=", ".join(libraries))
+        super().__init__(message)
+        self.libraries = libraries
+
+
 class UnavailableRunnerError(MisconfigurationError):
     """Raised when a runner is not installed or not installed fully."""
 

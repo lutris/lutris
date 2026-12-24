@@ -17,9 +17,10 @@ from lutris.installer.installer import LutrisInstaller
 from lutris.runners import NonInstallableRunnerError, RunnerInstallationError, steam, wine
 from lutris.services.lutris import download_lutris_media
 from lutris.util import system
-from lutris.util.display import DISPLAY_MANAGER
+from lutris.util.display import get_display_manager
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
+from lutris.util.shared_libraries import install_libraries
 from lutris.util.strings import unpack_dependencies
 
 
@@ -96,7 +97,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         self.allowed_external_paths = set()
         self.current_command = 0  # Current installer command when iterating through them
         self.runners_to_install = []
-        self.current_resolution = DISPLAY_MANAGER.get_current_resolution()
+        self.current_resolution = get_display_manager().get_current_resolution()
         self.installer = LutrisInstaller(installer, self, service=self.service, appid=_appid)
 
         if not self.service and self.installer.service:
@@ -382,7 +383,11 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                     AsyncCall(run_command, self._iter_commands)
             else:
                 logger.debug("Commands %d out of %s completed", self.current_command, len(commands))
-                self._finish_install()
+                if self._get_libraries():
+                    self.interpreter_ui_delegate.report_status(_("Downloading libraries"))
+                    AsyncCall(self._install_libraries, self._on_libraries_installed)
+                else:
+                    self._finish_install()
         except Exception as ex:
             # Redirect errors to the delegate, instead of the default ErrorDialog.
             logger.exception("Error during installation: %s", ex)
@@ -408,6 +413,24 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         if not hasattr(self, command_name):
             raise ScriptingError(_('The command "%s" does not exist.') % command_name)
         return command_name, getattr(self, command_name), command_params
+
+    def _get_libraries(self):
+        """Return the additional libraries the script asks for, as the 'libraries' system option"""
+        system_config = self.installer.script.get("system")
+        return system_config.get("libraries") if isinstance(system_config, dict) else None
+
+    def _install_libraries(self):
+        install_libraries(self._get_libraries())
+
+    def _on_libraries_installed(self, _result, error):
+        if error:
+            # Not worth failing the installation: the download is attempted again when the game starts
+            logger.error("Could not download the libraries of the game: %s", error)
+        try:
+            self._finish_install()
+        except Exception as ex:
+            logger.exception("Error during installation: %s", ex)
+            self.interpreter_ui_delegate.report_error(ex)
 
     def _finish_install(self):
         game_id, game_config = self.installer.save()

@@ -29,10 +29,10 @@ from lutris.runners import import_runner, is_valid_runner_name
 from lutris.runners.runner import Runner, kill_processes
 from lutris.util import busy, discord, extract, jobs, linux, strings, system, xdgshortcuts
 from lutris.util.display import (
-    DISPLAY_MANAGER,
     SCREEN_SAVER_INHIBITOR,
     disable_compositing,
     enable_compositing,
+    get_display_manager,
     is_display_x11,
 )
 from lutris.util.graphics.xrandr import turn_off_except
@@ -576,7 +576,7 @@ class Game:
         return True
 
     def restrict_to_display(self, display: str) -> bool:
-        outputs = DISPLAY_MANAGER.get_config()
+        outputs = get_display_manager().get_config()
         if display == "primary":
             display = ""
             for output in outputs:
@@ -682,12 +682,18 @@ class Game:
             gameplay_info["working_dir"] = self.runner.working_dir
 
         config = launch_ui_delegate.select_game_launch_config(self)
+        if "append_args" not in gameplay_info:
+            gameplay_info["append_args"] = launch_ui_delegate.get_extra_game_launch_append_args()
 
         if config is None:
             return {}  # no error here- the user cancelled out
 
         if config:  # empty dict for primary configuration
             self.runner.apply_launch_config(gameplay_info, config)
+        elif command := gameplay_info.get("command", []):
+            # For primary configuration, append_args are added to the end of the command
+            gameplay_info["command"] = list(command)
+            gameplay_info["command"] += gameplay_info["append_args"]
 
         return gameplay_info
 
@@ -762,7 +768,7 @@ class Game:
             system.set_keyboard_layout("us")
 
         # Display control
-        self.original_outputs = DISPLAY_MANAGER.get_config()
+        self.original_outputs = get_display_manager().get_config()
 
         if self.runner.system_config.get("disable_compositor"):
             self.set_desktop_compositing(False)
@@ -775,7 +781,7 @@ class Game:
 
         resolution: str = self.runner.system_config.get("resolution")
         if resolution != "off":
-            DISPLAY_MANAGER.set_resolution(resolution)
+            get_display_manager().set_resolution(resolution)
             time.sleep(3)
             self.resolution_changed = True
 
@@ -850,7 +856,11 @@ class Game:
                     raise error
                 self.configure_game(launch_ui_delegate)
 
-            jobs.AsyncCall(self.runner.prelaunch, configure_game)
+            def prelaunch() -> None:
+                self.runner.install_libraries()
+                self.runner.prelaunch()
+
+            jobs.AsyncCall(prelaunch, configure_game)
 
         launch_ui_delegate.wait_for_component_updates(self, proceed)
         return True
@@ -1120,7 +1130,7 @@ class Game:
 
         if self.resolution_changed or self.runner.system_config.get("reset_desktop"):
             if self.original_outputs:
-                DISPLAY_MANAGER.set_resolution(self.original_outputs)
+                get_display_manager().set_resolution(self.original_outputs)
 
         if self.compositor_disabled:
             self.set_desktop_compositing(True)
@@ -1197,26 +1207,46 @@ class Game:
                 raise InvalidGameMoveError(
                     _("Lutris can't move the game, because '%s' already exists.") % target_directory
                 )
-            shutil.move(old_location, new_location)
+            # shutil.move() renames the folder itself when the destination does not
+            # exist, so move to the full target path, creating its parent if needed.
+            os.makedirs(new_location, exist_ok=True)
+            shutil.move(old_location, target_directory)
         else:
             logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
 
         self.directory = target_directory
         self.save(no_signal=no_signal)
+        self._replace_location_in_config(config_path, old_location, target_directory)
+        return target_directory
 
+    def set_directory(self, new_directory: str, no_signal: bool = False) -> None:
+        """Points the game at a directory its files are already in, without moving
+        anything, and updates the paths in its configuration to match."""
+        old_location = self.directory
+        self.directory = new_directory
+        # Save first: the paths are replaced in the saved config file, so any
+        # unsaved configuration changes must be in it already.
+        self.save(no_signal=no_signal)
+        config_path = self.config.game_config_path if self.config else None
+        if old_location and old_location != new_directory and config_path:
+            self._replace_location_in_config(config_path, old_location, new_directory)
+
+    def _replace_location_in_config(self, config_path: str, old_location: str, new_location: str) -> None:
+        """Rewrites the game's saved config file, replacing paths in the old location
+        with the same paths in the new one, and reloads the config from it."""
         # Only replace the old location as a whole path, not where it is just the
         # start of a longer name ('/games/doom' must not match '/games/doom2').
         old_path = re.compile(re.escape(old_location) + r"(?=/|$|[\s'\"])")
         with open(config_path, encoding="utf-8") as config_file:
             new_config = ""
             for line in config_file.readlines():
-                if target_directory in line:
+                if new_location in line:
                     new_config += line
                 else:
-                    new_config += old_path.sub(lambda _match: target_directory, line)
+                    new_config += old_path.sub(lambda _match: new_location, line)
         with open(config_path, "w", encoding="utf-8") as config_file:
             config_file.write(new_config)
-        return target_directory
+        self.reload_config()
 
     def set_location(self, new_location: str) -> str:
         target_directory = self._get_move_target_directory(new_location)

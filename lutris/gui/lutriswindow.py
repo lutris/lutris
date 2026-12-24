@@ -9,7 +9,6 @@ from datetime import datetime
 from gettext import gettext as _
 from gettext import ngettext
 from typing import cast
-from urllib.parse import unquote, urlparse
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
@@ -43,27 +42,15 @@ from lutris.gui.dialogs import ClientLoginDialog, ErrorDialog, QuestionDialog, g
 from lutris.gui.dialogs.delegates import DialogInstallUIDelegate, DialogLaunchUIDelegate
 from lutris.gui.dialogs.game_import import ImportGameDialog
 from lutris.gui.download_queue import DownloadQueue
-from lutris.gui.views import (
-    COL_INSTALLED_AT,
-    COL_INSTALLED_AT_TEXT,
-    COL_LASTPLAYED,
-    COL_LASTPLAYED_TEXT,
-    COL_NAME,
-    COL_PLAYTIME,
-    COL_PLAYTIME_TEXT,
-    COL_SORTNAME,
-    COL_YEAR,
-)
 from lutris.gui.views.grid import GameGridView
 from lutris.gui.views.list import GameListView
 from lutris.gui.views.store import GameStore
 from lutris.gui.widgets.game_bar import GameBar
-from lutris.gui.widgets.gi_composites import GtkTemplate
 from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
 from lutris.gui.widgets.stock_icon_image import StockIconImage
-from lutris.gui.widgets.utils import load_icon_theme, open_uri, set_cursor_by_name
-from lutris.runtime import ComponentUpdater, RuntimeUpdater
+from lutris.gui.widgets.utils import get_widget_children, keep_square, load_icon_theme, open_uri, set_cursor_by_name
+from lutris.runtime import ComponentUpdater, RunnerUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
 from lutris.services.base import SERVICE_GAMES_LOADED, SERVICE_LOGIN, SERVICE_LOGOUT
@@ -81,7 +68,7 @@ from lutris.util.system import update_desktop_icons
 from lutris.util.wine.wine import clear_wine_version_cache
 
 
-@GtkTemplate(ui=os.path.join(datapath.get(), "ui", "lutris-window.ui"))
+@Gtk.Template(filename=os.path.join(datapath.get(), "ui", "lutris-window.ui"))
 class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallUIDelegate):  # type:ignore[misc]
     """Handler class for main window signals."""
 
@@ -90,23 +77,26 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     default_height = 600
 
     __gtype_name__ = "LutrisWindow"
-    games_stack: Gtk.Stack = GtkTemplate.Child()
-    sidebar_revealer: Gtk.Revealer = GtkTemplate.Child()
-    sidebar_scrolled: Gtk.ScrolledWindow = GtkTemplate.Child()
-    game_revealer: Gtk.Revealer = GtkTemplate.Child()
-    search_entry: Gtk.SearchEntry = GtkTemplate.Child()
-    search_filters_button: Gtk.MenuButton = GtkTemplate.Child()
-    search_box: Gtk.Box = GtkTemplate.Child()
-    zoom_adjustment: Gtk.Adjustment = GtkTemplate.Child()
-    blank_overlay: Gtk.Alignment = GtkTemplate.Child()
-    viewtype_icon: Gtk.Image = GtkTemplate.Child()
-    download_revealer: Gtk.Revealer = GtkTemplate.Child()
-    game_view_spinner: Gtk.Spinner = GtkTemplate.Child()
-    login_notification_revealer: Gtk.Revealer = GtkTemplate.Child()
-    lutris_log_in_label: Gtk.Label = GtkTemplate.Child()
-    version_notification_revealer: Gtk.Revealer = GtkTemplate.Child()
-    version_notification_label: Gtk.Label = GtkTemplate.Child()
-    show_hidden_games_button: Gtk.ModelButton = GtkTemplate.Child()
+    games_stack: Gtk.Stack = Gtk.Template.Child()
+    sidebar_revealer: Gtk.Revealer = Gtk.Template.Child()
+    sidebar_scrolled: Gtk.ScrolledWindow = Gtk.Template.Child()
+    game_revealer: Gtk.Revealer = Gtk.Template.Child()
+    search_entry: Gtk.SearchEntry = Gtk.Template.Child()
+    search_filters_button: Gtk.MenuButton = Gtk.Template.Child()
+    search_box: Gtk.Box = Gtk.Template.Child()
+    add_game_button: Gtk.Button = Gtk.Template.Child()
+    viewtype_button: Gtk.Button = Gtk.Template.Child()
+    viewoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
+    mainoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
+    zoom_adjustment: Gtk.Adjustment = Gtk.Template.Child()
+    blank_overlay: Gtk.Box = Gtk.Template.Child()
+    viewtype_icon: Gtk.Image = Gtk.Template.Child()
+    download_revealer: Gtk.Revealer = Gtk.Template.Child()
+    game_view_spinner: Gtk.Spinner = Gtk.Template.Child()
+    login_notification_revealer: Gtk.Revealer = Gtk.Template.Child()
+    lutris_log_in_label: Gtk.Label = Gtk.Template.Child()
+    version_notification_revealer: Gtk.Revealer = Gtk.Template.Child()
+    version_notification_label: Gtk.Label = Gtk.Template.Child()
 
     def __init__(self, application=None, **kwargs) -> None:
         width = int(settings.read_setting("width") or self.default_width)
@@ -114,7 +104,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         super().__init__(
             default_width=width,
             default_height=height,
-            window_position=Gtk.WindowPosition.NONE,
             name="lutris",
             icon_name="net.lutris.Lutris",
             application=application,
@@ -122,10 +111,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         )
         update_desktop_icons()
         load_icon_theme()
-        self.set_wmclass("net.lutris.Lutris", "net.lutris.Lutris")
         self.application = application
-        self.window_x, self.window_y = self.get_position()
-        self.restore_window_position()
         self.threads_stoppers = []
         self.window_size = (width, height)
         self.maximized = settings.read_setting("maximized") == "True"
@@ -149,17 +135,13 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         }
         self.sortable_dynamic_categories = {".uncategorized", "missing", "running"}
 
-        self.accelerators = Gtk.AccelGroup()
-        self.add_accel_group(self.accelerators)
-
-        self.connect("delete-event", self.on_window_delete)
-        self.connect("configure-event", self.on_window_configure)
+        self.connect("close-request", self.on_window_delete)
         self.connect("realize", self.on_load)
-        self.connect("drag-data-received", self.on_drag_data_received)
         self.connect("notify::visible", self.on_visible_changed)
         if self.maximized:
             self.maximize()
         self.init_template()
+
         self._init_actions()
 
         # Per-game progress functions for launch-status (e.g. umu runtime
@@ -173,26 +155,45 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         filter_button_image = StockIconImage(
             ["filter-symbolic", "edit-find-replace-symbolic"],
             fallback_name="system-search-symbolic",
-            icon_size=Gtk.IconSize.BUTTON,
         )
-        filter_button_image.show()
-        self.search_filters_button.set_image(filter_button_image)
-        self.filter_box_search_name = ""
+        self.search_filters_button.set_child(filter_button_image)
 
-        # Setup Drag and drop
-        self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
-        self.drag_dest_add_uri_targets()
+        for header_button in (
+            self.add_game_button,
+            self.search_filters_button,
+            self.viewtype_button,
+            self.viewoptions_menubutton,
+            self.mainoptions_menubutton,
+        ):
+            keep_square(header_button)
+        self.filter_box_search_name = ""
+        self._filter_popover = None
+
+        # Setup Drag and drop (GTK 4 style)
+        drop_target = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
+        drop_target.connect("drop", self.on_drag_drop)
+        self.add_controller(drop_target)
+
+        # Route unhandled typing on the window into the search entry (search-on-type).
+        # Escape anywhere in the window clears the search via the entry's "stop-search" signal.
+        self.search_entry.set_key_capture_widget(self)
+        self.search_entry.connect("stop-search", self._on_search_stopped)
+
+        # Search entry key press handler (GTK 4 style, replaces key-press-event signal)
+        search_key_controller = Gtk.EventControllerKey()
+        search_key_controller.connect("key-pressed", self.on_search_entry_key_press)
+        self.search_entry.add_controller(search_key_controller)
 
         self.set_viewtype_icon(self.current_view_type)
 
-        lutris_icon = Gtk.Image.new_from_icon_name("net.lutris.Lutris", Gtk.IconSize.MENU)
-        lutris_icon.set_margin_right(3)
+        lutris_icon = Gtk.Image.new_from_icon_name("net.lutris.Lutris")
+        lutris_icon.set_margin_end(3)
 
         self.sidebar = LutrisSidebar(self.application)
         self.sidebar.connect("selected-rows-changed", self.on_sidebar_changed)
         # "realize" is order sensitive- must connect after sidebar itself connects the same signal
         self.sidebar.connect("realize", self.on_sidebar_realize)
-        self.sidebar_scrolled.add(self.sidebar)
+        self.sidebar_scrolled.set_child(self.sidebar)
 
         # This must wait until the selected-rows-changed signal is connected
         self.sidebar.initialize_rows()
@@ -201,8 +202,8 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.sidebar_revealer.set_transition_duration(300)
 
         self.game_bar = None
-        self.revealer_box = Gtk.HBox(visible=True)
-        self.game_revealer.add(self.revealer_box)
+        self.revealer_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.game_revealer.set_child(self.revealer_box)
 
         self.update_action_state()
         self.update_notification()
@@ -241,9 +242,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.update_busy_cursor()
 
     def update_busy_cursor(self):
-        """Applies the 'progress' cursor to this window if Lutris is busy. This does nothing
-        if the window has not been realized; it can be created but never shown when Lutris is
-        started to install or run a game, and it has no GdkWindow to set a cursor on then."""
+        """Applies the 'progress' cursor to this window if Lutris is busy."""
         set_cursor_by_name(self, "progress" if self._is_busy else None)
 
     def _init_actions(self):
@@ -297,7 +296,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 enabled=lambda: self.is_show_hidden_sensitive,
                 accel="<Primary>h",
             ),
-            "open-search-filters": Action(self.on_open_search_filters),
+            "open-search-filters": Action(self.on_open_search_filters, type="b", default=False),
             "open-forums": Action(lambda *x: open_uri("https://forums.lutris.net/")),
             "open-bug-tracker": Action(lambda *x: open_uri(settings.BUG_TRACKER_URL)),
             "open-discord": Action(lambda *x: open_uri("https://discord.gg/Pnt5CuY")),
@@ -330,7 +329,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 self.action_state_updaters.append(updater)
             self.add_action(action)
             if value.accel:
-                app.add_accelerator(value.accel, "win." + name)
+                app.set_accels_for_action("win." + name, [value.accel])
 
     def sync_library(self, force: bool = False) -> None:
         """Tasks that can be run after the UI has been initialized."""
@@ -361,18 +360,22 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         """Finish initializing the view"""
         self._bind_zoom_adjustment()
         self.current_view.grab_focus()
-        # We could have become busy before we had a GdkWindow to set a cursor on
+        # We could have become busy before the window was loaded. GTK 4 keeps the cursor
+        # as widget state rather than on a GdkWindow, so this is only a belt-and-braces
+        # re-apply; setting it while unrealized already sticks.
         self.update_busy_cursor()
 
     def on_sidebar_realize(self, widget, data=None):
         """Grab the initial focus after the sidebar is initialized - so the view is ready."""
         self.current_view.grab_focus()
 
-    def on_drag_data_received(self, _widget, _drag_context, _x, _y, data, _info, _time):
-        """Handler for drop event"""
-        file_paths = [unquote(urlparse(uri).path) for uri in data.get_uris()]
-        dialog = ImportGameDialog(file_paths, parent=self)
-        dialog.show()
+    def on_drag_drop(self, drop_target, value, x, y):
+        """Handler for drop event (GTK 4 DropTarget "drop" signal)"""
+        file_path = value.get_path()
+        if file_path:
+            dialog = ImportGameDialog([file_path], parent=self)
+            dialog.present()
+        return True
 
     def load_filters(self):
         """Load the initial filters when creating the view"""
@@ -394,34 +397,48 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             if self.sidebar.previous_category:
                 self.sidebar.selected_category = self.sidebar.previous_category
         else:
-            self.sidebar.hidden_row.show()
+            self.sidebar.hidden_row.set_visible(True)
             self.sidebar.selected_category = hidden_category
 
-    def on_open_search_filters(self, _action, _value):
+    def on_open_search_filters(self, action, value):
+        action.set_state(value)
+        is_active = value.get_boolean()
+
+        if not is_active:
+            if self._filter_popover:
+                self._filter_popover.popdown()
+            return
+
         def on_filter_popover_closed(_popover):
             self.filter_box_search_name = filter_box.search_name
-            self.search_filters_button.set_active(False)
+            self._filter_popover = None
+            action.set_state(GLib.Variant("b", False))
 
         def on_saved(_box, search_name):
             def switch_to_saved_search():
                 self.sidebar.selected_category = "saved_search", search_name
                 self.search_entry.set_text("")
 
-            filter_popover.popdown()
+            if self._filter_popover:
+                self._filter_popover.popdown()
             schedule_at_idle(switch_to_saved_search)
 
-        if self.search_filters_button.get_active():
+        try:
             search = self.get_game_search()
             new_search = saved_searches_db.SavedSearch(0, "", str(search))
             filter_box = SearchFiltersBox(saved_search=new_search, search_entry=self.search_entry)
             filter_box.set_size_request(600, -1)
-            if self.filter_box_search_name:
-                filter_box.search_name = self.filter_box_search_name
-            filter_box.connect("saved", on_saved)
-            filter_box.show()
-            filter_popover = Gtk.Popover(child=filter_box, can_focus=False, relative_to=self.search_filters_button)
-            filter_popover.connect("closed", on_filter_popover_closed)
-            filter_popover.popup()
+        except Exception:
+            logger.exception("Error creating SearchFiltersBox")
+            action.set_state(GLib.Variant("b", False))
+            return
+        if self.filter_box_search_name:
+            filter_box.search_name = self.filter_box_search_name
+        filter_box.connect("saved", on_saved)
+        self._filter_popover = Gtk.Popover(child=filter_box)
+        self._filter_popover.set_parent(self.search_filters_button)
+        self._filter_popover.connect("closed", on_filter_popover_closed)
+        self._filter_popover.popup()
 
     @property
     def current_view_type(self):
@@ -466,18 +483,19 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         dynamic = self.filters.get("dynamic_category")
         return dynamic not in self.dynamic_categories_game_factories or dynamic in self.sortable_dynamic_categories
 
-    def get_sort_sensitive_columns(self) -> set[int]:
+    def get_sort_sensitive_properties(self) -> set[str]:
+        """GameItem property names that, if changed, invalidate the current sort."""
         if self.is_view_sort_sensitive:
             if self.view_sorting == "name":
-                return {COL_NAME, COL_SORTNAME}
+                return {"name", "sortname"}
             elif self.view_sorting == "year":
-                return {COL_YEAR}
+                return {"year"}
             elif self.view_sorting == "lastplayed":
-                return {COL_LASTPLAYED, COL_LASTPLAYED_TEXT}
+                return {"lastplayed", "lastplayed_text"}
             elif self.view_sorting == "installed_at":
-                return {COL_INSTALLED_AT, COL_INSTALLED_AT_TEXT}
+                return {"installed_at", "installed_at_text"}
             elif self.view_sorting == "playtime":
-                return {COL_PLAYTIME, COL_PLAYTIME_TEXT}
+                return {"playtime", "playtime_text"}
 
         return set()
 
@@ -600,14 +618,14 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def update_missing_games_sidebar_row(self) -> None:
         missing_games = self.get_missing_games()
         if missing_games:
-            self.sidebar.missing_row.show()
+            self.sidebar.missing_row.set_visible(True)
             if self.selected_category == ("dynamic_category", "missing"):
                 self.update_store()
         else:
             missing_ids = MISSING_GAMES.missing_game_ids
             if missing_ids:
                 logger.warning("Path cache out of date? (%s IDs missing)", len(missing_ids))
-            self.sidebar.missing_row.hide()
+            self.sidebar.missing_row.set_visible(False)
 
     def get_recent_games(self):
         """Return a list of recently played games"""
@@ -764,11 +782,12 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def update_revealer(self, games=None):
         if games is not None:  # games can be an empty list!
             if self.game_bar:
-                self.game_bar.destroy()
+                self.game_bar.unparent()
             if len(games) == 1 and games[0]:
                 self.game_bar = GameBar(games[0], self.application, self)
                 self.game_bar.connect("category-selected", self.on_game_bar_category_selected)
-                self.revealer_box.pack_start(self.game_bar, True, True, 0)
+                self.game_bar.set_hexpand(True)
+                self.revealer_box.append(self.game_bar)
             else:
                 self.game_bar = None
         elif self.game_bar:
@@ -777,7 +796,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             # when the game gets unselected, which is somewhat closer to what the intended behavior
             # should be anyway. Might require closing the game bar manually in some cases.
             pass
-        if self.revealer_box.get_children():
+        if self.revealer_box.get_first_child():
             self.game_revealer.set_reveal_child(True)
         else:
             self.game_revealer.set_reveal_child(False)
@@ -883,7 +902,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                     selected_ids = [view.get_game_id_for_path(p) for p in view.get_selected()]
                     view.set_game_store(self.game_store)
                     new_selection = [view.get_path_for_game_id(game_id) for game_id in selected_ids]
-                    view.set_selected(filter(None, new_selection), scroll_into_view=True)
+                    view.set_selected([p for p in new_selection if p is not None], scroll_into_view=True)
 
             if games:
                 self.hide_overlay()
@@ -934,29 +953,33 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def show_label(self, message):
         """Display a label in the middle of the UI"""
-        self.show_overlay(Gtk.Label(label=message, visible=True))
+        self.show_overlay(Gtk.Label(label=message, hexpand=True))
 
     def show_splash(self):
         theme = "dark" if self.application.style_manager.is_dark else "light"
-        side_splash = Gtk.Image(visible=True)
-        side_splash.set_from_file(os.path.join(datapath.get(), "media/side-%s.svg" % theme))
-        side_splash.set_alignment(0, 0)
+        side_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/side-%s.svg" % theme))
+        side_splash.set_halign(Gtk.Align.START)
+        side_splash.set_valign(Gtk.Align.START)
+        side_splash.set_can_shrink(False)
 
-        center_splash = Gtk.Image(visible=True)
-        center_splash.set_alignment(0.5, 0.5)
-        center_splash.set_from_file(os.path.join(datapath.get(), "media/splash-%s.svg" % theme))
+        center_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/splash-%s.svg" % theme))
+        center_splash.set_halign(Gtk.Align.CENTER)
+        center_splash.set_valign(Gtk.Align.CENTER)
+        center_splash.set_can_shrink(False)
 
-        splash_box = Gtk.HBox(visible=True, margin_top=24)
-        splash_box.pack_start(side_splash, False, False, 12)
-        splash_box.set_center_widget(center_splash)
-        splash_box.is_splash = True
-        self.show_overlay(splash_box, Gtk.Align.FILL, Gtk.Align.FILL)
+        splash_overlay = Gtk.Overlay()
+        splash_overlay.set_overflow(Gtk.Overflow.HIDDEN)
+        splash_overlay.set_hexpand(True)
+        splash_overlay.set_vexpand(True)
+        splash_overlay.set_child(Gtk.Box(hexpand=True, vexpand=True))
+        splash_overlay.add_overlay(side_splash)
+        splash_overlay.add_overlay(center_splash)
+        splash_overlay.is_splash = True
+        self.show_overlay(splash_overlay, Gtk.Align.FILL, Gtk.Align.FILL)
 
     def is_showing_splash(self):
         if self.blank_overlay.get_visible():
-            for ch in self.blank_overlay.get_children():
-                if hasattr(ch, "is_splash"):
-                    return True
+            return any(hasattr(c, "is_splash") for c in get_widget_children(self.blank_overlay))
         return False
 
     def on_theme_changed(self):
@@ -969,27 +992,27 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         # blank_overlay has never yet been visible.
         # It works better if created up front and shown like this.
         self.game_view_spinner.start()
-        self.game_view_spinner.show()
-        self.games_stack.hide()
-        self.blank_overlay.hide()
+        self.game_view_spinner.set_visible(True)
+        self.games_stack.set_visible(False)
+        self.blank_overlay.set_visible(False)
 
     def show_overlay(self, widget, halign=Gtk.Align.FILL, valign=Gtk.Align.FILL):
         """Display a widget in the blank overlay"""
-        for child in self.blank_overlay.get_children():
-            child.destroy()
+        for child in get_widget_children(self.blank_overlay):
+            self.blank_overlay.remove(child)
         self.blank_overlay.set_halign(halign)
         self.blank_overlay.set_valign(valign)
-        self.blank_overlay.add(widget)
-        self.blank_overlay.show()
-        self.games_stack.hide()
-        self.game_view_spinner.hide()
+        self.blank_overlay.append(widget)
+        self.blank_overlay.set_visible(True)
+        self.games_stack.set_visible(False)
+        self.game_view_spinner.set_visible(False)
 
     def hide_overlay(self):
-        self.blank_overlay.hide()
-        self.game_view_spinner.hide()
-        self.games_stack.show()
-        for child in self.blank_overlay.get_children():
-            child.destroy()
+        self.blank_overlay.set_visible(False)
+        self.game_view_spinner.set_visible(False)
+        self.games_stack.set_visible(True)
+        for child in get_widget_children(self.blank_overlay):
+            self.blank_overlay.remove(child)
 
     @property
     def view_type(self):
@@ -999,29 +1022,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             return view_type
         return self.default_view_type
 
-    def do_key_press_event(self, event):  # pylint: disable=arguments-differ
-        # XXX: This block of code below is to enable searching on type.
-        # Enabling this feature steals focus from other entries so it needs
-        # some kind of focus detection before enabling library search.
-
-        # Probably not ideal for non-english, but we want to limit
-        # which keys actually start searching
-        if event.keyval == Gdk.KEY_Escape:
-            self.search_entry.set_text("")
-            self.current_view.grab_focus()
-            return Gtk.ApplicationWindow.do_key_press_event(self, event)
-
-        if (  # pylint: disable=too-many-boolean-expressions
-            not Gdk.KEY_0 <= event.keyval <= Gdk.KEY_z
-            or event.state & Gdk.ModifierType.CONTROL_MASK
-            or event.state & Gdk.ModifierType.SHIFT_MASK
-            or event.state & Gdk.ModifierType.META_MASK
-            or event.state & Gdk.ModifierType.MOD1_MASK
-            or self.search_entry.has_focus()
-        ):
-            return Gtk.ApplicationWindow.do_key_press_event(self, event)
-        self.search_entry.grab_focus()
-        return self.search_entry.do_key_press_event(self.search_entry, event)
+    def _on_search_stopped(self, _entry):
+        """Clear search and return focus to the view when Escape is pressed."""
+        self.search_entry.set_text("")
+        self.current_view.grab_focus()
 
     def load_icon_type(self):
         """Return the icon style depending on the type of view."""
@@ -1073,8 +1077,8 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             self.games_stack.add_named(scrolledwindow, view_type)
 
         if not scrolledwindow.get_child():
-            scrolledwindow.add(self.current_view)
-            scrolledwindow.show_all()
+            scrolledwindow.set_child(self.current_view)
+            scrolledwindow.set_visible(True)
 
         self.update_view_settings()
         self.games_stack.set_visible_child_name(view_type)
@@ -1088,21 +1092,30 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         if view_type in self.views:
             view = self.views[view_type]
             scrolledwindow = self.games_stack.get_child_by_name(view_type)
-            scrolledwindow.remove(view)
+            scrolledwindow.set_child(None)
             del self.views[view_type]
             if self.current_view_type == view_type:
                 self.redraw_view()
-            # Because the view has hooks and such hooked up, it must be explicitly
-            # destroyed to disconnect everything.
-            view.destroy()
+            # The view holds NotificationSource subscriptions that keep it alive;
+            # drop them before unparenting so it can be garbage-collected.
+            view.disconnect_notifications()
+            view.unparent()
 
     def update_view_settings(self):
-        if self.current_view and self.current_view_type == "grid":
-            show_badges = settings.read_setting("hide_badges_on_icons") != "True"
+        if not self.current_view:
+            return
+        show_badges = settings.read_setting("hide_badges_on_icons") != "True"
+        if self.current_view_type == "grid":
+            # Suppress platform-badge clutter when already filtering by platform.
             self.current_view.show_badges = show_badges and not bool(self.filters.get("platform"))
+        else:
+            # The list view never shows platform badges — the platform filter
+            # is irrelevant; just respect the user's preference for the
+            # missing-game badge.
+            self.current_view.show_badges = show_badges
 
     def set_viewtype_icon(self, view_type):
-        self.viewtype_icon.set_from_icon_name("view-%s-symbolic" % view_type, Gtk.IconSize.BUTTON)
+        self.viewtype_icon.set_from_icon_name("view-%s-symbolic" % view_type)
 
     def set_show_installed_state(self, filter_installed):
         """Shows or hide uninstalled games"""
@@ -1116,10 +1129,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             and not settings.read_bool_setting("dismissed_login_notification")
         )
         if show_notification:
-            self.lutris_log_in_label.show()
+            self.lutris_log_in_label.set_visible(True)
         self.login_notification_revealer.set_reveal_child(show_notification)
 
-    @GtkTemplate.Callback
+    @Gtk.Template.Callback()
     def on_lutris_log_in_label_activate_link(self, _label, _url):
         def on_connect_success(widget, _username):
             self.sync_library(force=True)
@@ -1128,10 +1141,12 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         login_dialog = ClientLoginDialog(parent=self)
         login_dialog.connect("connected", on_connect_success)
 
+    @Gtk.Template.Callback()
     def on_login_notification_close_button_clicked(self, _button):
         settings.write_setting("dismissed_login_notification", True)
         self.login_notification_revealer.set_reveal_child(False)
 
+    @Gtk.Template.Callback()
     def on_version_notification_close_button_clicked(self, _button):
         dialog = QuestionDialog(
             {
@@ -1159,22 +1174,17 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.update_store()
 
     def save_window_state(self):
-        """Saves the window's size position and state as settings."""
+        """Saves the window's size and state as settings.
+        Window position is not available in GTK 4 (compositor-managed)."""
         width, height = self.window_size
         settings.write_setting("width", width)
         settings.write_setting("height", height)
-        if self.window_x and self.window_y:
-            settings.write_setting("window_x", self.window_x)
-            settings.write_setting("window_y", self.window_y)
         settings.write_setting("maximized", self.maximized)
 
     def restore_window_position(self):
-        """Restores the window position only; we call this when showing
-        the window, but restore the other settings only when creating it."""
-        self.window_x = settings.read_setting("window_x")
-        self.window_y = settings.read_setting("window_y")
-        if self.window_x and self.window_y:
-            self.move(int(self.window_x), int(self.window_y))
+        """Window positioning is managed by the compositor in GTK 4;
+        applications can no longer place their own windows."""
+        pass
 
     def on_service_login(self, service):
         self.update_notification()
@@ -1201,54 +1211,44 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def on_local_library_updated(self):
         self.redraw_view()
 
-    @GtkTemplate.Callback
     def on_resize(self, widget, *_args):
         """Size-allocate signal.
         Updates stored window size and maximized state.
         """
-        if not widget.get_window():
-            return
         self.maximized = widget.is_maximized()
-        size = widget.get_size()
+        width = widget.get_width()
+        height = widget.get_height()
         if not self.maximized:
-            self.window_size = size
+            self.window_size = (width, height)
 
     def on_window_delete(self, *_args):
         app = self.application
         if app.has_running_games:
-            self.hide()
+            self.set_visible(False)
             return True
         if not self.is_download_queue_empty:
-            self.hide()
+            self.set_visible(False)
             return True
         if app.has_tray_icon():
-            self.hide()
+            self.set_visible(False)
             return True
+        # Window is actually closing — stop cancellable threads now, since
+        # `destroy` may not fire when the last window closes (app quits first).
+        for stopper in self.threads_stoppers:
+            stopper()
 
     def on_visible_changed(self, window, param):
         if self.application.tray:
             self.application.tray.update_present_menu()
 
-    def on_window_configure(self, *_args):
-        """Callback triggered when the window is moved, resized..."""
-        self.window_x, self.window_y = self.get_position()
-
-    @GtkTemplate.Callback
-    def on_destroy(self, *_args):
-        """Signal for window close."""
-        # Stop cancellable running threads
-        for stopper in self.threads_stoppers:
-            stopper()
-
-    @GtkTemplate.Callback
+    @Gtk.Template.Callback()
     def on_hide(self, *_args):
         self.save_window_state()
 
-    @GtkTemplate.Callback
+    @Gtk.Template.Callback()
     def on_show(self, *_args):
         self.restore_window_position()
 
-    @GtkTemplate.Callback
     def on_preferences_activate(self, *_args):
         """Callback when preferences is activated."""
         self.application.show_window(PreferencesDialog, parent=self)
@@ -1259,24 +1259,26 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.set_show_installed_state(value.get_boolean())
         self.update_store()
 
-    @GtkTemplate.Callback
+    @Gtk.Template.Callback()
     def on_search_entry_changed(self, entry):
         """Callback for the search input keypresses"""
+        if not entry.has_focus():
+            GLib.idle_add(self._focus_search_entry)
         self.search_timer_task.unschedule()
         self.filters["text"] = entry.get_text().strip()
         self.search_timer_task = schedule_at_idle(self.update_store, delay_seconds=0.5)
 
-    @GtkTemplate.Callback
-    def on_search_entry_key_press(self, widget, event):
-        if event.keyval == Gdk.KEY_Down:
-            if self.current_view_type == "grid":
-                self.current_view.select_path(Gtk.TreePath("0"))  # needed for gridview only
-                # if game_bar is alive at this point it can mess grid item selection up
-                # for some unknown reason,
-                # it is safe to close it here, it will be reopened automatically.
-                if self.game_bar:
-                    self.game_bar.destroy()  # for gridview only
-            self.current_view.set_cursor(Gtk.TreePath("0"), None, False)  # needed for both view types
+    def _focus_search_entry(self):
+        self.search_entry.grab_focus()
+        return False
+
+    def on_search_entry_key_press(self, controller, keyval, keycode, state):
+        if keyval == Gdk.KEY_Down:
+            if self.current_view_type == "grid" and self.game_bar:
+                # The game_bar can otherwise snatch focus back and confuse
+                # grid selection. It's automatically reopened when needed.
+                self.game_bar.unparent()
+            self.current_view.set_selected([0], scroll_into_view=True)
             self.current_view.grab_focus()
 
     def on_kill_wine(self, *_args):
@@ -1297,7 +1299,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
             kill_all_wine_processes()
 
-    @GtkTemplate.Callback
     def on_about_clicked(self, *_args):
         """Open the about dialog."""
         dialogs.AboutDialog(parent=self)
@@ -1308,7 +1309,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         error_handler = get_error_handler(type(error))
         error_handler(error, self)
 
-    @GtkTemplate.Callback
     def on_add_game_button_clicked(self, *_args):
         """Add a new game manually with the AddGameDialog."""
         self.application.show_window(AddGamesWindow, parent=self)
@@ -1366,13 +1366,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.redraw_view()
 
         if row_type != "category" or row_id != ".hidden":
-            self.sidebar.hidden_row.hide()
-            self.show_hidden_games_button.set_label(_("Show Hidden Games"))
-        else:
-            self.show_hidden_games_button.set_label(_("Rehide Hidden Games"))
-        # We just _replaced_ the label, need to align it. That is weird and
-        # contrary to the docs, but here we are.
-        self.show_hidden_games_button.get_child().set_halign(Gtk.Align.START)
+            self.sidebar.hidden_row.set_visible(False)
 
         if not MISSING_GAMES.is_initialized or (row_type == "dynamic_category" and row_id == "missing"):
             MISSING_GAMES.update_all_missing()
@@ -1452,9 +1446,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 return True
 
         if db_game:
-            updated_columns = self.game_store.update(db_game)
-            sensitive_columns = self.get_sort_sensitive_columns()
-            if updated_columns is None or not sensitive_columns.isdisjoint(updated_columns):
+            updated_properties = self.game_store.update(db_game)
+            sensitive_properties = self.get_sort_sensitive_properties()
+            if updated_properties is None or not sensitive_properties.isdisjoint(updated_properties):
                 self.update_store()
 
         return True
@@ -1531,7 +1525,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         queue = cast(DownloadQueue, self.download_revealer.get_child())
         if not queue:
             queue = DownloadQueue(self.download_revealer)
-            self.download_revealer.add(queue)
+            self.download_revealer.set_child(queue)
         return queue
 
     def start_runtime_updates(self, force_updates: bool) -> None:
@@ -1544,8 +1538,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             which can easily block."""
             runtime_updater = RuntimeUpdater(force=force_updates)
             component_updaters = runtime_updater.create_component_updaters()
+            runner_updaters = runtime_updater.create_runner_updaters()
             supported_client_version = runtime_updater.check_client_versions()
-            return component_updaters, runtime_updater, supported_client_version
+            return component_updaters, runner_updaters, runtime_updater, supported_client_version
 
         def create_runtime_updater_cb(result, error):
             """Picks up the component updates when we know what they are, and begins the installation.
@@ -1554,8 +1549,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             if error:
                 logger.exception("Failed to obtain updates from Lutris.net: %s", error)
             else:
-                component_updaters, runtime_updater, supported_client_version = result
+                component_updaters, runner_updaters, runtime_updater, supported_client_version = result
 
+                # TODO: The notification is too big, too low contrast, rounded corners.
                 if supported_client_version and not LINUX_SYSTEM.is_flatpak():
                     markup = _(
                         "Lutris %s is no longer supported. "
@@ -1565,12 +1561,46 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                     self.version_notification_label.set_label(markup)
                     self.version_notification_revealer.set_reveal_child(True)
 
+                component_updaters += self.confirm_runner_updates(runner_updaters)
                 if component_updaters:
                     self.install_runtime_component_updates(component_updaters, runtime_updater)
                 else:
                     logger.debug("Runtime up to date")
 
         AsyncCall(create_runtime_updater, create_runtime_updater_cb)
+
+    def confirm_runner_updates(self, runner_updaters: list[RunnerUpdater]) -> list[ComponentUpdater]:
+        """Returns the runner updates to install. Updates that replace an install made straight
+        into the runners directory are only returned if the user agrees to them, as that
+        install may hold configuration or saves; the user chooses whether to keep a backup.
+        Declined updates are not offered again until a newer build is available."""
+        legacy_updaters = [u for u in runner_updaters if u.replaces_legacy_install]
+        confirmed_updaters: list[ComponentUpdater] = [u for u in runner_updaters if not u.replaces_legacy_install]
+        if not legacy_updaters:
+            return confirmed_updaters
+
+        backup_check = Gtk.CheckButton(label=_("Keep a backup of the current installations"), active=True)
+        dialog = QuestionDialog(
+            {
+                "parent": self,
+                "title": _("Update runners?"),
+                "question": _(
+                    "New builds are available for these runners:\n\n%s\n\n"
+                    "They replace the current installations, whose folders may contain "
+                    "your configuration or saved games."
+                )
+                % gtk_safe(", ".join(u.name for u in legacy_updaters)),
+                "widgets": [backup_check],
+            }
+        )
+        if dialog.result != QuestionDialog.YES:
+            for updater in legacy_updaters:
+                updater.ignore()
+            return confirmed_updaters
+
+        for updater in legacy_updaters:
+            updater.backup_legacy = backup_check.get_active()
+        return [*confirmed_updaters, *legacy_updaters]
 
     def install_runtime_component_updates(
         self,
@@ -1597,8 +1627,14 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         def on_complete(result):
             # Downloaded icons may have just landed in the icon theme search path;
             # force a rescan so StockIconImage's "changed" handler re-runs and
-            # widgets showing fallbacks pick up the real icons.
-            Gtk.IconTheme.get_default().rescan_if_needed()
+            # widgets showing fallbacks pick up the real icons. GTK 4 dropped
+            # Gtk.IconTheme.rescan_if_needed(); re-assigning the search path
+            # has the same effect (invalidates the lookup cache and emits
+            # "changed").
+            display = Gdk.Display.get_default()
+            if display is not None:
+                icon_theme = Gtk.IconTheme.get_for_display(display)
+                icon_theme.set_search_path(icon_theme.get_search_path())
             if completion_function is not None:
                 completion_function(result)
 

@@ -1,21 +1,27 @@
-.lutris-logview > text {
+.lutris-logview {
   color: rgb(255, 199, 116);
   background-color: rgb(47, 47, 47);
 }
 
-.lutris-logview > text > selection {
+.lutris-logview selection {
   color: rgb(47, 47, 47);
   background-color: rgb(255, 199, 116);
 }
 
-.lutris-sidebar button {
-  padding: 0;
-  border: 0;
+/* Some themes (Breeze among them) leave the header bar's children with no
+   gap between them, so buttons touch the window icon and each other. This
+   is the spacing GTK's own theme uses, so it changes nothing there. */
+headerbar > windowhandle > box,
+headerbar > windowhandle > box > box.start,
+headerbar > windowhandle > box > box.end {
+  border-spacing: 6px;
 }
 
-.lutris-sidebar button > image {
-  padding: 0;
-  border: 0;
+button.sidebar-btn {
+  padding: 2px;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
 }
 
 .info-pill {
@@ -48,8 +54,8 @@
 }
 
 .info-frame {
-  color: @theme_text_color;
-  background-color: @theme_base_color;
+  color: @theme_fg_color;
+  background-color: @theme_bg_color;
 }
 
 .notes-frame {
@@ -63,7 +69,7 @@
 
 .in-app-notification {
     padding: 5px;
-    border-radius: 0
+    border-radius: 0;
 }
 
 .in-app-notification label link {
@@ -78,27 +84,107 @@
 }
 
 .smallcheckbox label {
-   font-size: 10px
+   font-size: 10px;
 }
 
 .smallcheckbox check {
   min-width: 8px;
   min-height: 8px;
+  -gtk-icon-size: 8px;
   border-bottom-left-radius: 2px;
   border-bottom-right-radius: 2px;
   border-top-left-radius: 2px;
   border-top-right-radius: 2px;
-  margin-right: 2px
+  margin-right: 2px;
 }
 
 .cuddledcheckbox {
-  padding: 0px
+  padding: 0px;
 }
 
 .cuddledcheckbox check {
-  margin-left: 0px;
+  margin: 0px;
+  margin-right: -2px;
+  padding: 0px;
 }
 
 .cuddledcheckbox label {
-  margin-right: 0px
+  margin: 0px;
+  padding: 0px;
 }
+
+popover button.popover-menu-button {
+  margin-top: 0px;
+  margin-bottom: 0px;
+}
+
+.lutris-game-list row {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  min-height: 0;
+}
+
+.lutris-game-list row cell {
+  padding: 0;
+}
+
+.lutris-game-grid > child > box {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  /* GTK 4's default theme sets `border-spacing: 8px 8px` on Gtk.Box, which
+     gets added on top of our explicit set_spacing(2). Zero it so only our
+     2px spacing applies between the cover and the label. */
+  border-spacing: 0;
+}
+
+/* The default theme pads each Gtk.ListBoxRow generously; for the
+   editable-grid (env-var table) widget the rows hold compact Gtk.Entry
+   widgets, so the extra padding leaves a lot of empty space. Zero it
+   out and let the inner box's margins drive vertical rhythm. */
+.editable-grid listview row,
+.editable-grid list row {
+  padding: 0;
+  min-height: 0;
+}
+
+/* Strip the per-entry border, shadow, and corner radius so each row
+   reads as a single cell. Tightened internal padding too. The frame
+   around the listbox plus the row separators already provide visual
+   structure. */
+.editable-grid entry,
+.editable-grid entry > text {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  min-height: 0;
+  padding: 2px 4px;
+}
+
+.editable-grid entry:focus-within {
+  /* Subtle focus indicator that doesn't expand the row vertically. */
+  background-color: alpha(@accent_color, .12);
+}
+
+/* Vertical separator between columns: any entry that follows another
+   entry within the same row gets a 1px left border. The selector only
+   matches inside actual ListBoxRows, so the empty area below the last
+   row stays clean. */
+.editable-grid entry + entry {
+  border-left: 1px solid alpha(currentColor, .15);
+}
+
+@keyframes lutris-launch-bounce {
+  0%   { transform: scale(1.0); }
+  50%  { transform: scale(0.9); }
+  100% { transform: scale(1.0); }
+}
+
+.lutris-game-list .launching,
+.lutris-game-grid .launching {
+  animation: lutris-launch-bounce 0.375s ease-in-out infinite;
+  transform-origin: center center;
+}
+

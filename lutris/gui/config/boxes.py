@@ -15,8 +15,7 @@ from gi.repository import Gtk, Pango
 from lutris import settings, sysoptions
 from lutris.config import LutrisConfig
 from lutris.game import Game
-from lutris.gui.config.widget_generator import WidgetGenerator
-from lutris.gui.widgets.common import VBox
+from lutris.gui.config.widget_generator import NOTES_OPTION_KEY, WidgetGenerator
 from lutris.runners import InvalidRunnerError, import_runner
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
@@ -25,21 +24,19 @@ from lutris.util.log import logger
 def set_option_wrapper_style_class(wrapper: Gtk.Widget, class_name: str | None):
     """Sets a particular CSS class on a wrapper, and removes any other classes that start
     with 'option-wrapper-' so there's only one o these classes."""
-    style_context = wrapper.get_style_context()
-
-    for cls in style_context.list_classes():
+    for cls in wrapper.get_css_classes():
         if cls.startswith("option-wrapper-") and cls != class_name:
-            style_context.remove_class(cls)
+            wrapper.remove_css_class(cls)
 
     if class_name:
-        style_context.add_class(class_name)
+        wrapper.add_css_class(class_name)
 
 
-class AdvancedSettingsBox(VBox):
-    """Intermediate vbox class for expsoing the Advanced Visibility options"""
+class AdvancedSettingsBox(Gtk.Box):
+    """Intermediate vbox class for exposing the Advanced Visibility options"""
 
     def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, margin_top=18, **kwargs)
         self._advanced_visibility = False
 
     @property
@@ -65,7 +62,14 @@ class ConfigBox(AdvancedSettingsBox):
 
     config_section = NotImplemented
 
-    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game | None = None, **kwargs) -> None:
+    def __init__(
+        self,
+        config_level: str,
+        lutris_config: LutrisConfig,
+        game: Game | None = None,
+        widget_container: Gtk.Box | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(**kwargs)
         self.options = []
         self.config_level = config_level
@@ -76,13 +80,18 @@ class ConfigBox(AdvancedSettingsBox):
         self.files = []
         self.files_list_store = None
         self._widget_generator = None
+        self._widget_container = widget_container
         self._filter = ""
         self._filter_text = ""
 
         self.no_options_label = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        self.no_options_label.set_line_wrap(True)
-        self.no_options_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.pack_end(self.no_options_label, True, True, 0)
+        self.no_options_label.set_wrap(True)
+        self.no_options_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.no_options_label.set_hexpand(True)
+        self.no_options_label.set_vexpand(True)
+        if self._widget_container:
+            self.append(self._widget_container)
+        self.append(self.no_options_label)
 
     @property
     def filter(self) -> str:
@@ -99,23 +108,27 @@ class ConfigBox(AdvancedSettingsBox):
     def generate_top_info_box(self, text):
         """Add a top section with general help text for the current tab"""
         help_box = Gtk.Box()
-        help_box.set_margin_left(15)
-        help_box.set_margin_right(15)
-        help_box.set_margin_bottom(5)
+        help_box.set_margin_start(15)
+        help_box.set_margin_end(15)
+        help_box.set_margin_bottom(12)
 
-        icon = Gtk.Image.new_from_icon_name("dialog-information", Gtk.IconSize.MENU)
-        help_box.pack_start(icon, False, False, 5)
+        icon = Gtk.Image.new_from_icon_name("dialog-information")
+        icon.set_margin_start(5)
+        icon.set_margin_end(5)
+        help_box.append(icon)
 
         title_label = Gtk.Label(label="<i>%s</i>" % text)
-        title_label.set_line_wrap(True)
-        title_label.set_alignment(0, 0.5)
+        title_label.set_wrap(True)
+        title_label.set_halign(Gtk.Align.START)
         title_label.set_use_markup(True)
-        help_box.pack_start(title_label, False, False, 5)
+        title_label.set_margin_start(5)
+        title_label.set_margin_end(5)
+        help_box.append(title_label)
 
-        self.pack_start(help_box, False, False, 0)
-        self.pack_start(Gtk.HSeparator(), False, False, 12)
-
-        help_box.show_all()
+        self.append(help_box)
+        separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        separator.set_margin_bottom(6)
+        self.append(separator)
 
     def get_widget_generator(self) -> "ConfigWidgetGenerator":
         """Returns an object that creates option widgets and tracks them; this is
@@ -123,7 +136,7 @@ class ConfigBox(AdvancedSettingsBox):
         if self._widget_generator:
             return self._widget_generator
 
-        gen = ConfigWidgetGenerator(self)
+        gen = ConfigWidgetGenerator(self, self._widget_container)
 
         if self.game and self.game.directory:
             gen.default_directory = self.game.directory
@@ -185,24 +198,11 @@ class ConfigBox(AdvancedSettingsBox):
                 logger.exception("Failed to generate option widget for '%s': %s", option.get("option"), ex)
 
         show_advanced = settings.read_setting("show_advanced_options") == "True"
-        self._advanced_visibility = show_advanced
-        gen.update_widgets()
+        self.advanced_visibility = show_advanced
 
     def update_widgets(self):
         if self._widget_generator:
             self._widget_generator.update_widgets()
-
-
-class GameBox(ConfigBox):
-    config_section = "game"
-
-    def __init__(self, config_level: str, lutris_config: LutrisConfig, game: Game, **kwargs):
-        ConfigBox.__init__(self, config_level, lutris_config, game, **kwargs)
-        self.runner = game.runner
-        if self.runner:
-            self.options = self.runner.game_options
-        else:
-            logger.warning("No runner in game supplied to GameBox")
 
 
 class RunnerBox(ConfigBox):
@@ -238,9 +238,11 @@ class RunnerBox(ConfigBox):
             super().generate_widgets()
             AsyncCall(self.runner.reload_options, self._on_options_reloaded)
         else:
-            self._loading_spinner = Gtk.Spinner(visible=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            self._loading_spinner = Gtk.Spinner(
+                halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True, vexpand=True
+            )
             self._loading_spinner.start()
-            self.pack_start(self._loading_spinner, True, True, 0)
+            self.append(self._loading_spinner)
             AsyncCall(self.runner.reload_options, self._on_options_loaded)
 
     def _on_options_loaded(self, _changed: bool, error: Exception | None) -> None:
@@ -249,7 +251,7 @@ class RunnerBox(ConfigBox):
             logger.error("Failed to load the options of %s: %s", self.lutris_config.runner_slug, error)
 
         if self._loading_spinner:
-            self._loading_spinner.destroy()
+            self.remove(self._loading_spinner)
             self._loading_spinner = None
 
         super().generate_widgets()
@@ -296,8 +298,8 @@ class SystemConfigBox(ConfigBox):
 
 
 class ConfigWidgetGenerator(WidgetGenerator):
-    def __init__(self, parent: ConfigBox) -> None:
-        super().__init__(parent, parent.lutris_config)
+    def __init__(self, parent: ConfigBox, widget_container: Gtk.Box | None = None) -> None:
+        super().__init__(parent, widget_container, parent.lutris_config)
 
         if parent.config is None or parent.raw_config is None:
             raise RuntimeError("Widgets can't be generated before the config is initialized.")
@@ -306,18 +308,21 @@ class ConfigWidgetGenerator(WidgetGenerator):
         self.raw_config = parent.raw_config
         self.lutris_config = parent.lutris_config
         self.reset_buttons: dict[str, Gtk.Button] = {}
+        # Stores the config currently available for edit in the view
+        self.config_view = self.config
+        self.raw_config_view = self.raw_config
 
     def get_setting(self, option_key: str, default: Any) -> Any:
-        if option_key in self.config:
-            return self.config.get(option_key)
+        if option_key in self.config_view:
+            return self.config_view.get(option_key)
         else:
             return default
 
-    def update_option_container(self, option, container: Gtk.Container, wrapper: Gtk.Container) -> None:
+    def update_option_container(self, option, container: Gtk.Widget, wrapper: Gtk.Widget) -> None:
         super().update_option_container(option, container, wrapper)
         option_key = option["option"]
 
-        if option_key in self.raw_config:
+        if option_key in self.raw_config_view:
             set_option_wrapper_style_class(wrapper, "option-wrapper-assigned-here")
         else:
             default = self.get_default(option)
@@ -328,31 +333,33 @@ class ConfigWidgetGenerator(WidgetGenerator):
             else:
                 set_option_wrapper_style_class(wrapper, None)
 
-    def create_option_container(self, option: dict[str, Any], wrapper: Gtk.Widget) -> Gtk.Container:
+    def create_option_container(self, option: dict[str, Any], wrapper: Gtk.Widget) -> Gtk.Widget:
         option_key = option["option"]
-        reset_container = Gtk.Box(visible=True)
-        reset_container.set_margin_left(18)
-        reset_container.pack_start(wrapper, True, True, 0)
+        reset_container = Gtk.Box()
+        reset_container.set_margin_start(18)
+        wrapper.set_hexpand(True)
+        reset_container.append(wrapper)
 
-        reset_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic", Gtk.IconSize.MENU)
-        reset_button.get_style_context().add_class("reset-button")
+        reset_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
+        reset_button.add_css_class("reset-button")
         reset_button.set_valign(Gtk.Align.CENTER)
         reset_button.set_halign(Gtk.Align.CENTER)
         reset_button.set_margin_bottom(6)
-        reset_button.set_relief(Gtk.ReliefStyle.NONE)
+        reset_button.set_has_frame(False)
         reset_button.set_tooltip_text(_("Reset option to global or default config"))
         reset_button.connect("clicked", self.on_reset_button_clicked, option)
         self.reset_buttons[option_key] = reset_button
 
-        if option_key not in self.raw_config:
+        if option_key not in self.raw_config_view:
             reset_button.set_visible(False)
-            reset_button.set_no_show_all(True)
 
         placeholder = Gtk.Box()
         placeholder.set_size_request(28, -1)
 
-        placeholder.pack_start(reset_button, False, False, 0)
-        reset_container.pack_end(placeholder, False, False, 5)
+        placeholder.append(reset_button)
+        placeholder.set_margin_start(5)
+        placeholder.set_margin_end(5)
+        reset_container.append(placeholder)
         return super().create_option_container(option, reset_container)
 
     def get_visibility(self, option: dict[str, Any]) -> bool:
@@ -368,7 +375,7 @@ class ConfigWidgetGenerator(WidgetGenerator):
     def get_tooltip(self, option: dict[str, Any], value: Any, default: Any):
         tooltip = super().get_tooltip(option, value, default)
         option_key = option["option"]
-        if value != default and option_key not in self.raw_config:
+        if value != default and option_key not in self.raw_config_view:
             tooltip = tooltip + "\n\n" if tooltip else ""
             tooltip += _("<i>(Italic indicates that this option is modified in a lower configuration level.)</i>")
         return tooltip
@@ -392,9 +399,9 @@ class ConfigWidgetGenerator(WidgetGenerator):
         message = get_no_options_message()
         if message:
             self.parent.no_options_label.set_text(message)
-            self.parent.no_options_label.show()
+            self.parent.no_options_label.set_visible(True)
         else:
-            self.parent.no_options_label.hide()
+            self.parent.no_options_label.set_visible(False)
 
     def on_reset_button_clicked(self, btn, option):
         """Clear option (remove from config, reset option widget)."""
@@ -403,7 +410,10 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
         btn.set_visible(False)
 
-        self.raw_config.pop(option_key, None)
+        # reset any "notes_option" fields associated with the current when it is reset as well
+        if notes_option_key := option.get(NOTES_OPTION_KEY):
+            self.raw_config_view.pop(notes_option_key, None)
+        self.raw_config_view.pop(option_key, None)
         self.lutris_config.update_cascaded_config()
 
         self.generate_widget(option, wrapper=wrapper)
@@ -411,8 +421,8 @@ class ConfigWidgetGenerator(WidgetGenerator):
 
     def on_changed(self, option_key, new_value):
         """Common actions when value changed on a widget"""
-        self.raw_config[option_key] = new_value
-        self.config[option_key] = new_value
+        self.raw_config_view[option_key] = new_value
+        self.config_view[option_key] = new_value
         reset_btn = self.reset_buttons.get(option_key)
 
         if reset_btn:

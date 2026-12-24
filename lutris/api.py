@@ -23,7 +23,8 @@ from lutris.util.graphics.gpu import get_gpus_info
 from lutris.util.http import HTTPError, Request
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
-from lutris.util.strings import time_ago
+from lutris.util.steam_runtime import Runtime, parse_runtime
+from lutris.util.strings import parse_version, time_ago
 
 API_KEY_FILE_PATH = os.path.join(settings.CACHE_DIR, "auth-token")
 USER_INFO_FILE_PATH = os.path.join(settings.CACHE_DIR, "user.json")
@@ -36,6 +37,8 @@ RunnerDict: TypeAlias = dict[str, Any]
 RunnerVersionDict: TypeAlias = dict[str, str | bool]
 RuntimeVersionsDict: TypeAlias = dict[str, Any]
 UserInfoDict: TypeAlias = dict[str, Any]
+
+RUNNER_ARCHITECTURES = ("i386", "x86_64", "aarch64")
 
 
 def get_time_from_api_date(date_string: str) -> time.struct_time:
@@ -238,15 +241,30 @@ def format_version_architecture(base_version: str, arch: str | None = None) -> s
     return base_version
 
 
+def has_version_architecture(version_name: str) -> bool:
+    """True if the version name ends with an architecture."""
+    return any(version_name.endswith("-" + arch) for arch in RUNNER_ARCHITECTURES)
+
+
 def parse_version_architecture(version_name: str) -> tuple[str, str | None]:
     """Splits a version that ends with an architecture into the plain version and
     architecture, as a tuple. If the version has no architecture, this provides
     the system's architecture instead."""
-    if version_name:
-        if version_name.endswith("-i386") or version_name.endswith("-x86_64"):
-            version, arch = version_name.rsplit("-", 1)
-            return version, arch
+    if version_name and has_version_architecture(version_name):
+        version, arch = version_name.rsplit("-", 1)
+        return version, arch
     return version_name, LINUX_SYSTEM.arch
+
+
+def get_runner_build_runtime(version_info: RunnerVersionDict) -> Runtime:
+    """Return the runtime a runner build is made for; the host system unless stated otherwise."""
+    return parse_runtime(cast(str, version_info.get("runtime")), default=Runtime.HOST)
+
+
+def is_versioned_runner_build(version_info: RunnerVersionDict) -> bool:
+    """True if the runner build is installed in its own folder, named after its
+    version and architecture. This is the case for every build made for a runtime."""
+    return get_runner_build_runtime(version_info) != Runtime.HOST
 
 
 def get_runner_version_from_cache(runner_name: str, version: str | None) -> RunnerVersionDict | None:
@@ -278,8 +296,11 @@ def iter_get_from_api_candidates(
     ) -> RunnerVersionDict | None:
         candidates = [v for v in versions if predicate(v)]
 
-        if candidates and (accept_ambiguous or len(candidates) == 1):
+        if len(candidates) == 1:
             return candidates[0]
+        if candidates and accept_ambiguous:
+            # Nothing tells the candidates apart, so the most recent version it is
+            return max(candidates, key=lambda v: parse_version(str(v["version"])))
 
         return None
 

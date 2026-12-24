@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import tempfile
@@ -151,3 +152,57 @@ class TestGogdlCrash(TestCase):
             "[V2] ERROR: Failed to fetch chunk\n"
             "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
         )
+
+
+class TestSetupCommands(TestCase):
+    """The setup program depends on the age of the build, as the manifest describes"""
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.game_path = temp_dir.name
+        self.manifest_path = os.path.join(self.game_path, "manifest")
+        for target, value in (("_find_manifest", self.manifest_path), ("_download_script_interpreter", "/isi.exe")):
+            patcher = patch.object(gogdl, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for product_id in ("1", "2"):
+            self.write("goggame-%s.info" % product_id, json.dumps({"language": "German", "buildId": "7"}))
+
+    def write(self, path, text=""):
+        path = os.path.join(self.game_path, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+        return path
+
+    def get_commands(self, manifest, product_ids):
+        self.write("manifest", json.dumps(manifest))
+        return gogdl.get_setup_commands("1", self.game_path, product_ids)
+
+    def test_script_interpreter_runs_for_each_installed_product(self):
+        products = [{"productId": i, "temp_executable": ""} for i in ("1", "2", "3")]
+        manifest = {"version": 2, "scriptInterpreter": True, "products": products}
+        commands = self.get_commands(manifest, {"1", "2", "3"})
+        self.assertEqual([path for path, _args in commands], ["/isi.exe", "/isi.exe"])
+        arguments = commands[1][1]
+        windows_path = "Z:" + self.game_path.replace("/", "\\")
+        for argument in (
+            "/ProductId=2",
+            "/Language=German",
+            "/DIR=" + windows_path,
+            "/supportDir=" + windows_path + "\\gog-support",
+        ):
+            self.assertIn(argument, arguments)
+        self.assertEqual(len(self.get_commands(manifest, {"2"})), 1)
+
+    def test_product_executable(self):
+        manifest = {"version": 2, "products": [{"productId": "1", "temp_executable": "setup.exe"}]}
+        self.assertEqual(self.get_commands(manifest, {"1"}), [])  # not downloaded
+        path = self.write("gog-support/1/setup.exe")
+        self.assertEqual([p for p, _args in self.get_commands(manifest, {"1"})], [path])
+
+    def test_v1_support_command(self):
+        path = self.write("gog-support/1/setup.exe")
+        manifest = {"version": 1, "product": {"support_commands": [{"gameID": "1", "executable": "/setup.exe"}]}}
+        self.assertEqual([p for p, _args in self.get_commands(manifest, {"1"})], [path])

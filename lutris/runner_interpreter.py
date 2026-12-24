@@ -8,6 +8,7 @@ from lutris.util import cache_single, system
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
+from lutris.util.steam_runtime import get_runtime_command, get_runtime_env
 
 
 def get_mangohud_conf(system_config):
@@ -24,6 +25,15 @@ def get_launch_parameters(runner, gameplay_info):
     system_config = runner.system_config
     launch_arguments = gameplay_info["command"]
     env = {}
+
+    # The game itself runs in the runtime container; the tools that wrap it stay outside
+    runtime = runner.get_runtime()
+    game_ld_library_path = gameplay_info.get("ld_library_path")
+    library_paths = game_ld_library_path.split(os.pathsep) if game_ld_library_path else []
+    library_paths += runner.get_library_paths()
+    if runtime.is_container:
+        launch_arguments = get_runtime_command(runtime, launch_arguments, library_paths)
+        library_paths = []
 
     # MangoHud
     if runner.name == "steam":
@@ -56,6 +66,7 @@ def get_launch_parameters(runner, gameplay_info):
         launch_arguments.insert(0, "taskset")
 
     env.update(runner.get_env())
+    env.update(get_runtime_env(runtime))
 
     env.update(gameplay_info.get("env") or {})
 
@@ -67,10 +78,8 @@ def get_launch_parameters(runner, gameplay_info):
         env["LD_PRELOAD"] = ld_preload
 
     # LD_LIBRARY_PATH
-    game_ld_library_path = gameplay_info.get("ld_library_path")
-    if game_ld_library_path:
-        ld_library_path = env.get("LD_LIBRARY_PATH")
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [game_ld_library_path, ld_library_path]))
+    if library_paths:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [*library_paths, env.get("LD_LIBRARY_PATH")]))
 
     # Feral gamemode
     gamemode = system_config.get("gamemode") and LINUX_SYSTEM.gamemode_available()
