@@ -74,7 +74,6 @@ class WebConnectDialog(ModalDialog):
         self.set_default_size(self.service.login_window_width, self.service.login_window_height)
 
         self.webview = WebKit.WebView(network_session=self.network_session)
-        self.webview.load_uri(service.login_url)
         self.webview.connect("load-changed", self.on_navigation)
         self.webview.connect("create", self.on_webview_popup)
         self.webview.connect("decide-policy", self.on_decide_policy)
@@ -98,6 +97,9 @@ class WebConnectDialog(ModalDialog):
         webkit_settings.set_enable_developer_extras(True)
         webkit_settings.set_enable_webgl(False)
         # self.enable_inspector()
+
+        # Start navigation only after callbacks and settings are ready.
+        self.webview.load_uri(service.login_url)
 
     def on_destroy(self, _widget):
         self.service.is_login_in_progress = False
