@@ -23,6 +23,7 @@ ARCH = "x86_64"
 OLD_VERSION = "1.0"
 NEW_VERSION = "2.0"
 USER_FILE = "saves/slot1.sav"
+UMU_PATH = "/usr/bin/umu-run"
 MIGRATED_FOLDER = "saves"
 
 
@@ -166,6 +167,30 @@ class TestRunnerVersions(TestCase):
         with patch("lutris.runners.runner.is_runtime_available", return_value=True):
             self.assertEqual(self.runner.get_runtime(), Runtime.STEAMRT4)
             self.assertFalse(self.runner.use_runtime())
+
+    def run_alone(self):
+        with (
+            patch.object(fakerunner, "runnable_alone", True),
+            patch("lutris.runners.runner.is_runtime_available", return_value=True),
+            patch("lutris.util.wine.proton.get_umu_path", return_value=UMU_PATH),
+            patch("lutris.runners.runner.MonitoredCommand") as monitored_command,
+        ):
+            self.runner.run(InstallUIDelegate())
+        (command,), kwargs = monitored_command.call_args
+        return command, kwargs["env"]
+
+    def test_versioned_installs_run_alone_in_the_runtime_of_their_build(self):
+        executable = self.make_versioned_install(NEW_VERSION)
+        self.default_version_info = get_version_info(NEW_VERSION)
+        command, env = self.run_alone()
+        self.assertEqual(command, [UMU_PATH, executable])
+        self.assertIn("GAMEID", env)
+
+    def test_legacy_installs_run_alone_on_the_host(self):
+        executable = self.make_legacy_install()
+        command, env = self.run_alone()
+        self.assertEqual(command, [executable])
+        self.assertNotIn("GAMEID", env)
 
     def test_host_build_of_the_same_version_does_not_apply_to_versioned_installs(self):
         self.make_versioned_install(NEW_VERSION)
