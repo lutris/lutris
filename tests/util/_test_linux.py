@@ -60,3 +60,29 @@ class TestLinuxSystem(TestCase):
 
         self.assertEqual(fs_type, "ntfs")
         read_process_output.assert_called_once_with(["blkid", "-o", "value", "-s", "TYPE", "/dev/sdc1"])
+
+
+class TestVulkanSupport(TestCase):
+    def test_vulkan_loader_architecture_and_probe(self):
+        cases = (
+            ("x86_64", True, ["i386"], True, True),
+            ("x86_64", True, ["libc6"], True, True),
+            ("x86_64", True, [], True, True),
+            ("x86_64", True, ["x86_64"], True, False),
+            ("x86_64", True, ["i386", "x86_64"], True, False),
+            ("x86_64", True, ["i386"], False, False),
+            ("x86_64", True, [], False, False),
+            ("i386", False, ["i386"], True, False),
+            ("i386", False, [], True, True),
+            ("aarch64", True, ["i386"], True, False),
+            ("x86_64", False, ["i386"], True, False),
+        )
+        for arch, is_64_bit, missing, probe, expected in cases:
+            with (
+                self.subTest(arch=arch, is_64_bit=is_64_bit, missing=missing, probe=probe),
+                patch.object(linux.LINUX_SYSTEM, "arch", arch),
+                patch.object(linux.LINUX_SYSTEM, "is_64_bit", is_64_bit),
+                patch.object(linux.LINUX_SYSTEM, "get_missing_lib_arch", return_value=missing),
+                patch.object(linux.vkquery, "is_vulkan_supported", return_value=probe),
+            ):
+                self.assertEqual(linux.LINUX_SYSTEM.is_vulkan_supported(), expected)

@@ -87,3 +87,36 @@ class TestRunWineTerminal(TestCase):
 
     def test_without_a_prefix_or_game_folder_the_shell_starts_at_home(self):
         self.assertEqual(self.working_dir(None, ""), os.path.expanduser("~"))
+
+
+class TestProtonVulkanEnv(TestCase):
+    def test_dxvk_environment_preserves_native_vulkan_detection(self):
+        cases = (
+            (["i386"], True, True, True),
+            (["x86_64"], True, True, False),
+            ([], False, True, False),
+            ([], True, False, False),
+            ([], True, True, True),
+        )
+        for missing, probe, dxvk, supported in cases:
+            runner = wine_module.wine(wine_arch="win64")
+            with (
+                self.subTest(missing=missing, probe=probe, dxvk=dxvk),
+                patch.object(wine_module.Runner, "get_env", return_value={}),
+                patch.object(wine_module.wine, "runner_config", {"dxvk": dxvk}),
+                patch.object(wine_module.wine, "get_executable", return_value="/usr/bin/umu-run"),
+                patch.object(wine_module.wine, "read_version_from_config", return_value=wine_module.GE_PROTON_LATEST),
+                patch.object(wine_module, "get_runner_files_dir_for_version", return_value=None),
+                patch.object(wine_module.wine, "prefix_path", None),
+                patch.object(wine_module.wine, "get_dll_managers", return_value=[]),
+                patch.object(wine_module.wine, "get_dll_overrides", return_value={}),
+                patch.object(wine_module.LINUX_SYSTEM, "arch", "x86_64"),
+                patch.object(wine_module.LINUX_SYSTEM, "is_64_bit", True),
+                patch.object(wine_module.LINUX_SYSTEM, "get_missing_lib_arch", return_value=missing),
+                patch.object(wine_module.vkquery, "is_vulkan_supported", return_value=probe),
+                patch.object(wine_module.vkquery, "get_vulkan_api_version", return_value=None),
+                patch.object(wine_module.vkquery, "get_device_info", return_value=[]),
+            ):
+                env = runner.get_env()
+                self.assertEqual(env.get("PROTON_USE_WINED3D"), None if supported else "1")
+                self.assertEqual(env["PROTON_DXVK_D3D8"], "1" if supported else "0")
