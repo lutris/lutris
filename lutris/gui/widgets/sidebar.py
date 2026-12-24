@@ -4,10 +4,9 @@ import locale
 from collections.abc import Callable
 from gettext import gettext as _
 
-from gi.repository import Gdk, GObject, Gtk, Pango
+from gi.repository import GObject, Gtk, Pango
 
 from lutris import runners, services, settings
-from lutris.config import LutrisConfig
 from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import saved_searches as saved_search_db
@@ -22,7 +21,7 @@ from lutris.gui.config.services_box import ServicesBox
 from lutris.gui.dialogs import display_error
 from lutris.gui.dialogs.runner_install import RunnerInstallDialog
 from lutris.gui.widgets.stock_icon_image import StockIconImage
-from lutris.gui.widgets.utils import get_widget_children
+from lutris.gui.widgets.utils import get_widget_children, set_cursor_by_name
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.runners import InvalidRunnerError
 from lutris.services import SERVICES
@@ -72,11 +71,11 @@ class SidebarRow(Gtk.ListBoxRow):
         self.buttons = {}
         self.box = Gtk.Box(spacing=self.SPACING, margin_start=self.MARGIN, margin_end=self.MARGIN)
         self.connect("realize", self.on_realize)
-        self.add(self.box)
+        self.set_child(self.box)
 
         if not icon:
             icon = Gtk.Box(spacing=self.SPACING, margin_start=self.MARGIN, margin_end=self.MARGIN)
-        self.box.add(icon)
+        self.box.append(icon)
         label = Gtk.Label(
             label=name,
             halign=Gtk.Align.START,
@@ -85,11 +84,12 @@ class SidebarRow(Gtk.ListBoxRow):
             margin_bottom=self.SPACING,
             ellipsize=Pango.EllipsizeMode.END,
         )
-        self.box.pack_start(label, True, True, 0)
-        self.btn_box = Gtk.Box(spacing=3, no_show_all=True, valign=Gtk.Align.CENTER, homogeneous=True)
-        self.box.pack_end(self.btn_box, False, False, 0)
-        self.spinner = Gtk.Spinner(visible=False, no_show_all=True)
-        self.box.pack_end(self.spinner, False, False, 0)
+        self.box.append(label)
+        self.btn_box = Gtk.Box(spacing=3, valign=Gtk.Align.CENTER, homogeneous=True)
+        self.btn_box.set_opacity(0)
+        self.box.append(self.btn_box)
+        self.spinner = Gtk.Spinner(visible=False)
+        self.box.append(self.spinner)
 
     @property
     def sort_key(self) -> int | str:
@@ -113,29 +113,28 @@ class SidebarRow(Gtk.ListBoxRow):
 
     def update_buttons(self):
         if self.is_updating:
-            self.btn_box.hide()
-            self.spinner.show()
+            self.btn_box.set_opacity(0)
+            self.spinner.set_visible(True)
             self.spinner.start()
             return
         self.spinner.stop()
-        self.spinner.hide()
+        self.spinner.set_visible(False)
         if self.is_row_active():
-            self.btn_box.show()
-        elif self.btn_box.get_visible():
-            self.btn_box.hide()
+            self.btn_box.set_opacity(1)
+        else:
+            self.btn_box.set_opacity(0)
 
     def create_button_box(self):
         """Adds buttons in the button box based on the row's actions"""
-        for child in self.btn_box.get_children():
-            child.destroy()
+        for child in get_widget_children(self.btn_box):
+            self.btn_box.remove(child)
         for icon_name, text, clicked, key in self.get_actions():
-            btn = Gtk.Button(tooltip_text=text, relief=Gtk.ReliefStyle.NONE, visible=True)
-            image = StockIconImage([icon_name], fallback_name="preferences-system-symbolic")
-            image.show()
-            btn.add(image)
+            btn = Gtk.Button(tooltip_text=text, has_frame=False)
+            btn.add_css_class("sidebar-btn")
+            btn.set_child(StockIconImage([icon_name], fallback_name="preferences-system-symbolic"))
             btn.connect("clicked", clicked)
             self.buttons[key] = btn
-            self.btn_box.add(btn)
+            self.btn_box.append(btn)
 
     def on_realize(self, widget):
         self.create_button_box()
@@ -160,14 +159,14 @@ class ServiceSidebarRow(SidebarRow):
 
     def on_service_run(self, button):
         """Run a launcher associated with a service"""
-        self.service.run(self.get_toplevel())
+        self.service.run(self.get_root())
 
     def on_refresh_clicked(self, button):
         """Reload the service games"""
         button.set_sensitive(False)
         if self.service.online and not self.service.is_connected():
             self.service.logout()
-            self.service.login(parent=self.get_toplevel())  # login will trigger reload if successful
+            self.service.login(parent=self.get_root())  # login will trigger reload if successful
             return
         self.service.start_reload(self.service_reloaded_cb)
 
@@ -175,9 +174,9 @@ class ServiceSidebarRow(SidebarRow):
         if error:
             if isinstance(error, AuthTokenExpiredError):
                 self.service.logout()
-                self.service.login(parent=self.get_toplevel())  # login will trigger reload if successful
+                self.service.login(parent=self.get_root())  # login will trigger reload if successful
             else:
-                display_error(error, parent=self.get_toplevel())
+                display_error(error, parent=self.get_root())
         schedule_at_idle(self.enable_refresh_button, delay_seconds=2.0)
 
     def enable_refresh_button(self) -> None:
@@ -198,7 +197,12 @@ class OnlineServiceSidebarRow(ServiceSidebarRow):
         displayed_buttons = []
         if self.service.is_launchable():
             displayed_buttons.append(buttons["run"])
-        if self.service.is_authenticated():
+        try:
+            authenticated = self.service.is_authenticated()
+        except Exception as ex:
+            logger.exception("Could not determine whether '%s' is authenticated: %s", self.service.id, ex)
+            authenticated = False
+        if authenticated:
             displayed_buttons += [buttons["refresh"], buttons["disconnect"]]
         else:
             displayed_buttons += [buttons["connect"]]
@@ -209,7 +213,7 @@ class OnlineServiceSidebarRow(ServiceSidebarRow):
         if self.service.is_authenticated():
             self.service.logout()
         else:
-            self.service.login(parent=self.get_toplevel())
+            self.service.login(parent=self.get_root())
         self.create_button_box()
 
 
@@ -242,18 +246,18 @@ class RunnerSidebarRow(SidebarRow):
     def on_run_runner(self, *_args):
         """Runs the runner without no game."""
         runner = self.get_runner()
-        runner.run(self.get_toplevel())
+        runner.run(self.get_root())
 
     def on_configure_runner(self, *_args):
         """Show runner configuration"""
         runner = self.get_runner()
-        self.application.show_window(RunnerConfigDialog, runner=runner, parent=self.get_toplevel())
+        self.application.show_window(RunnerConfigDialog, runner=runner, parent=self.get_root())
 
     def on_manage_versions(self, *_args):
         """Manage runner versions"""
         runner = self.get_runner()
         dlg_title = _("Manage %s versions") % runner.human_name
-        self.application.show_window(RunnerInstallDialog, title=dlg_title, runner=runner, parent=self.get_toplevel())
+        self.application.show_window(RunnerInstallDialog, title=dlg_title, runner=runner, parent=self.get_root())
 
 
 class CategorySidebarRow(SidebarRow):
@@ -279,7 +283,7 @@ class CategorySidebarRow(SidebarRow):
 
     def on_category_clicked(self, button):
         category = categories_db.get_category_by_id(self.category["id"]) or self.category
-        self.application.show_window(EditCategoryGamesDialog, category=category, parent=self.get_toplevel())
+        self.application.show_window(EditCategoryGamesDialog, category=category, parent=self.get_root())
         return True
 
     def __lt__(self, other):
@@ -320,7 +324,7 @@ class SavedSearchSidebarRow(SidebarRow):
 
     def on_saved_search_clicked(self, button):
         saved_search = saved_search_db.get_saved_search_by_id(self.saved_search.saved_search_id) or self.saved_search
-        self.application.show_window(EditSavedSearchDialog, saved_search=saved_search, parent=self.get_toplevel())
+        self.application.show_window(EditSavedSearchDialog, saved_search=saved_search, parent=self.get_root())
         return True
 
     def __lt__(self, other):
@@ -367,27 +371,31 @@ class SidebarHeader(Gtk.ListBoxRow):
             label="<b>{}</b>".format(name),
         )
 
-        self.arrow = Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.MENU)
+        self.arrow = Gtk.Image.new_from_icon_name("pan-down-symbolic")
+        self.arrow.set_pixel_size(16)
         self.arrow.set_margin_end(6)
 
         box = Gtk.Box(margin_start=9, margin_top=6, margin_bottom=6, margin_end=9)
         if collapsible:
-            box.pack_start(self.arrow, False, False, 0)
-        box.pack_start(label, True, True, 0)
+            box.append(self.arrow)
+        label.set_hexpand(True)
+        box.append(label)
 
         if collapsible:
-            event_box = Gtk.EventBox()
-            event_box.add(box)
-            event_box.connect("button-press-event", self._on_click)
-            event_box.connect("enter-notify-event", self._on_enter)
-            event_box.connect("leave-notify-event", self._on_leave)
-            outer_box.add(event_box)
-        else:
-            outer_box.add(box)
+            click_gesture = Gtk.GestureClick()
+            click_gesture.connect("pressed", self._on_click)
+            box.add_controller(click_gesture)
 
-        outer_box.add(Gtk.Separator())
-        self.add(outer_box)
-        self.show_all()
+            motion_controller = Gtk.EventControllerMotion()
+            motion_controller.connect("enter", self._on_enter)
+            motion_controller.connect("leave", self._on_leave)
+            box.add_controller(motion_controller)
+            outer_box.append(box)
+        else:
+            outer_box.append(box)
+
+        outer_box.append(Gtk.Separator())
+        self.set_child(outer_box)
 
     @property
     def collapsed(self) -> bool:
@@ -398,24 +406,23 @@ class SidebarHeader(Gtk.ListBoxRow):
         self._collapsed = value
         if self.collapsible:
             icon_name = "pan-end-symbolic" if value else "pan-down-symbolic"
-            self.arrow.set_from_icon_name(icon_name, Gtk.IconSize.MENU)
+            self.arrow.set_from_icon_name(icon_name)
 
-    def _on_click(self, widget: Gtk.EventBox, event: Gdk.EventButton) -> bool:
-        if event.button == 1:  # Left click
+    def _on_click(self, gesture: Gtk.GestureClick, n_press: int, x: float, y: float) -> None:
+        if gesture.get_current_button() == 1:  # Left click
             self.collapsed = not self.collapsed
             if self.on_toggle:
                 self.on_toggle(self.section_id, self.collapsed)
-        return True
 
-    def _on_enter(self, widget: Gtk.EventBox, event: Gdk.EventCrossing) -> None:
-        window = widget.get_window()
-        if window:
-            window.set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), "pointer"))
+    def _on_enter(self, controller: Gtk.EventControllerMotion, x: float, y: float) -> None:
+        widget = controller.get_widget()
+        if widget:
+            set_cursor_by_name(widget, "pointer")
 
-    def _on_leave(self, widget: Gtk.EventBox, event: Gdk.EventCrossing) -> None:
-        window = widget.get_window()
-        if window:
-            window.set_cursor(None)
+    def _on_leave(self, controller: Gtk.EventControllerMotion) -> None:
+        widget = controller.get_widget()
+        if widget:
+            set_cursor_by_name(widget, None)
 
     @property
     def sort_key(self) -> int | str:
@@ -441,12 +448,11 @@ class LutrisSidebar(Gtk.ListBox):
         self.set_size_request(220, -1)
         self.application = application
         self.previous_category = None
-        self.get_style_context().add_class("lutris-sidebar")
+        self.add_css_class("lutris-sidebar")
 
         # Empty values until LutrisWindow explicitly initializes the rows
         # at the right time.
         self.installed_runners = []
-        self.runner_visibility_cache = {}
         self.used_categories = set()
         self.saved_searches = set()
         self.active_services = {}
@@ -491,7 +497,7 @@ class LutrisSidebar(Gtk.ListBox):
                 header.collapsed = True
         GObject.add_emission_hook(RunnerBox, "runner-installed", self.update_rows)
         GObject.add_emission_hook(RunnerBox, "runner-removed", self.update_rows)
-        GObject.add_emission_hook(RunnerConfigDialog, "runner-updated", self.update_runner_rows)
+        GObject.add_emission_hook(RunnerConfigDialog, "runner-updated", self.update_rows)
         GObject.add_emission_hook(ScriptInterpreter, "runners-installed", self.update_rows)
         GObject.add_emission_hook(ServicesBox, "services-changed", self.update_rows)
         GAME_START.register(self.on_game_start)
@@ -506,7 +512,7 @@ class LutrisSidebar(Gtk.ListBox):
         LOCAL_LIBRARY_SYNCING.register(self.on_local_library_syncing)
         LOCAL_LIBRARY_SYNCED.register(self.on_local_library_synced)
         self.set_filter_func(self._filter_func)
-        self.show_all()
+        self.set_visible(True)
 
     @staticmethod
     def get_sidebar_icon(icon_name: str, fallback_icon_names: list[str] | None = None) -> Gtk.Image:
@@ -546,7 +552,7 @@ class LutrisSidebar(Gtk.ListBox):
         """
 
         # Add the Library header first
-        self.add(self.row_headers["library"])
+        self.append(self.row_headers["library"])
 
         # Create the basic rows that are not data dependant
 
@@ -556,9 +562,9 @@ class LutrisSidebar(Gtk.ListBox):
             _("Games"),
             self.get_sidebar_icon("applications-games-symbolic"),
         )
-        self.add(self.games_row)
+        self.append(self.games_row)
 
-        self.add(
+        self.append(
             SidebarRow(
                 "recent",
                 "dynamic_category",
@@ -567,7 +573,7 @@ class LutrisSidebar(Gtk.ListBox):
             )
         )
 
-        self.add(
+        self.append(
             SidebarRow(
                 "favorite",
                 "category",
@@ -576,7 +582,7 @@ class LutrisSidebar(Gtk.ListBox):
             )
         )
 
-        self.add(
+        self.append(
             SidebarRow(
                 ".uncategorized",
                 "dynamic_category",
@@ -591,7 +597,7 @@ class LutrisSidebar(Gtk.ListBox):
             _("Hidden"),
             self.get_sidebar_icon("action-unavailable-symbolic"),
         )
-        self.add(self.hidden_row)
+        self.append(self.hidden_row)
 
         self.missing_row = SidebarRow(
             "missing",
@@ -599,7 +605,7 @@ class LutrisSidebar(Gtk.ListBox):
             _("Missing"),
             self.get_sidebar_icon("dialog-warning-symbolic"),
         )
-        self.add(self.missing_row)
+        self.append(self.missing_row)
 
         self.running_row = SidebarRow(
             "running",
@@ -608,11 +614,11 @@ class LutrisSidebar(Gtk.ListBox):
             self.get_sidebar_icon("media-playback-start-symbolic"),
         )
         # I wanted this to be on top but it really messes with the headers when showing/hiding the row.
-        self.add(self.running_row)
-        self.show_all()
-        self.hidden_row.hide()
-        self.missing_row.hide()
-        self.running_row.hide()
+        self.append(self.running_row)
+        self.set_visible(True)
+        self.hidden_row.set_visible(False)
+        self.missing_row.set_visible(False)
+        self.running_row.set_visible(False)
 
         # Create the dynamic rows that are initially needed
         self.update_rows()
@@ -645,14 +651,6 @@ class LutrisSidebar(Gtk.ListBox):
                 return
 
     def _filter_func(self, row):
-        def is_runner_visible(runner_name):
-            if runner_name not in self.runner_visibility_cache:
-                runner_config = LutrisConfig(runner_slug=row.id, options_supported={"visible_in_side_panel"})
-                self.runner_visibility_cache[runner_name] = runner_config.runner_config.get(
-                    "visible_in_side_panel", True
-                )
-            return self.runner_visibility_cache[runner_name]
-
         # Header rows: show if their section has content
         if row.type == "header":
             section_id = row.section_id
@@ -680,7 +678,7 @@ class LutrisSidebar(Gtk.ListBox):
         if row.type == "runner":
             if row.id is None:
                 return True  # 'All'
-            return row.id in self.installed_runners and is_runner_visible(row.id)
+            return row.id in self.installed_runners
 
         if row.type == "user_category":
             allowed_ids = self.used_categories
@@ -692,11 +690,6 @@ class LutrisSidebar(Gtk.ListBox):
             allowed_ids = self.active_platforms
 
         return row.id in allowed_ids
-
-    def update_runner_rows(self, *_args):
-        self.runner_visibility_cache.clear()
-        self.update_rows()
-        return True
 
     def update_rows(self, *_args):
         """Generates any missing rows that are now needed, and re-evaluate the filter to hide
@@ -731,7 +724,7 @@ class LutrisSidebar(Gtk.ListBox):
                     break
                 index += 1
 
-            row.show_all()
+            row.set_visible(True)
             self.insert(row, index)
 
         categories_db.remove_unused_categories()
@@ -775,7 +768,7 @@ class LutrisSidebar(Gtk.ListBox):
                     insert_row(runner_row)
                     self.runner_rows[runner_name] = runner_row
                 except Exception as ex:
-                    logger.exception("Sidebar row for '%s' could not be loaded: %s", service_name, ex)
+                    logger.exception("Sidebar row for '%s' could not be loaded: %s", runner_name, ex)
 
         for platform in self.active_platforms:
             if platform not in self.platform_rows:
@@ -790,7 +783,7 @@ class LutrisSidebar(Gtk.ListBox):
         stale_categories = set(self.category_rows.keys()) - self.used_categories
         for stale_name in stale_categories:
             stale_row = self.category_rows.pop(stale_name)
-            stale_row.destroy()
+            stale_row.unparent()
 
         for category in categories:
             if category["name"] not in self.category_rows:
@@ -809,12 +802,12 @@ class LutrisSidebar(Gtk.ListBox):
 
     def on_game_start(self, _game: Game) -> None:
         """Show the "running" section when a game start"""
-        self.running_row.show()
+        self.running_row.set_visible(True)
 
     def on_game_stopped(self, _game: Game) -> None:
         """Hide the "running" section when no games are running"""
         if not self.application.has_running_games:
-            self.running_row.hide()
+            self.running_row.set_visible(False)
 
             if self.get_selected_row() == self.running_row:
                 self.select_row(get_widget_children(self, SidebarRow)[0])

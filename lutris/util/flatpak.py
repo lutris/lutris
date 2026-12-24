@@ -1,3 +1,4 @@
+import os
 import shutil
 from gettext import gettext as _
 
@@ -7,13 +8,52 @@ from lutris.util.log import logger
 from lutris.util.system import read_process_output
 
 
+def is_sandboxed() -> bool:
+    return os.path.exists("/.flatpak-info") or bool(os.environ.get("FLATPAK_ID"))
+
+
+def _flatpak_storage_roots() -> tuple[str, ...]:
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    return (os.path.join(data_home, "flatpak"), os.path.join(home, ".var", "app"), "/var/lib/flatpak")
+
+
+def is_flatpak_owned_path(path: str) -> bool:
+    """Return whether Flatpak manages this deployment or per-app data path."""
+    if not path:
+        return False
+    resolved = os.path.realpath(os.path.expanduser(path))
+    for root in _flatpak_storage_roots():
+        root = os.path.realpath(root)
+        if os.path.commonpath((resolved, root)) == root:
+            return True
+    return False
+
+
+def is_game_data_directory(path: str, system_config: dict[str, str]) -> bool:
+    """Allow trashing external game data, never Flatpak deployments or app data."""
+    from lutris.util.system import is_removeable
+
+    if not path or is_flatpak_owned_path(path):
+        return False
+    directory = os.path.abspath(os.path.expanduser(path))
+    resolved = os.path.realpath(directory)
+    # Protect parent directories too: trashing /var/lib or ~/.local/share
+    # would also remove Flatpak-managed data below them.
+    for root in _flatpak_storage_roots():
+        root = os.path.realpath(root)
+        if os.path.commonpath((resolved, root)) == resolved:
+            return False
+    return is_removeable(directory, system_config) and is_removeable(resolved, system_config)
+
+
 @cache_single
 def get_executable() -> str | None:
     """Return the executable used to access Flatpak. None if Flatpak is not installed.
 
     In the case where Lutris is a Flatpak, we use flatpak-spawn.
     """
-    return shutil.which("flatpak-spawn") or shutil.which("flatpak")
+    return shutil.which("flatpak-spawn") if is_sandboxed() else shutil.which("flatpak")
 
 
 def is_installed() -> bool:
@@ -79,12 +119,16 @@ def get_run_command(
     return command
 
 
-def get_bare_run_command(arch: str | None = None, fcommand: str | None = None, branch: str | None = None) -> list[str]:
+def get_bare_run_command(
+    arch: str | None = None, fcommand: str | None = None, branch: str | None = None, installation: str | None = None
+) -> list[str]:
     """Return command to launch a Flatpak app, without the app-id at the end;
     this is the 'command' of the flatpak runner itself, and a program's
     appid must be appended to it."""
     command = get_command()
     command.append("run")
+    if installation in ("user", "system"):
+        command.append(f"--{installation}")
     if arch:
         command.append(f"--arch={arch}")
     if fcommand:

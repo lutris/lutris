@@ -95,6 +95,18 @@ class MonitoredCommand:
     def stdout(self) -> str:
         return self._stdout.getvalue()
 
+    @property
+    def game_process_has_exited(self) -> bool:
+        """True once the process has exited. Unlike 'is_running', this does not wait for the
+        GLib main loop to notice, so it is accurate even in code that blocks the main loop.
+        The process is left unreaped, for on_stop() to collect as usual."""
+        if not self.game_process or self.game_process.returncode is not None:
+            return True
+        try:
+            return os.waitid(os.P_PID, self.game_process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True  # already reaped
+
     def get_wrapper_command(self) -> list[str]:
         """Return launch arguments for the wrapper script"""
         # Invoke the wrapper via the current Python explicitly rather than
@@ -196,15 +208,24 @@ class MonitoredCommand:
 
         GLib.child_watch_add(self.game_process.pid, self.on_stop)  # type: ignore
 
-        # make stdout nonblocking.
-        if self.game_process.stdout:
-            fileno = self.game_process.stdout.fileno()
-            fcntl.fcntl(fileno, fcntl.F_SETFL, fcntl.fcntl(fileno, fcntl.F_GETFL) | os.O_NONBLOCK)
+        stdout = self.game_process.stdout
+        if stdout is None:
+            return
+
+        # Keep ownership and reading of the pipe with subprocess.Popen.
+        fileno = stdout.fileno()
+        fcntl.fcntl(fileno, fcntl.F_SETFL, fcntl.fcntl(fileno, fcntl.F_GETFL) | os.O_NONBLOCK)
+        channel = GLib.IOChannel.unix_new(fileno)
+        channel.set_close_on_unref(False)
+
+        def on_output(_channel: GLib.IOChannel, condition: GLib.IOCondition) -> bool:
+            return self.on_stdout_output(stdout, condition)
 
         self.stdout_monitor = GLib.io_add_watch(
-            self.game_process.stdout,
-            GLib.IO_IN | GLib.IO_HUP,
-            self.on_stdout_output,
+            channel,
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition(GLib.IO_IN | GLib.IO_HUP),
+            on_output,
         )
 
     def log_filter(self, line: str) -> bool:
@@ -266,16 +287,26 @@ class MonitoredCommand:
 
     def on_stdout_output(self, stdout: IO[bytes], condition: GLib.IOCondition) -> bool:
         """Called by the stdout monitor to dispatch output to log handlers"""
-        if condition == GLib.IO_HUP:
+        if not self.is_running:
             self.stdout_monitor = None
             return False
-        if not self.is_running:
-            return False
         try:
-            line = stdout.read(262144).decode("utf-8", errors="ignore")
+            data: bytes | None = stdout.read(262144)
+        except BlockingIOError:
+            data = None
         except ValueError:
-            # file_desc might be closed
+            # The stream has already been closed.
+            self.stdout_monitor = None
+            return False
+        if data is None and not (condition & GLib.IO_HUP):
             return True
+        if not data:
+            self.stdout_monitor = None
+            return False
+
+        # A readable event can arrive together with HUP. Drain pending data
+        # before removing the watch at EOF.
+        line = data.decode("utf-8", errors="ignore")
         if "winemenubuilder.exe" in line:
             return True
         for log_handler in self.log_handlers:

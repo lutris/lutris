@@ -62,12 +62,12 @@ def _get_error_parent(error_objects: Iterable[GObject.Object | None]) -> Gtk.Win
             continue
 
         try:
-            if error_object and hasattr(error_object, "get_toplevel"):
-                toplevel: Gtk.Window = error_object.get_toplevel()
+            if error_object and hasattr(error_object, "get_root"):
+                toplevel: Gtk.Window = error_object.get_root()
                 if toplevel:
                     return toplevel
-        except GLib.GError:
-            pass  # hasattr() is always true for (some) GObjects, but the method fails when used
+        except (GLib.GError, Exception):
+            pass
 
     return get_required_main_window()
 
@@ -162,7 +162,7 @@ def init_exception_backstops() -> None:
     GObject.Object.connect = _error_handling_connect
 
     _original_add_emission_hook: Callable[[GObject.Object, str, AnyCallable], Any] = GObject.add_emission_hook
-    GObject.add_emission_hook = _error_handling_add_emission_hook
+    GObject.add_emission_hook = _error_handling_add_emission_hook  # type: ignore[misc]
 
     _original_idle_add = GLib.idle_add
     GLib.idle_add = _error_handling_idle_add

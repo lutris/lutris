@@ -1,5 +1,6 @@
 import json
 import time
+from collections import defaultdict
 
 from lutris import settings
 from lutris.api import read_api_key
@@ -10,13 +11,15 @@ from lutris.database.categories import (
     get_categories,
     remove_category_from_game,
 )
-from lutris.database.games import add_game, get_games, get_games_where
+from lutris.database.games import DbGameDict, add_game, delete_game, get_games, get_games_where
 from lutris.game import Game
 from lutris.gui.widgets import NotificationSource
 from lutris.util import http
 from lutris.util.log import logger
+from lutris.util.merge_games import merge_library_data
 
 LIBRARY_URL = settings.SITE_URL + "/api/users/library"
+DUPLICATES_MERGED_SETTING = "library_duplicates_merged"
 LOCAL_LIBRARY_SYNCING = NotificationSource()
 LOCAL_LIBRARY_SYNCED = NotificationSource()
 LOCAL_LIBRARY_UPDATED = NotificationSource()
@@ -136,6 +139,79 @@ class LibrarySyncer:
             "categories": categories,
         }
 
+    @staticmethod
+    def _is_unmodified_record(db_game: DbGameDict) -> bool:
+        """True if an entry holds nothing but what _create_new_game() writes. Such an entry only says
+        that the game is in the remote library; there is no install or setting to lose with it."""
+        return not any(
+            db_game[field]
+            for field in (
+                "installed",
+                "installer_slug",
+                "configpath",
+                "directory",
+                "sortname",
+                "year",
+                "notes",
+                "has_custom_banner",
+                "has_custom_icon",
+                "has_custom_coverart_big",
+            )
+        )
+
+    def _merge_duplicate_records(self) -> bool:
+        """Merge the duplicates that older versions created when the remote library had several records
+        for one game, for instance from computers using different runners.
+
+        Returns True if any were merged."""
+        games_by_title = defaultdict(list)
+        for db_game in get_games():
+            # An entry with another name doesn't look like a duplicate, and the name could be the user's
+            games_by_title[(db_game["slug"], db_game["name"])].append(db_game)
+
+        any_merged = False
+        for db_games in games_by_title.values():
+            # Start with what must stay, as later entries are merged into earlier ones: entries that are
+            # more than a record, then records that know which store has the game, then the oldest.
+            db_games.sort(
+                key=lambda game: (
+                    self._is_unmodified_record(game),
+                    not game["service"],
+                    not game["service_id"],
+                    int(game["id"]),
+                )
+            )
+            kept_games: list[DbGameDict] = []
+            for db_game in db_games:
+                target = None
+                if self._is_unmodified_record(db_game):
+                    # The same game from two stores is two purchases, not a duplicate. A record from a store
+                    # also stays next to a game without one: merging would lose the link to the store, and
+                    # adding the link to a game that was installed another way would change how it works.
+                    # For instance, Lutris would start syncing its saves with GOG.
+                    target = next(
+                        (
+                            kept
+                            for kept in kept_games
+                            if not db_game["service"]
+                            or (
+                                kept["service"] == db_game["service"]
+                                # The remote library doesn't always know the ID the game has in the store
+                                and (not db_game["service_id"] or kept["service_id"] == db_game["service_id"])
+                            )
+                        ),
+                        None,
+                    )
+                if not target:
+                    kept_games.append(db_game)
+                    continue
+                logger.info("Merging duplicate library entry %s of %s", db_game["id"], db_game["slug"])
+                merge_library_data(Game(db_game["id"]), Game(target["id"]))
+                # The remote record stays, but the sync ignores it while a local game has its slug
+                delete_game(db_game["id"])
+                any_merged = True
+        return any_merged
+
     def _db_games_to_api(self, db_games, since=None):
         """Serialize a collection of games to API format, optionally filtering by date"""
         payload = []
@@ -159,10 +235,6 @@ class LibrarySyncer:
             since = int(settings.read_setting("last_library_sync_at"))
         else:
             since = None
-        all_games = get_games()
-        local_library = self._db_games_to_api(all_games)
-        local_library_updates = self._db_games_to_api(all_games, since=since)
-
         request = self._get_request(since)
         if not request:
             return
@@ -171,11 +243,30 @@ class LibrarySyncer:
         any_local_changes = False
         try:
             _IS_LOCAL_LIBRARY_SYNCING = True
+            # Once is enough, as the sync no longer creates duplicates
+            merge_duplicates = not settings.read_bool_setting(DUPLICATES_MERGED_SETTING, False)
+            merge_failed = False
+            if merge_duplicates:
+                try:
+                    any_local_changes = self._merge_duplicate_records()
+                except Exception:
+                    # Sync anyway. Some games may have been merged already, so still send all games.
+                    logger.exception("Failed to merge duplicate library entries")
+                    merge_failed = any_local_changes = True
+                self.games_categories = get_all_games_categories()
+            all_games = get_games()
+            local_library = self._db_games_to_api(all_games)
+            # After merging, send all games, not just those played since the last sync. Otherwise the
+            # server would not know the merged categories, and could make us remove them again.
+            local_library_updates = self._db_games_to_api(all_games, since=None if merge_duplicates else since)
             try:
                 request.post(data=json.dumps(local_library_updates).encode())
             except http.HTTPError as ex:
                 logger.error("Could not send local library to server: %s", ex)
                 return None
+            if merge_duplicates and not merge_failed:
+                # Only now, so that all games are sent again next time if the server was not reachable
+                settings.write_setting(DUPLICATES_MERGED_SETTING, True)
             library_keys = set()
             duplicate_keys = set()
             library_map = {}
@@ -213,6 +304,7 @@ class LibrarySyncer:
                     if remote_game["slug"] in library_slugs:
                         continue
                     self._create_new_game(remote_game)
+                    library_slugs.add(remote_game["slug"])
                     any_local_changes = True
 
             settings.write_setting("last_library_sync_at", int(time.time()))

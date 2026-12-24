@@ -1,33 +1,115 @@
+lutris (0.6.0) jammy; urgency=medium
+
+  * Port the user interface to GTK 4; Lutris now requires GTK 4 and WebKitGTK 6.0
+  * Run native games and runners in Steam Linux Runtime containers, replacing the Ubuntu 18.04 based
+    runtime; the runtime is chosen with the new 'Runtime' system option
+  * Download the additional libraries a game declares with the new 'Libraries' system option
+  * Keep runners in versioned folders and offer their updates along with the runtime updates
+  * Add an editor for launch configs to the Game Options tab of the game configuration
+  * Add personal notes to games
+  * Hide Flatpak emulators and other runners installed outside of Lutris until you choose to use them;
+    this replaces the "Visible in Side Panel" option, so runners Lutris installed can no longer be hidden
+  * Show a game's categories in the game bar, as links to each category's view
+  * Offer an 'Auto' choice for gamescope and Wine virtual desktop resolutions
+  * Add a Flatpak 'install_flatpak' installer task, from Flathub or a downloaded bundle
+  * Install specific Wine versions and libretro cores from the command line ('wine:<version>', 'libretro:<core>')
+  * Select the file, not just its folder, when opening a location in the file manager
+  * Provide the script's environment variables to all Wine installer tasks, merged with any the task sets itself
+  * Use RetroArch's system directory for libretro firmware
+  * Keep the settings, saves and BIOS files of MAME, RetroArch and Supermodel in their own folders
+    (~/.mame, ~/.config/retroarch, ~/.config/supermodel and ~/.local/share/supermodel) instead of the
+    runner's folder, which is deleted on updates; files left there by earlier versions are moved
+  * Remove the Redream runner; its games now use the Flycast libretro core
+  * Drop the python-magic and protobuf dependencies
+  * Keep the previous service library when reloading it fails
+  * Keep GOG credentials when the token can't be refreshed because GOG is unreachable
+  * Explain why gogdl failed in its error message
+  * Fix itch.io collections being cut short after the first pages
+  * Fix Steam re-importing games installed by a Lutris installer
+  * Fix a service sync relabelling games that belong to another service
+  * Fix games being added twice when the Lutris.net library lists them twice
+  * Fix Wine versions without an architecture not being found, and 'system' Wine being treated as missing
+  * Fix installers ignoring the architecture of an existing Wine prefix
+  * Fix the 'eject_disc' installer task
+  * Fix 'Delete Files' on Flatpak games; it now trashes the game directory and never touches Flatpak's own
+  * Keep user-made links when removing Wine desktop integration
+  * Fix the main window not shrinking back after being maximized
+  * Allow local install scripts to use files on disk ('file:' URLs, absolute paths and $SCRIPTDIR)
+  * Ask before an install script writes outside the game directory
+  * Add Indonesian translation
+
+ -- Mathieu Comandon <mathieucomandon@gmail.com>  Thu, 03 Dec 2026 12:00:00 -0800
+
 lutris (0.5.23) jammy; urgency=medium
 
   * Add GOG depot-based downloads, DLC installs, and incremental updates via gogdl integration
+  * Add a repair option for GOG depot installs under "Install updates"
   * Add GOG cloud save synchronization
   * Add GameJolt as a game source
+  * Add DLsite as a game source
   * Add store page URLs for GOG, Steam, itch.io, Humble Bundle, Flathub, ZOOM Platform, and GameJolt
   * Add Playtron import
   * Add parallel GOG download connections with resume support
   * Replace google-protobuf dependency with custom decoder for Battle.net
   * Improve Humble Bundle authentication and error handling
+  * Offer both the Linux and Windows installers for Humble Bundle games
+  * Fall back to the other OS's GOG installers when none match the runner
+  * Show release dates for Amazon games
   * Improve EA App auth handling and logo compositing
+  * Refresh expired Epic Games Store tokens automatically instead of forcing a re-login
+  * Speed up Epic Games Store library sync by batching catalog requests
+  * Hide Fab and Unreal Engine editor resources from the Epic Games Store library
   * Add "Kill all Wine processes" menu option
+  * Make the Lutris.net login sync banner dismissable
+  * Add links to the issue tracker from the main menu and the About dialog
+  * Show the default Wine version in System Information
+  * Honor a custom RetroArch cores directory in the libretro runner
+  * Update the Ruffle runner to release 0.6.0
+  * Follow the desktop (KDE, GNOME) proxy settings for downloads and API requests
+  * Use GE-Proton through umu as the default for installers instead of downloading a Wine build
+  * Download GE-Proton releases pinned by an installer script from GitHub
+  * Allow regedit files to delete single registry values
+  * Show the install location page when an installer script uses $GAMEDIR
   * Enable DXVK-Sarek on Proton runners when Vulkan < 1.3
   * Add sorting and filtering to Uncategorized, Missing, and Running views
+  * Use cover art for grid view and banners for list view by default
   * Lazy-load libretro cores and MAME systems to avoid UI stalls
   * Defer GPU detection and library checks to speed up application startup
+  * Performance improvements for large game libraries
+  * Fix the Xenia runner download URL and launch command
   * Fix itch.io ARM vs x86 upload selection
   * Fix $RESOLUTION on KDE/Wayland with fractional scaling
   * Fix GPU detection in Flatpak
   * Fix crash when closing Add Games dialog with Escape
   * Fix optional libretro firmware incorrectly treated as required
   * Fix favorites view not updating when removing a game from favorites
-  * Use cover art for grid view and banners for list view by default
-  * Performance improvements for large game libraries
+  * Fix service games being installed as a second library entry
+  * Fix Steam shortcut creation from the installer
+  * Fix nested archives being extracted automatically, which broke some Humble Bundle installers
+  * Fix prefer_system_libs being ignored in installer execute steps
+  * Fix a game's GE-Proton (Latest) choice being overridden by the runner's Wine version
+  * Don't launch a game when its Wine version is missing
+  * Fix virtual desktop options being applied to Proton prefixes
+  * Fix Wine's Templates folder staying linked to ~/Templates in sandboxed prefixes
+  * Fix the launch configuration dialog not showing after 'lutris -i' or a lutris: link
+  * Fix files that could not be trashed being reported as moved to the trash
+  * Fix erratic download speed display
+  * Fix imported EA App games sharing the same slug
+  * Fix detection of installed Epic Games Store base games
+  * Fix the Steam API key being logged when the library is empty
+  * Fix crashes on malformed vulkaninfo, Steam and Ubisoft data
+  * Report real return codes for installer commands and games (1 rather than 256); installer
+    scripts using the old values in 'return_code' still work
+  * Fix 'lutris -e' never exiting after its command finishes, and make it exit with the
+    command's return code
   * Added Swedish (sv) translation
   * Added Galician (gl_ES) translation
-  * Updated pt_BR translation
-  * Add AppImage packaging
+  * Added Traditional Chinese (zh_TW) translation
+  * Updated el, fr, pt_BR and zh_CN translations
+  * Add experimental AppImage packaging
+  * Add a shell.nix development environment for NixOS
 
- -- Mathieu Comandon <mathieucomandon@gmail.com>  Sat, 15 Mar 2026 21:00:00 -0800
+ -- Mathieu Comandon <mathieucomandon@gmail.com>  Mon, 16 Nov 2026 20:00:00 -0800
 
 lutris (0.5.22) jammy; urgency=medium
 

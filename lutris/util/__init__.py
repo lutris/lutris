@@ -25,7 +25,8 @@ class cache_single(Generic[DecoratedResult]):
     """A simple replacement for lru_cache, with no LRU behavior. This caches
     a single result from a function that has no arguments at all. Exceptions
     are not cached; there's a 'clear_cache()' function on the wrapper like with
-    lru_cache to explicitly clear the cache."""
+    lru_cache to explicitly clear the cache, and a 'refresh()' function to
+    replace what it holds."""
 
     def __init__(self, function: Callable[..., DecoratedResult]):
         functools.update_wrapper(self, function)
@@ -46,6 +47,21 @@ class cache_single(Generic[DecoratedResult]):
     def cache_clear(self) -> None:
         self.is_cached = False
         self.cached_item = None
+
+    def refresh(self) -> DecoratedResult:
+        """Computes the result again and caches it in place of the previous one.
+        Unlike cache_clear(), this leaves the previous result in place until the new one
+        is ready, so a worker thread can refresh a slow function without any other
+        thread having to compute it in the meantime."""
+        try:
+            item = self.function()
+        except Exception:
+            self.cache_clear()
+            raise
+
+        self.cached_item = item
+        self.is_cached = True
+        return item
 
 
 def async_choices(

@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections.abc import Iterable
 from shutil import copyfile
 from typing import Any, TypeAlias
 
@@ -51,6 +52,28 @@ def rename_config(old_config_id: str, new_slug: str) -> str | None:
     if os.path.exists(src_path):
         os.rename(src_path, dest_path)
     return new_config_id
+
+
+def find_option(options: Iterable[dict[str, Any]], option_name: str) -> dict[str, Any] | None:
+    """Retrieve an option dict from a list of options, like a runner's 'game_options' or
+    'runner_options'; returns None if the option is not in the list."""
+    for option in options:
+        if option["option"] == option_name:
+            return option
+    return None
+
+
+def is_option_visible(options: Iterable[dict[str, Any]], option_name: str, config: "LutrisConfig") -> bool:
+    """True if an option is visible to the user in the configuration dialogs. An option the
+    user can't even see must not do anything, so this gates applying such settings; an option
+    that merely carries a 'warning' is still visible, and still applies.
+
+    Options missing from 'options' count as visible, as do options with no 'visible' entry."""
+    option = find_option(options, option_name)
+    visible = option.get("visible", True) if option else True
+    if callable(visible):
+        visible = visible(option_name, config)
+    return bool(visible)
 
 
 class LutrisConfig:
@@ -201,16 +224,15 @@ class LutrisConfig:
     def merge_to_system_config(self, config: dict[str, Any] | None) -> None:
         """Merge a configuration to the system configuration"""
         if config:
-            existing_env = None
-            if self.system_config.get("env") and "env" in config:
-                existing_env = self.system_config["env"]
-            self.system_config.update(config)
-            if existing_env:
-                self.system_config["env"] = existing_env
-                self.system_config["env"].update(config["env"])
+            for key, value in config.items():
+                existing = self.system_config.get(key)
+                if isinstance(existing, dict) and isinstance(value, dict):
+                    self.system_config[key] = {**existing, **value}
+                else:
+                    self.system_config[key] = value
 
         # Don't save env items where the key is empty; this would crash when used.
-        if "env" in self.system_config:
+        if "env" in self.system_config and isinstance(self.system_config["env"], dict):
             self.system_config["env"] = {k: v for k, v in self.system_config["env"].items() if k}
 
     def update_raw_config(self) -> None:

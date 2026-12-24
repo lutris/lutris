@@ -2,7 +2,6 @@
 
 import os
 import threading
-import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -13,46 +12,57 @@ from lutris.util.downloader import DEFAULT_CHUNK_SIZE, BaseDownloader
 from lutris.util.gog_downloader import GOGDownloader
 
 
+def response_mock(**attrs):
+    """A stand-in for a streaming requests.Response.
+
+    The downloader consumes responses with ``with``, so ``__enter__`` has to hand
+    back the same object the test configured rather than a fresh auto-mock.
+    """
+    response = MagicMock(**attrs)
+    response.__enter__.return_value = response
+    return response
+
+
 class TestGOGDownloaderInit(TestCase):
     """Test GOGDownloader initialization."""
 
     def test_inherits_from_downloader(self):
         """GOGDownloader must share the BaseDownloader interface for API compat."""
-        assert issubclass(GOGDownloader, BaseDownloader)
+        self.assertTrue(issubclass(GOGDownloader, BaseDownloader))
 
     def test_default_workers(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin")
-        assert dl.num_workers == GOGDownloader.DEFAULT_WORKERS
+        self.assertEqual(dl.num_workers, GOGDownloader.DEFAULT_WORKERS)
 
     def test_custom_workers(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=8)
-        assert dl.num_workers == 8
+        self.assertEqual(dl.num_workers, 8)
 
     def test_min_workers_clamped(self):
         """Workers should be at least 1."""
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=0)
-        assert dl.num_workers == 1
+        self.assertEqual(dl.num_workers, 1)
 
     def test_negative_workers_clamped(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=-5)
-        assert dl.num_workers == 1
+        self.assertEqual(dl.num_workers, 1)
 
     def test_has_parallel_session(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin")
-        assert dl._parallel_session is not None
+        self.assertIsNotNone(dl._parallel_session)
 
     def test_has_download_lock(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin")
-        assert isinstance(dl._download_lock, type(threading.Lock()))
+        self.assertIsInstance(dl._download_lock, type(threading.Lock()))
 
     def test_default_chunk_size(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin")
-        assert dl.chunk_size == DEFAULT_CHUNK_SIZE
+        self.assertEqual(dl.chunk_size, DEFAULT_CHUNK_SIZE)
 
     def test_repr(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=4)
-        assert "GOG parallel downloader" in repr(dl)
-        assert "4 workers" in repr(dl)
+        self.assertIn("GOG parallel downloader", repr(dl))
+        self.assertIn("4 workers", repr(dl))
 
     def test_passes_params_to_parent(self):
         dl = GOGDownloader(
@@ -61,10 +71,10 @@ class TestGOGDownloaderInit(TestCase):
             overwrite=True,
             referer="https://gog.com",
         )
-        assert dl.url == "https://example.com/file.bin"
-        assert dl.dest == "/tmp/test.bin"
-        assert dl.overwrite is True
-        assert dl.referer == "https://gog.com"
+        self.assertEqual(dl.url, "https://example.com/file.bin")
+        self.assertEqual(dl.dest, "/tmp/test.bin")
+        self.assertTrue(dl.overwrite)
+        self.assertEqual(dl.referer, "https://gog.com")
 
 
 class TestBuildRequestHeaders(TestCase):
@@ -73,13 +83,13 @@ class TestBuildRequestHeaders(TestCase):
     def test_basic_headers(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin")
         headers = dl._build_request_headers()
-        assert "User-Agent" in headers
-        assert "Lutris/" in headers["User-Agent"]
+        self.assertIn("User-Agent", headers)
+        self.assertIn("Lutris/", headers["User-Agent"])
 
     def test_referer_header(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", referer="https://gog.com")
         headers = dl._build_request_headers()
-        assert headers["Referer"] == "https://gog.com"
+        self.assertEqual(headers["Referer"], "https://gog.com")
 
     def test_custom_headers(self):
         dl = GOGDownloader(
@@ -88,7 +98,7 @@ class TestBuildRequestHeaders(TestCase):
             headers={"X-Custom": "value"},
         )
         headers = dl._build_request_headers()
-        assert headers["X-Custom"] == "value"
+        self.assertEqual(headers["X-Custom"], "value")
 
 
 class TestCalculateRanges(TestCase):
@@ -97,26 +107,26 @@ class TestCalculateRanges(TestCase):
     def test_even_split(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=4)
         ranges = dl._calculate_ranges(1000)
-        assert len(ranges) == 4
-        assert ranges[0] == (0, 249)
-        assert ranges[1] == (250, 499)
-        assert ranges[2] == (500, 749)
-        assert ranges[3] == (750, 999)
+        self.assertEqual(len(ranges), 4)
+        self.assertEqual(ranges[0], (0, 249))
+        self.assertEqual(ranges[1], (250, 499))
+        self.assertEqual(ranges[2], (500, 749))
+        self.assertEqual(ranges[3], (750, 999))
 
     def test_uneven_split(self):
         """Last worker gets the remainder."""
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=3)
         ranges = dl._calculate_ranges(100)
-        assert len(ranges) == 3
-        assert ranges[0] == (0, 32)
-        assert ranges[1] == (33, 65)
-        assert ranges[2] == (66, 99)  # Last worker gets remainder
+        self.assertEqual(len(ranges), 3)
+        self.assertEqual(ranges[0], (0, 32))
+        self.assertEqual(ranges[1], (33, 65))
+        self.assertEqual(ranges[2], (66, 99))  # Last worker gets remainder
 
     def test_single_worker(self):
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=1)
         ranges = dl._calculate_ranges(1000)
-        assert len(ranges) == 1
-        assert ranges[0] == (0, 999)
+        self.assertEqual(len(ranges), 1)
+        self.assertEqual(ranges[0], (0, 999))
 
     def test_covers_entire_file(self):
         """All byte ranges together should cover the entire file."""
@@ -124,14 +134,14 @@ class TestCalculateRanges(TestCase):
         file_size = 10_000_000
         ranges = dl._calculate_ranges(file_size)
         total = sum(end - start + 1 for start, end in ranges)
-        assert total == file_size
+        self.assertEqual(total, file_size)
 
     def test_no_gaps_or_overlaps(self):
         """Byte ranges must be contiguous with no gaps or overlaps."""
         dl = GOGDownloader("https://example.com/file.bin", "/tmp/test.bin", num_workers=5)
         ranges = dl._calculate_ranges(123456)
         for i in range(len(ranges) - 1):
-            assert ranges[i][1] + 1 == ranges[i + 1][0], f"Gap between range {i} and {i + 1}"
+            self.assertEqual(ranges[i][1] + 1, ranges[i + 1][0], f"Gap between range {i} and {i + 1}")
 
 
 class TestProbeServer(TestCase):
@@ -140,7 +150,7 @@ class TestProbeServer(TestCase):
     def test_probe_with_range_support(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
 
-        mock_resp = MagicMock()
+        mock_resp = response_mock()
         mock_resp.url = "https://cdn.gog.com/resolved/file.bin"
         mock_resp.headers = {"Content-Length": "104857600", "Accept-Ranges": "bytes"}
         mock_resp.raise_for_status = MagicMock()
@@ -148,32 +158,32 @@ class TestProbeServer(TestCase):
         with patch.object(dl._parallel_session, "head", return_value=mock_resp):
             url, size, supports = dl._probe_server({})
 
-        assert url == "https://cdn.gog.com/resolved/file.bin"
-        assert size == 104857600
-        assert supports is True
+        self.assertEqual(url, "https://cdn.gog.com/resolved/file.bin")
+        self.assertEqual(size, 104857600)
+        self.assertTrue(supports)
 
     def test_probe_without_range_header_but_206_response(self):
         """Test fallback Range probe when Accept-Ranges header is missing."""
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {"Content-Length": "50000000"}
         mock_head_resp.raise_for_status = MagicMock()
 
-        mock_get_resp = MagicMock()
+        mock_get_resp = response_mock()
         mock_get_resp.status_code = 206
 
         with patch.object(dl._parallel_session, "head", return_value=mock_head_resp):
             with patch.object(dl._parallel_session, "get", return_value=mock_get_resp):
                 _url, _size, supports = dl._probe_server({})
 
-        assert supports is True
+        self.assertTrue(supports)
 
     def test_probe_no_range_support(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {"Content-Length": "50000000", "Accept-Ranges": "none"}
         mock_head_resp.raise_for_status = MagicMock()
@@ -181,12 +191,12 @@ class TestProbeServer(TestCase):
         with patch.object(dl._parallel_session, "head", return_value=mock_head_resp):
             _url, _size, supports = dl._probe_server({})
 
-        assert supports is False
+        self.assertFalse(supports)
 
     def test_probe_no_content_length(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
 
-        mock_resp = MagicMock()
+        mock_resp = response_mock()
         mock_resp.url = "https://cdn.gog.com/file.bin"
         mock_resp.headers = {}
         mock_resp.raise_for_status = MagicMock()
@@ -194,8 +204,8 @@ class TestProbeServer(TestCase):
         with patch.object(dl._parallel_session, "head", return_value=mock_resp):
             _url, size, supports = dl._probe_server({})
 
-        assert size == 0
-        assert supports is False
+        self.assertEqual(size, 0)
+        self.assertFalse(supports)
 
 
 class TestFallbackToSingleStream(TestCase):
@@ -204,6 +214,7 @@ class TestFallbackToSingleStream(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_fallback_when_no_range_support(self):
         dest = str(self.tmp_path / "file.bin")
@@ -211,12 +222,12 @@ class TestFallbackToSingleStream(TestCase):
 
         test_data = b"Hello, World!"
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {"Content-Length": str(len(test_data)), "Accept-Ranges": "none"}
         mock_head_resp.raise_for_status = MagicMock()
 
-        mock_get_resp = MagicMock()
+        mock_get_resp = response_mock()
         mock_get_resp.headers = {"Content-Length": str(len(test_data))}
         mock_get_resp.raise_for_status = MagicMock()
         mock_get_resp.iter_content = MagicMock(return_value=[test_data])
@@ -227,10 +238,10 @@ class TestFallbackToSingleStream(TestCase):
             with patch.object(dl._parallel_session, "get", return_value=mock_get_resp):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
-        assert os.path.isfile(dest)
+        self.assertEqual(dl.state, dl.COMPLETED)
+        self.assertTrue(os.path.isfile(dest))
         with open(dest, "rb") as f:
-            assert f.read() == test_data
+            self.assertEqual(f.read(), test_data)
 
     def test_fallback_when_file_too_small(self):
         dest = str(self.tmp_path / "small.bin")
@@ -240,7 +251,7 @@ class TestFallbackToSingleStream(TestCase):
         small_size = GOGDownloader.MIN_CHUNK_SIZE - 1
         test_data = b"x" * 100
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {
             "Content-Length": str(small_size),
@@ -248,7 +259,7 @@ class TestFallbackToSingleStream(TestCase):
         }
         mock_head_resp.raise_for_status = MagicMock()
 
-        mock_get_resp = MagicMock()
+        mock_get_resp = response_mock()
         mock_get_resp.headers = {"Content-Length": str(len(test_data))}
         mock_get_resp.raise_for_status = MagicMock()
         mock_get_resp.iter_content = MagicMock(return_value=[test_data])
@@ -259,7 +270,7 @@ class TestFallbackToSingleStream(TestCase):
             with patch.object(dl._parallel_session, "get", return_value=mock_get_resp):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
 
 
 class TestParallelDownload(TestCase):
@@ -268,6 +279,7 @@ class TestParallelDownload(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_parallel_download_writes_correct_data(self):
         """Verify parallel download correctly assembles a file from ranges."""
@@ -279,7 +291,7 @@ class TestParallelDownload(TestCase):
         data = data[:file_size]
 
         # Probe returns Range support
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/resolved.bin"
         mock_head_resp.headers = {
             "Content-Length": str(file_size),
@@ -289,7 +301,7 @@ class TestParallelDownload(TestCase):
 
         # Worker responses return the correct byte range
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             range_header = headers.get("Range", "")
             if range_header:
                 parts = range_header.replace("bytes=", "").split("-")
@@ -309,11 +321,11 @@ class TestParallelDownload(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         with open(dest, "rb") as f:
             result = f.read()
-        assert result == data
-        assert dl.downloaded_size == file_size
+        self.assertEqual(result, data)
+        self.assertEqual(dl.downloaded_size, file_size)
 
     def test_parallel_download_with_four_workers(self):
         """Test 4 workers downloading a file."""
@@ -323,7 +335,7 @@ class TestParallelDownload(TestCase):
         file_size = 4000
         data = b"A" * 1000 + b"B" * 1000 + b"C" * 1000 + b"D" * 1000
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {
             "Content-Length": str(file_size),
@@ -332,7 +344,7 @@ class TestParallelDownload(TestCase):
         mock_head_resp.raise_for_status = MagicMock()
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             range_header = headers.get("Range", "")
             parts = range_header.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -348,10 +360,10 @@ class TestParallelDownload(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         with open(dest, "rb") as f:
             result = f.read()
-        assert result == data
+        self.assertEqual(result, data)
 
 
 class TestDownloadRange(TestCase):
@@ -360,6 +372,7 @@ class TestDownloadRange(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_download_range_writes_to_correct_offset(self):
         dest = str(self.tmp_path / "range_test.bin")
@@ -371,7 +384,7 @@ class TestDownloadRange(TestCase):
             f.truncate(file_size)
 
         chunk_data = b"X" * 500
-        mock_resp = MagicMock()
+        mock_resp = response_mock()
         mock_resp.status_code = 206
         mock_resp.iter_content = MagicMock(return_value=[chunk_data])
 
@@ -384,9 +397,9 @@ class TestDownloadRange(TestCase):
 
         with open(dest, "rb") as f:
             f.seek(500)
-            assert f.read(500) == chunk_data
+            self.assertEqual(f.read(500), chunk_data)
 
-        assert dl.downloaded_size == 500
+        self.assertEqual(dl.downloaded_size, 500)
 
     def test_download_range_retries_on_failure(self):
         dest = str(self.tmp_path / "retry_test.bin")
@@ -399,11 +412,11 @@ class TestDownloadRange(TestCase):
             f.truncate(file_size)
 
         chunk_data = b"Y" * 100
-        mock_resp_fail = MagicMock()
+        mock_resp_fail = response_mock()
         mock_resp_fail.status_code = 500
         mock_resp_fail.iter_content = MagicMock()
 
-        mock_resp_ok = MagicMock()
+        mock_resp_ok = response_mock()
         mock_resp_ok.status_code = 206
         mock_resp_ok.iter_content = MagicMock(return_value=[chunk_data])
 
@@ -415,7 +428,7 @@ class TestDownloadRange(TestCase):
         dl._write_queue.put(None)  # Sentinel to stop writer
         dl._writer_loop()
 
-        assert dl.downloaded_size == 100
+        self.assertEqual(dl.downloaded_size, 100)
 
     def test_download_range_cancellation(self):
         dest = str(self.tmp_path / "cancel_test.bin")
@@ -427,7 +440,7 @@ class TestDownloadRange(TestCase):
         with open(dest, "wb") as f:
             f.truncate(file_size)
 
-        mock_resp = MagicMock()
+        mock_resp = response_mock()
         mock_resp.status_code = 206
         mock_resp.iter_content = MagicMock(return_value=[b"Z" * 100])
 
@@ -435,7 +448,7 @@ class TestDownloadRange(TestCase):
             dl._download_range("https://cdn.gog.com/file.bin", {}, 0, 99)
 
         # Should not have downloaded anything since cancelled
-        assert dl.downloaded_size == 0
+        self.assertEqual(dl.downloaded_size, 0)
 
 
 class TestCancelAndStates(TestCase):
@@ -444,20 +457,21 @@ class TestCancelAndStates(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_cancel_sets_state(self):
         dest = str(self.tmp_path / "cancel.bin")
         dl = GOGDownloader("https://cdn.gog.com/file.bin", dest)
         dl.stop_request = threading.Event()
         dl.cancel()
-        assert dl.state == dl.CANCELLED
+        self.assertEqual(dl.state, dl.CANCELLED)
 
     def test_cancel_sets_stop_request(self):
         dest = str(self.tmp_path / "cancel.bin")
         dl = GOGDownloader("https://cdn.gog.com/file.bin", dest)
         dl.stop_request = threading.Event()
         dl.cancel()
-        assert dl.stop_request.is_set()
+        self.assertTrue(dl.stop_request.is_set())
 
     def test_cancel_removes_file(self):
         dest = str(self.tmp_path / "cancel.bin")
@@ -466,31 +480,41 @@ class TestCancelAndStates(TestCase):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", dest)
         dl.stop_request = threading.Event()
         dl.cancel()
-        assert not os.path.isfile(dest)
+        self.assertFalse(os.path.isfile(dest))
 
     def test_on_download_completed_sets_state(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
         dl.downloaded_size = 1000
         dl.full_size = 1000
         dl.on_download_completed()
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
 
     def test_on_download_completed_ignores_cancelled(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
         dl.state = dl.CANCELLED
         dl.on_download_completed()
-        assert dl.state == dl.CANCELLED
+        self.assertEqual(dl.state, dl.CANCELLED)
 
     def test_on_download_failed_sets_error(self):
         dl = GOGDownloader("https://cdn.gog.com/file.bin", "/tmp/test.bin")
         error = Exception("test error")
         dl.on_download_failed(error)
-        assert dl.state == dl.ERROR
-        assert dl.error is error
+        self.assertEqual(dl.state, dl.ERROR)
+        self.assertIs(dl.error, error)
 
 
 class TestInstallerFileIntegration(TestCase):
     """Test GOGDownloader integration with InstallerFile."""
+
+    def setUp(self):
+        """Ensure GTK version is required before importing InstallerFile."""
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Gdk", "4.0")
+        except (ValueError, ImportError):
+            self.skipTest("GTK 4.0 not available")
 
     def test_installer_file_downloader_class(self):
         """InstallerFile should expose downloader_class from file_meta."""
@@ -505,7 +529,7 @@ class TestInstallerFileIntegration(TestCase):
                 "downloader_class": GOGDownloader,
             },
         )
-        assert file.downloader_class is GOGDownloader
+        self.assertIs(file.downloader_class, GOGDownloader)
 
     def test_installer_file_no_downloader_class(self):
         """InstallerFile without downloader_class should return None."""
@@ -519,7 +543,7 @@ class TestInstallerFileIntegration(TestCase):
                 "filename": "file.bin",
             },
         )
-        assert file.downloader_class is None
+        self.assertIsNone(file.downloader_class)
 
     def test_installer_file_string_meta_no_class(self):
         """InstallerFile with string meta should return None for downloader_class."""
@@ -530,11 +554,21 @@ class TestInstallerFileIntegration(TestCase):
             "test-file",
             "https://example.com/file.bin",
         )
-        assert file.downloader_class is None
+        self.assertIsNone(file.downloader_class)
 
 
 class TestGOGServiceIntegration(TestCase):
     """Test that the GOG service injects GOGDownloader into InstallerFile."""
+
+    def setUp(self):
+        """Ensure GTK version is required before importing GOG service."""
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Gdk", "4.0")
+        except (ValueError, ImportError):
+            self.skipTest("GTK 4.0 not available")
 
     def test_gog_format_links_includes_downloader_class(self):
         """_format_links should inject GOGDownloader as downloader_class."""
@@ -557,8 +591,8 @@ class TestGOGServiceIntegration(TestCase):
         ]
 
         files = service._format_links(installer, "goginstaller", links)
-        assert len(files) == 1
-        assert files[0].downloader_class is GOGDownloader
+        self.assertEqual(len(files), 1)
+        self.assertIs(files[0].downloader_class, GOGDownloader)
 
 
 class TestProgressTracking(TestCase):
@@ -567,6 +601,7 @@ class TestProgressTracking(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_downloaded_size_thread_safe(self):
         """Verify downloaded_size is correctly accumulated from multiple threads."""
@@ -587,7 +622,7 @@ class TestProgressTracking(TestCase):
         for t in threads:
             t.join()
 
-        assert dl.downloaded_size == 1000
+        self.assertEqual(dl.downloaded_size, 1000)
 
     def test_check_progress_returns_fraction(self):
         """check_progress should work normally with parallel downloader."""
@@ -595,10 +630,9 @@ class TestProgressTracking(TestCase):
         dl.full_size = 1000
         dl.downloaded_size = 500
         dl.state = dl.DOWNLOADING
-        dl.last_check_time = time.monotonic() - 1
 
         progress = dl.check_progress()
-        assert 0.4 <= progress <= 0.6  # Approximately 50%
+        self.assertAlmostEqual(progress, 0.5, delta=0.1)  # Approximately 50%
 
 
 # ==================================================================
@@ -612,6 +646,7 @@ class TestResumeProgressCreation(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_fresh_download_creates_progress_file(self):
         """A parallel download should create a .progress sidecar file."""
@@ -621,7 +656,7 @@ class TestResumeProgressCreation(TestCase):
         file_size = 2000
         data = b"X" * file_size
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {
             "Content-Length": str(file_size),
@@ -630,7 +665,7 @@ class TestResumeProgressCreation(TestCase):
         mock_head_resp.raise_for_status = MagicMock()
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -645,9 +680,9 @@ class TestResumeProgressCreation(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         # Progress file should be cleaned up on success
-        assert not os.path.exists(dest + ".progress")
+        self.assertFalse(os.path.exists(dest + ".progress"))
 
     def test_progress_file_records_completed_ranges(self):
         """Ranges that finish should be persisted in the progress file."""
@@ -657,7 +692,7 @@ class TestResumeProgressCreation(TestCase):
         file_size = 2000
         data = b"A" * 1000 + b"B" * 1000
 
-        mock_head_resp = MagicMock()
+        mock_head_resp = response_mock()
         mock_head_resp.url = "https://cdn.gog.com/file.bin"
         mock_head_resp.headers = {
             "Content-Length": str(file_size),
@@ -668,7 +703,7 @@ class TestResumeProgressCreation(TestCase):
         call_count = [0]
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -690,12 +725,12 @@ class TestResumeProgressCreation(TestCase):
                 dl.async_download()
 
         # Download should have failed
-        assert dl.state == dl.ERROR
+        self.assertEqual(dl.state, dl.ERROR)
         # But progress file should exist with completed range
         progress = DownloadProgress(dest)
-        assert progress.load() is True
+        self.assertTrue(progress.load())
         # At least the first range should be recorded
-        assert len(progress.completed_ranges) >= 1
+        self.assertGreaterEqual(len(progress.completed_ranges), 1)
 
 
 class TestResumeFromProgress(TestCase):
@@ -704,9 +739,10 @@ class TestResumeFromProgress(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def _make_head_resp(self, url, file_size):
-        resp = MagicMock()
+        resp = response_mock()
         resp.url = url
         resp.headers = {
             "Content-Length": str(file_size),
@@ -745,7 +781,7 @@ class TestResumeFromProgress(TestCase):
         downloaded_ranges = []
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -760,20 +796,20 @@ class TestResumeFromProgress(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         # Only ranges 2 and 3 should have been downloaded
-        assert (0, 999) not in downloaded_ranges
-        assert (1000, 1999) not in downloaded_ranges
-        assert (2000, 2999) in downloaded_ranges
-        assert (3000, 3999) in downloaded_ranges
+        self.assertNotIn((0, 999), downloaded_ranges)
+        self.assertNotIn((1000, 1999), downloaded_ranges)
+        self.assertIn((2000, 2999), downloaded_ranges)
+        self.assertIn((3000, 3999), downloaded_ranges)
 
         # File should be complete
         with open(dest, "rb") as f:
             result = f.read()
-        assert result == data
+        self.assertEqual(result, data)
 
         # Progress file should be cleaned up
-        assert not os.path.exists(dest + ".progress")
+        self.assertFalse(os.path.exists(dest + ".progress"))
 
     def test_resume_credits_already_downloaded_bytes(self):
         """Resume should credit bytes from completed ranges to downloaded_size."""
@@ -793,7 +829,7 @@ class TestResumeFromProgress(TestCase):
         dl.stop_request = threading.Event()
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -807,9 +843,9 @@ class TestResumeFromProgress(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         # Total downloaded = 1000 (already on disk) + 1000 (newly downloaded)
-        assert dl.downloaded_size == 2000
+        self.assertEqual(dl.downloaded_size, 2000)
 
     def test_resume_with_incompatible_file_size_starts_fresh(self):
         """If file size changed, progress is discarded and we start fresh."""
@@ -832,7 +868,7 @@ class TestResumeFromProgress(TestCase):
         dl.stop_request = threading.Event()
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -846,8 +882,8 @@ class TestResumeFromProgress(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
-        assert dl.downloaded_size == new_size
+        self.assertEqual(dl.state, dl.COMPLETED)
+        self.assertEqual(dl.downloaded_size, new_size)
 
     def test_resume_with_missing_dest_starts_fresh(self):
         """If dest file is gone but progress exists, start fresh."""
@@ -865,7 +901,7 @@ class TestResumeFromProgress(TestCase):
         dl.stop_request = threading.Event()
 
         def mock_get(url, headers=None, stream=None, timeout=None, cookies=None):
-            resp = MagicMock()
+            resp = response_mock()
             rng = headers.get("Range", "")
             parts = rng.replace("bytes=", "").split("-")
             start, end = int(parts[0]), int(parts[1])
@@ -879,9 +915,9 @@ class TestResumeFromProgress(TestCase):
             with patch.object(dl._parallel_session, "get", side_effect=mock_get):
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
+        self.assertEqual(dl.state, dl.COMPLETED)
         # Fresh download, should have downloaded full size
-        assert dl.downloaded_size == file_size
+        self.assertEqual(dl.downloaded_size, file_size)
 
     def test_resume_skips_when_all_ranges_already_done(self):
         """If all ranges complete and file exists, skip download entirely."""
@@ -907,12 +943,12 @@ class TestResumeFromProgress(TestCase):
             with patch.object(dl._parallel_session, "get") as get_mock:
                 dl.async_download()
 
-        assert dl.state == dl.COMPLETED
-        assert dl.downloaded_size == file_size
+        self.assertEqual(dl.state, dl.COMPLETED)
+        self.assertEqual(dl.downloaded_size, file_size)
         # GET should not have been called — all ranges already done
         get_mock.assert_not_called()
         # Progress file should be cleaned up
-        assert not os.path.exists(dest + ".progress")
+        self.assertFalse(os.path.exists(dest + ".progress"))
 
 
 class TestResumeStartMethod(TestCase):
@@ -921,6 +957,7 @@ class TestResumeStartMethod(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_start_preserves_file_when_progress_exists(self):
         """start() should not delete dest if resumable progress is found."""
@@ -944,9 +981,9 @@ class TestResumeStartMethod(TestCase):
             dl.start()
 
         # File should still exist
-        assert os.path.isfile(dest)
+        self.assertTrue(os.path.isfile(dest))
         with open(dest, "rb") as f:
-            assert f.read() == data
+            self.assertEqual(f.read(), data)
 
     def test_start_deletes_file_when_no_progress(self):
         """start() should delete dest if no resumable progress exists."""
@@ -962,7 +999,7 @@ class TestResumeStartMethod(TestCase):
             mock_async.return_value = mock_thread
             dl.start()
 
-        assert not os.path.isfile(dest)
+        self.assertFalse(os.path.isfile(dest))
 
 
 class TestCancelCleansProgress(TestCase):
@@ -971,6 +1008,7 @@ class TestCancelCleansProgress(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_cancel_removes_progress_file(self):
         dest = str(self.tmp_path / "cancel.bin")
@@ -986,9 +1024,9 @@ class TestCancelCleansProgress(TestCase):
 
         dl.cancel()
 
-        assert not os.path.isfile(dest)
-        assert not os.path.exists(dest + ".progress")
-        assert dl._progress is None
+        self.assertFalse(os.path.isfile(dest))
+        self.assertFalse(os.path.exists(dest + ".progress"))
+        self.assertIsNone(dl._progress)
 
     def test_cancel_without_progress(self):
         """Cancel should work even if no progress was created."""
@@ -1000,7 +1038,7 @@ class TestCancelCleansProgress(TestCase):
         dl.stop_request = threading.Event()
         dl.cancel()
 
-        assert not os.path.isfile(dest)
+        self.assertFalse(os.path.isfile(dest))
 
 
 class TestCompletionCleansProgress(TestCase):
@@ -1009,6 +1047,7 @@ class TestCompletionCleansProgress(TestCase):
     def setUp(self):
         self.tmp_dir = TemporaryDirectory()
         self.tmp_path = Path(self.tmp_dir.name)
+        self.addCleanup(self.tmp_dir.cleanup)
 
     def test_completed_removes_progress(self):
         dest = str(self.tmp_path / "done.bin")
@@ -1022,6 +1061,6 @@ class TestCompletionCleansProgress(TestCase):
 
         dl.on_download_completed()
 
-        assert dl.state == dl.COMPLETED
-        assert not os.path.exists(dest + ".progress")
-        assert dl._progress is None
+        self.assertEqual(dl.state, dl.COMPLETED)
+        self.assertFalse(os.path.exists(dest + ".progress"))
+        self.assertIsNone(dl._progress)

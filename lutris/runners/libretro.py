@@ -1,11 +1,13 @@
 """libretro runner"""
 
 import os
+from collections.abc import Callable
 from gettext import gettext as _
 from operator import itemgetter
 from zipfile import ZipFile
 
 import requests
+from gi.repository import GLib
 
 from lutris import settings
 from lutris.config import LutrisConfig
@@ -17,6 +19,46 @@ from lutris.util.log import logger
 from lutris.util.retroarch.firmware import get_firmware, scan_firmware_directory
 
 RETROARCH_DIR = os.path.join(settings.RUNNER_DIR, "retroarch")
+# RetroArch's own folder for the user's settings, saves and BIOS files. Nothing of the user's
+# may be kept in the runner directory, which is deleted on updates and uninstalls.
+RETROARCH_CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "retroarch")
+CONFIG_FILE = "retroarch.cfg"
+# Files RetroArch writes next to its config file.
+CONFIG_SIDE_FILES = (
+    "retroarch-core-options.cfg",
+    "content_favorites.lpl",
+    "content_history.lpl",
+    "content_image_history.lpl",
+    "content_music_history.lpl",
+    "content_video_history.lpl",
+)
+DEFAULT_DIRECTORY = "default"
+SYSTEM_DIRECTORY_SETTING = "system_directory"
+# RetroArch settings for the folders of the user's files, with their folder in RETROARCH_CONFIG_DIR.
+USER_DIRECTORY_SETTINGS = {
+    SYSTEM_DIRECTORY_SETTING: "system",
+    "screenshot_directory": "screenshots",
+    "input_remapping_directory": "remaps",
+    "playlist_directory": "playlists",
+    "thumbnails_directory": "thumbnails",
+    "rgui_config_directory": "config",
+    "core_assets_directory": "downloads",
+    "video_shader_dir": "shaders",
+    "overlay_directory": "overlay",
+}
+# RetroArch settings for the folders that come with a RetroArch build, with their folder in it.
+BUILD_DIRECTORY_SETTINGS = {
+    "assets_directory": "assets",
+    "joypad_autoconfig_dir": "autoconfig",
+    "content_database_path": "database/rdb",
+    "cheat_database_path": "database/cht",
+    "cursor_directory": "database/cursors",
+}
+# RetroArch settings for the folders Lutris downloads cores to, with their folder in RETROARCH_DIR.
+MANAGED_DIRECTORY_SETTINGS = {
+    "libretro_directory": "cores",
+    "libretro_info_path": "info",
+}
 
 RETROARCH_TO_LUTRIS_PLATFORM_MAP = {
     "2048 Game Clone": "",
@@ -142,7 +184,13 @@ RETROARCH_TO_LUTRIS_PLATFORM_MAP = {
 
 
 def get_default_config_path(path):
+    """Return the path of a folder Lutris manages in the runner directory, like the cores."""
     return os.path.join(RETROARCH_DIR, path)
+
+
+def get_user_path(path):
+    """Return the path of one of the user's files or folders, in RetroArch's own config folder."""
+    return os.path.join(RETROARCH_CONFIG_DIR, path)
 
 
 def _download_libretro_info():
@@ -209,6 +257,8 @@ class libretro(Runner):
     runnable_alone = True
     runner_executable = "retroarch/retroarch"
     flatpak_id = "org.libretro.RetroArch"
+    # Only get_platform() needs the platforms, and it reads them from the core info itself.
+    platform_dict = NotImplemented
 
     game_options = [
         {"option": "main_file", "type": "file", "label": _("ROM file")},
@@ -241,16 +291,6 @@ class libretro(Runner):
         },
     ]
 
-    def __init__(self, config: LutrisConfig | None = None) -> None:
-        super().__init__(config)
-        self.platform_dict = {}
-        for core in get_libretro_cores():
-            platform = core[2]
-            if lutris_platform := RETROARCH_TO_LUTRIS_PLATFORM_MAP.get(platform):
-                self.platform_dict[lutris_platform] = platform
-            else:
-                self.platform_dict[platform] = platform
-
     @property
     def directory(self):
         return os.path.join(settings.RUNNER_DIR, "retroarch")
@@ -261,8 +301,8 @@ class libretro(Runner):
             logger.warning("Game don't have a core set")
             return
         for core in get_libretro_cores():
-            if core[1] == game_core and core[2] in self.platform_dict:
-                return self.platform_dict[core[2]]
+            if core[1] == game_core:
+                return RETROARCH_TO_LUTRIS_PLATFORM_MAP.get(core[2]) or core[2]
         logger.warning("'%s' not found in Libretro cores", game_core)
         return ""
 
@@ -287,30 +327,41 @@ class libretro(Runner):
         return lutris_cores_folder
 
     def get_core_path(self, core):
-        """Return the path of a core within the configured cores directory."""
+        """Prefer the configured core, falling back to the copy installed by Lutris."""
         core_filename = "{}_libretro.so".format(core)
-        return os.path.join(self.get_cores_directory(), core_filename)
+        configured = os.path.join(self.get_cores_directory(), core_filename)
+        managed = os.path.join(get_default_config_path("cores"), core_filename)
+        if not os.path.isfile(configured) and os.path.isfile(managed):
+            return managed
+        return configured
 
     def get_version(self, use_default=True):
         return self.game_config["core"]
 
-    def is_installed(self, flatpak_allowed: bool = True, core=None) -> bool:
+    def check_installed(self, core=None, **kwargs) -> bool:
+        core = core or kwargs.get("version")
         if not core and self.has_explicit_config and self.game_config.get("core"):
             core = self.game_config["core"]
         if not core or self.runner_config.get("runner_executable"):
-            return super().is_installed(flatpak_allowed=flatpak_allowed)
+            return super().check_installed(**kwargs)
         is_core_installed = system.path_exists(self.get_core_path(core))
-        return super().is_installed(flatpak_allowed=flatpak_allowed) and is_core_installed
+        return super().check_installed(**kwargs) and is_core_installed
 
     def is_installed_for(self, interpreter):
         core = interpreter.installer.script["game"].get("core")
-        return self.is_installed(core=core)
+        return self.is_installed(core=core, suppress_allowed=False)
 
     def get_installer_runner_version(self, installer, use_runner_config: bool = True) -> str:
         version = installer.script["game"].get("core")
         if not version:
             raise UnspecifiedVersionError(_("The installer does not specify the libretro 'core' version."))
         return version
+
+    def supports_version_install(self):
+        """Libretro does NOT really support installing a specific version, however
+        it abuses the version parameter to install/uninstall its core plugins
+        """
+        return True
 
     def install(self, install_ui_delegate, version=None, callback=None):
         captured_super = super()  # super() does not work inside install_core()
@@ -326,10 +377,18 @@ class libretro(Runner):
             else:
                 captured_super.install(install_ui_delegate, version, on_installed)
 
-        if not super().is_installed():
+        if not super().is_installed(suppress_allowed=False):
             captured_super.install(install_ui_delegate, version=None, callback=install_core)
         else:
             captured_super.install(install_ui_delegate, version, on_installed)
+
+    def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
+        if not version:
+            return super().uninstall(uninstall_callback)
+
+        core_so_path = os.path.join(get_default_config_path("cores"), "{}_libretro.so".format(version))
+        if os.path.isfile(core_so_path):
+            system.remove_folder(core_so_path, uninstall_callback)
 
     def get_run_data(self):
         return {
@@ -338,62 +397,69 @@ class libretro(Runner):
         }
 
     def get_config_file(self):
-        return self.runner_config.get("config_file") or os.path.join(RETROARCH_DIR, "retroarch.cfg")
+        return self.runner_config.get("config_file") or get_user_path(CONFIG_FILE)
+
+    def get_legacy_user_files(self) -> dict[str, str]:
+        names = (CONFIG_FILE, *CONFIG_SIDE_FILES, *USER_DIRECTORY_SETTINGS.values())
+        return {name: get_user_path(name) for name in names}
+
+    def set_config_directories(self, retro_config, is_new_config):
+        """Keep the folders of the user's files out of the runner directory, and point
+        RetroArch to the folders of the build in use. Settings pointing anywhere else are
+        the user's own and are left alone; missing ones are only set in a new config."""
+        directories = {setting: get_user_path(folder) for setting, folder in USER_DIRECTORY_SETTINGS.items()}
+        build_dir = self.get_build_dir()
+        if build_dir:
+            for setting, folder in BUILD_DIRECTORY_SETTINGS.items():
+                directories[setting] = os.path.join(build_dir, folder)
+            for setting, folder in MANAGED_DIRECTORY_SETTINGS.items():
+                directories[setting] = get_default_config_path(folder)
+        changed = False
+        for setting, directory in directories.items():
+            current = retro_config[setting]
+            if current == directory:
+                continue
+            if is_new_config or system.path_contains(RETROARCH_DIR, current):
+                logger.info("Setting RetroArch's %s to %s (was %s)", setting, directory, current)
+                retro_config[setting] = directory
+                changed = True
+        if changed:
+            retro_config.save()
 
     @staticmethod
     def get_system_directory(retro_config):
         """Return the system directory used for storing BIOS and firmwares."""
-        system_directory = retro_config["system_directory"]
-        if not system_directory or system_directory == "default":
-            system_directory = get_default_config_path("system")
+        system_directory = retro_config[SYSTEM_DIRECTORY_SETTING]
+        if not system_directory or system_directory == DEFAULT_DIRECTORY:
+            system_directory = get_user_path(USER_DIRECTORY_SETTINGS[SYSTEM_DIRECTORY_SETTING])
         return os.path.expanduser(system_directory)
 
     def prelaunch(self):
         # pylint: disable=too-many-locals,too-many-branches,too-many-statements
+        self.migrate_legacy_user_files()
         config_file = self.get_config_file()
-        # TODO: review later
-        # Create retroarch.cfg if it doesn't exist.
-        if not system.path_exists(config_file):
+        is_new_config = not system.path_exists(config_file)
+        if is_new_config:
+            os.makedirs(os.path.dirname(config_file), exist_ok=True)
             with open(config_file, "w", encoding="utf-8") as f:
                 f.write("# Lutris RetroArch Configuration")
-                f.close()
-
-            # Build the default config settings.
-            retro_config = RetroConfig(config_file)
-            retro_config["libretro_directory"] = get_default_config_path("cores")
-            retro_config["libretro_info_path"] = get_default_config_path("info")
-            retro_config["content_database_path"] = get_default_config_path("database/rdb")
-            retro_config["cheat_database_path"] = get_default_config_path("database/cht")
-            retro_config["cursor_directory"] = get_default_config_path("database/cursors")
-            retro_config["screenshot_directory"] = get_default_config_path("screenshots")
-            retro_config["input_remapping_directory"] = get_default_config_path("remaps")
-            retro_config["video_shader_dir"] = get_default_config_path("shaders")
-            retro_config["core_assets_directory"] = get_default_config_path("downloads")
-            retro_config["thumbnails_directory"] = get_default_config_path("thumbnails")
-            retro_config["playlist_directory"] = get_default_config_path("playlists")
-            retro_config["joypad_autoconfig_dir"] = get_default_config_path("autoconfig")
-            retro_config["rgui_config_directory"] = get_default_config_path("config")
-            retro_config["overlay_directory"] = get_default_config_path("overlay")
-            retro_config["assets_directory"] = get_default_config_path("assets")
-            retro_config["system_directory"] = get_default_config_path("system")
-            retro_config.save()
-        else:
-            retro_config = RetroConfig(config_file)
+        retro_config = RetroConfig(config_file)
+        self.set_config_directories(retro_config, is_new_config)
 
         core = self.game_config.get("core")
         info_file = os.path.join(RETROARCH_DIR, f"info/{core}_libretro.info")
         if system.path_exists(info_file):
-            retro_config = RetroConfig(info_file)
+            core_info = RetroConfig(info_file)
             try:
-                firmware_count = int(retro_config["firmware_count"])
+                firmware_count = int(core_info["firmware_count"])
                 mandatory_firmware_count = sum(
-                    1 for i in range(firmware_count) if not retro_config.get("firmware%d_opt" % i)
+                    1 for i in range(firmware_count) if not core_info.get("firmware%d_opt" % i)
                 )
             except (ValueError, TypeError):
                 firmware_count = 0
                 mandatory_firmware_count = 0
             system_path = self.get_system_directory(retro_config)
-            notes = str(retro_config["notes"] or "")
+            notes = str(core_info["notes"] or "")
             checksums = {}
             if notes.startswith("(!)"):
                 parts = notes.split("|")
@@ -418,8 +484,8 @@ class libretro(Runner):
                 scan_firmware_directory(firmware_directory)
 
             for index in range(firmware_count):
-                optional_prefix = "Optional firmware" if retro_config.get("firmware%d_opt" % index) else "Firmware"
-                firmware_filename = retro_config["firmware%d_path" % index]
+                optional_prefix = "Optional firmware" if core_info.get("firmware%d_opt" % index) else "Firmware"
+                firmware_filename = core_info["firmware%d_path" % index]
                 firmware_path = os.path.join(system_path, firmware_filename)
                 firmware_name = firmware_filename.split("/")[-1]
                 firmware_checksum = checksums.get(firmware_name)

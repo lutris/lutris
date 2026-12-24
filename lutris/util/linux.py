@@ -482,10 +482,12 @@ class LinuxSystem:  # pylint: disable=too-many-public-methods
         return not self.get_missing_requirement_libs(feature)[0]
 
     def is_vulkan_supported(self) -> bool:
-        missing = LINUX_SYSTEM.get_missing_lib_arch("VULKAN")
-        # WoW64-only systems lack 32-bit Vulkan but still run Vulkan games;
-        # only require the 64-bit library so such systems are detected correctly.
-        return "x86_64" not in missing and vkquery.is_vulkan_supported()
+        missing = self.get_missing_lib_arch("VULKAN")
+        # WoW64 can use the native 64-bit Vulkan loader without a 32-bit one.
+        # Preserve the existing requirements on other architectures.
+        if self.arch == "x86_64" and self.is_64_bit:
+            return "x86_64" not in missing and vkquery.is_vulkan_supported()
+        return not missing and vkquery.is_vulkan_supported()
 
 
 class SharedLibrary:

@@ -243,6 +243,25 @@ class TestDownloaderRetry(TestCase):
 
     @patch.object(SimpleDownloader, "on_download_completed")
     @patch.object(SimpleDownloader, "_do_download")
+    def test_retry_on_non_standard_status(self, mock_do, mock_complete):
+        """Non-standard codes above 599, like GitHub's '618 jwt:expired', should trigger retry."""
+        dl = self._make_downloader()
+        response = MagicMock()
+        response.status_code = 618
+        http_err = requests.HTTPError(response=response)
+        mock_do.side_effect = [http_err, None]
+
+        with patch.object(dl, "_prepare_retry"):
+            with patch("lutris.util.downloader.time") as mock_time:
+                mock_time.monotonic = time.monotonic
+                mock_time.sleep = MagicMock()
+                dl.async_download()
+
+        assert mock_do.call_count == 2
+        mock_complete.assert_called_once()
+
+    @patch.object(SimpleDownloader, "on_download_completed")
+    @patch.object(SimpleDownloader, "_do_download")
     def test_retry_on_429(self, mock_do, mock_complete):
         """HTTP 429 (rate limit) should trigger retry."""
         dl = self._make_downloader()

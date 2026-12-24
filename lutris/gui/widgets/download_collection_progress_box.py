@@ -7,7 +7,7 @@ from gi.repository import GObject, Gtk, Pango
 
 from lutris.gui.dialogs import display_error
 from lutris.util.download_cache import CacheState, create_cache_lock, update_cache_lock
-from lutris.util.downloader import BaseDownloader, SimpleDownloader
+from lutris.util.downloader import BaseDownloader, SimpleDownloader, TransferRateMeter
 from lutris.util.jobs import schedule_repeating_at_idle
 from lutris.util.log import logger
 from lutris.util.strings import gtk_safe, human_size
@@ -64,9 +64,8 @@ class DownloadCollectionProgressBox(Gtk.Box):
         self.full_size = file_collection.full_size
         self.time_left = "00:00:00"
         self.time_left_check_time = 0
-        self.last_size = 0
         self.avg_speed = 0
-        self.speed_list = []
+        self.speed_meter = TransferRateMeter()
 
         # --- Concurrent download state ---
         # List of _ActiveDownload objects currently downloading.
@@ -79,45 +78,47 @@ class DownloadCollectionProgressBox(Gtk.Box):
         self.num_retries = 0
 
         top_box = Gtk.Box()
-        self.main_label = Gtk.Label(self.title)
-        self.main_label.set_alignment(0, 0)
-        self.main_label.set_property("wrap", True)
+        self.main_label = Gtk.Label(label=self.title)
+        self.main_label.set_xalign(0)
+        self.main_label.set_wrap(True)
         self.main_label.set_margin_bottom(10)
         self.main_label.set_selectable(True)
-        self.main_label.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-        top_box.pack_start(self.main_label, False, False, 0)
+        self.main_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        top_box.append(self.main_label)
 
         self.cancel_button = Gtk.Button.new_with_mnemonic(_("_Cancel"))
         self.cancel_cb_id = self.cancel_button.connect("clicked", self.on_cancel_clicked)
         if not cancelable:
             self.cancel_button.set_sensitive(False)
-        top_box.pack_end(self.cancel_button, False, False, 0)
+        self.cancel_button.set_hexpand(True)
+        self.cancel_button.set_halign(Gtk.Align.END)
+        top_box.append(self.cancel_button)
 
-        self.pack_start(top_box, True, True, 0)
+        self.append(top_box)
 
         self.file_name_label = Gtk.Label()
-        self.file_name_label.set_alignment(0, 0)
-        self.file_name_label.set_property("wrap", True)
+        self.file_name_label.set_xalign(0)
+        self.file_name_label.set_wrap(True)
         self.file_name_label.set_margin_bottom(10)
         self.file_name_label.set_selectable(True)
-        self.file_name_label.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-        self.pack_start(self.file_name_label, True, True, 0)
+        self.file_name_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.append(self.file_name_label)
 
         progress_box = Gtk.Box()
         self.progressbar = Gtk.ProgressBar()
         self.progressbar.set_margin_top(5)
         self.progressbar.set_margin_bottom(5)
-        self.progressbar.set_margin_right(10)
-        progress_box.pack_start(self.progressbar, True, True, 0)
+        self.progressbar.set_margin_end(10)
+        self.progressbar.set_hexpand(True)
+        progress_box.append(self.progressbar)
 
-        self.pack_start(progress_box, False, False, 0)
+        self.append(progress_box)
 
         self.progress_label = Gtk.Label()
-        self.progress_label.set_alignment(0, 0)
-        self.pack_start(self.progress_label, True, True, 0)
+        self.progress_label.set_xalign(0)
+        self.append(self.progress_label)
 
-        self.show_all()
-        self.cancel_button.hide()
+        self.cancel_button.set_visible(False)
 
     # ------------------------------------------------------------------
     # Downloader creation helper
@@ -138,7 +139,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
             downloader_cls = getattr(file, "downloader_class", None) or SimpleDownloader
             dl = downloader_cls(file.url, file.tmp_file, referer=file.referer, overwrite=True)
         except RuntimeError as ex:
-            display_error(ex, parent=self.get_toplevel())
+            display_error(ex, parent=self.get_root())
             return None
 
         create_cache_lock(file.dest_file, CacheState.DOWNLOADING)
@@ -221,7 +222,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
             self._update_active_file_labels()
             create_cache_lock(file.dest_file, CacheState.DOWNLOADING)
             schedule_repeating_at_idle(self._progress, interval_seconds=0.5)
-            self.cancel_button.show()
+            self.cancel_button.set_visible(True)
             self.cancel_button.set_sensitive(True)
             if self.downloader.state != self.downloader.DOWNLOADING:
                 self.downloader.start()
@@ -242,7 +243,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
 
         self._update_active_file_labels()
         schedule_repeating_at_idle(self._progress, interval_seconds=0.5)
-        self.cancel_button.show()
+        self.cancel_button.set_visible(True)
         self.cancel_button.set_sensitive(True)
 
         # Prefetch the next file immediately
@@ -386,21 +387,14 @@ class DownloadCollectionProgressBox(Gtk.Box):
 
     def update_speed_and_time(self):
         """Update time left and average speed using aggregate throughput."""
+        downloaded_size = self._aggregate_downloaded_size()
+        self.speed_meter.add_sample(downloaded_size)
         elapsed_time = get_time() - self.time_left_check_time
         if elapsed_time < 1:  # Minimum delay
             return
+        self.time_left_check_time = get_time()
 
-        downloaded_size = self._aggregate_downloaded_size()
-        elapsed_size = downloaded_size - self.last_size
-        self.last_size = downloaded_size
-
-        speed = elapsed_size / elapsed_time
-        # last 20 speeds
-        if len(self.speed_list) >= 20:
-            self.speed_list.pop(0)
-        self.speed_list.append(speed)
-
-        self.avg_speed = sum(self.speed_list) / len(self.speed_list)
+        self.avg_speed = self.speed_meter.rate
         if self.avg_speed == 0:
             self.time_left = "???"
             return
@@ -408,7 +402,6 @@ class DownloadCollectionProgressBox(Gtk.Box):
         average_time_left = (self.full_size - downloaded_size) / self.avg_speed
         minutes, seconds = divmod(average_time_left, 60)
         hours, minutes = divmod(minutes, 60)
-        self.time_left_check_time = get_time()
         self.time_left = "%d:%02d:%02d" % (hours, minutes, seconds)
 
     # ------------------------------------------------------------------

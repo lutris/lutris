@@ -103,6 +103,7 @@ def is_running():
 class steam(Runner):
     description = _("Runs Steam for Linux games")
     human_name = _("Steam")
+    supports_container_runtime = False
     platform_dict = Runner.to_platform_dict([_("Linux")])
     runner_executable = "steam"
     flatpak_id = "com.valvesoftware.Steam"
@@ -258,6 +259,13 @@ class steam(Runner):
         if appmanifests:
             return appmanifests[0]
 
+    @property
+    def suppressed_by_default(self) -> bool:
+        """Show Steam by default only if its data directory exists; check_installed() can't tell,
+        because inside a Lutris Flatpak get_executable() returns xdg-open whether Steam is present
+        or not."""
+        return get_steam_dir() is None
+
     def get_executable(self) -> str:
         if linux.LINUX_SYSTEM.is_flatpak():
             # Fallback to xgd-open for Steam URIs in Flatpak
@@ -306,6 +314,9 @@ class steam(Runner):
         if steamapps_paths:
             return steamapps_paths[0]
         return ""
+
+    def can_install(self) -> bool:
+        return False
 
     def install(self, install_ui_delegate, version=None, callback=None):
         raise NonInstallableRunnerError(
@@ -511,7 +522,7 @@ class steam(Runner):
         return appmanifest
 
     def remove_game_data(self, app_id=None, **kwargs):
-        if not self.is_installed():
+        if not self.is_installed(suppress_allowed=False):
             return False
         app_id = app_id or self.appid
         command = MonitoredCommand(

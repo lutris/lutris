@@ -10,6 +10,7 @@ from gettext import gettext as _
 from lutris.exceptions import GameConfigError, MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
+from lutris.util.steam_runtime import Runtime
 from lutris.util.strings import split_arguments
 
 
@@ -18,6 +19,8 @@ class linux(Runner):
     description = _("Runs native games")
     platform_dict = Runner.to_platform_dict([_("Linux")])
     entry_point_option = "exe"
+    suppressed_by_default = False
+    default_runtime = Runtime.SCOUT
 
     game_options = [
         {
@@ -115,9 +118,12 @@ class linux(Runner):
         """Linux programs should get individual shader caches if possible."""
         return self.game_path or self.shader_cache_dir
 
-    def is_installed(self, flatpak_allowed: bool = True) -> bool:
+    def check_installed(self, **kwargs) -> bool:
         """Well of course Linux is installed, you're using Linux right ?"""
         return True
+
+    def can_install(self):
+        return False
 
     def can_uninstall(self):
         return False
@@ -137,12 +143,16 @@ class linux(Runner):
 
         if "exe" in launch_config:
             config_exe = os.path.expanduser(launch_config["exe"] or "")
-            command.append(self.get_relative_exe(config_exe, working_dir))
+
+            if exe := self.get_relative_exe(config_exe, working_dir):
+                command.append(exe)
         elif len(command) == 0:
             raise GameConfigError(_("The runner could not find a command or exe to use for this configuration."))
 
-        if launch_config.get("args"):
-            command += split_arguments(launch_config["args"])
+        if args := launch_config.get("args"):
+            command += split_arguments(args)
+        if append_args := gameplay_info.get("append_args"):
+            command += append_args
 
         return command
 

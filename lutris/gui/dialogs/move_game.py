@@ -26,14 +26,13 @@ class MoveDialog(ModelessDialog):
         self.set_decorated(False)
         vbox = Gtk.Box.new(Gtk.Orientation.VERTICAL, 12)
         label = Gtk.Label(label=_("Moving %s to %s..." % (game, destination)))
-        vbox.add(label)
-        self.progress = Gtk.ProgressBar(visible=True)
+        vbox.append(label)
+        self.progress = Gtk.ProgressBar()
         self.progress.set_pulse_step(0.1)
-        vbox.add(self.progress)
-        self.get_content_area().add(vbox)
+        vbox.append(self.progress)
+        self.get_content_area().append(vbox)
         self.progress_source_task = schedule_repeating_at_idle(self.show_progress, interval_seconds=0.125)
         self.connect("destroy", self.on_destroy)
-        self.show_all()
 
     def on_destroy(self, _dialog):
         self.progress_source_task.unschedule()
@@ -53,11 +52,16 @@ class MoveDialog(ModelessDialog):
 
     def _move_game_cb(self, _result, error):
         if error and isinstance(error, InvalidGameMoveError):
-            secondary = _(
-                "Do you want to change the game location anyway? No files can be moved, "
-                "and the game configuration may need to be adjusted."
+            message = _("'%s' can't be safely moved.") % gtk_safe(self.game.name)
+            secondary = (
+                gtk_safe(error)
+                + "\n\n"
+                + _(
+                    "Do you want to change the game location anyway? No files can be moved, "
+                    "and the game configuration may need to be adjusted."
+                )
             )
-            dlg = WarningDialog(message_markup=gtk_safe(error), secondary=secondary, parent=self)
+            dlg = WarningDialog(message_markup=message, secondary=secondary, parent=self)
             if dlg.result == Gtk.ResponseType.OK:
                 self.new_directory = self.game.set_location(self.destination)
                 self.on_game_moved(None, None)

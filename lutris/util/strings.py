@@ -117,7 +117,7 @@ def parse_version(version: str) -> tuple[list[int], str, str]:
     return [int(p) for p in version_number.split(".")], suffix, prefix
 
 
-def unpack_dependencies(string: str) -> list[str | tuple[str, ...]]:
+def unpack_dependencies(string: str | None) -> list[str | tuple[str, ...]]:
     """Parse a string to allow for complex dependencies
     Works in a similar fashion as Debian dependencies, separate dependencies
     are comma separated and multiple choices for satisfying a dependency are
@@ -272,12 +272,15 @@ class PlaytimeParts:
     def add_part(self, num: float, unit: str) -> bool:
         # This function works out how many hours are meant by some
         # number of some unit.
-        hour_units = ["h", "hr", "hours", "hour", _("hour"), _("hours")]
-        minute_units = ["m", "min", "minute", "minutes", _("minute"), _("minutes")]
-        day_units = ["d", _("day"), _("days")]
-        week_units = ["wk", _("week"), _("weeks")]
-        month_units = ["mo", _("month"), _("months")]
-        year_units = ["yr", _("year"), _("years")]
+        #
+        # Case folding can be needed after localization, where it's not
+        # equilavant to .lower().
+        hour_units = ["h", "hr", "hours", "hour", _("hour").casefold(), _("hours").casefold()]
+        minute_units = ["m", "min", "minute", "minutes", _("minute").casefold(), _("minutes").casefold()]
+        day_units = ["d", _("day").casefold(), _("days").casefold()]
+        week_units = ["wk", _("week").casefold(), _("weeks").casefold()]
+        month_units = ["mo", _("month").casefold(), _("months").casefold()]
+        year_units = ["yr", _("year").casefold(), _("years").casefold()]
         if unit in hour_units:
             self.hours += num
         elif unit in minute_units:
@@ -389,16 +392,19 @@ def human_size(size: float) -> str:
 
 # inverse of human_size converts a human readable size to bytes
 def computer_size(size: str) -> int:
-    """Converts a human readable size to bytes"""
+    """Converts a human readable size to bytes.
+
+    A size without a recognized unit suffix is interpreted as bytes.
+    """
     units = ("bytes", "kb", "mb", "gb", "tb", "pb")
     unit_index = 0
     size = size.strip()
     size = size.casefold()
-    for unit in units:
+    for index, unit in enumerate(units):
         if size.endswith(unit):
             size = size[: -len(unit)].strip()
+            unit_index = index
             break
-        unit_index += 1
     try:
         return int(float(size) * (1024**unit_index))
     except ValueError:

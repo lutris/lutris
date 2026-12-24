@@ -1,104 +1,78 @@
 """Base class and utilities for JSON based runners"""
 
 import json
-import os
-import shlex
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from lutris import settings
-from lutris.exceptions import MissingGameExecutableError
-from lutris.runners.runner import Runner
-from lutris.util import datapath, system
+from lutris.runners.model import ModelRunner, can_create_runner
+from lutris.util import datapath
+from lutris.util.log import logger
 
-JSON_RUNNER_DIRS = [
-    os.path.join(datapath.get(), "json"),
-    os.path.join(settings.RUNNER_DIR, "json"),
-]
+if TYPE_CHECKING:
+    from lutris.config import LutrisConfig
+
+JSON_RUNNER_SYSTEM_DIR = Path(datapath.get()) / "json"
+JSON_RUNNER_USER_DIR = Path(settings.RUNNER_DIR) / "json"
+
+JSON_RUNNER_DIRS = [JSON_RUNNER_SYSTEM_DIR, JSON_RUNNER_USER_DIR]
 
 
-class JsonRunner(Runner):
-    json_path = None
+class JsonRunner(ModelRunner):
+    json_path: Path | None = None
 
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self, config: "LutrisConfig | None" = None, *, use_cache=True, update_cache=True):
         if not self.json_path:
             raise RuntimeError("Create subclasses of JsonRunner with the json_path attribute set")
-        with open(self.json_path, encoding="utf-8") as json_file:
-            self._json_data = json.load(json_file)
 
-        self.game_options = self._json_data["game_options"]
-        self.runner_options = self._json_data.get("runner_options", [])
-        self.runner_name = self._json_data.get("name", "")
-        self.human_name = self._json_data["human_name"]
-        self.description = self._json_data["description"]
-        platforms = self._json_data.get("platforms", {})
-        self.platform_dict = (
-            self._json_data["platforms"]
-            if isinstance(platforms, dict)
-            else {platform: platform for platform in platforms}
-        )
-        self.runner_executable = self._json_data["runner_executable"]
-        self.system_options_override = self._json_data.get("system_options_override", [])
-        self.entry_point_option = self._json_data.get("entry_point_option", "main_file")
-        self.download_url = self._json_data.get("download_url")
-        self.runnable_alone = self._json_data.get("runnable_alone")
-        self.flatpak_id = self._json_data.get("flatpak_id")
+        super().__init__(config=config, use_cache=use_cache)
+        spec = None
+        if use_cache:
+            spec = ModelRunner.get_cached_runner_spec(self.json_path)
+        if spec is None:
+            with open(self.json_path, encoding="utf-8") as json_file:
+                json_data: dict[str, Any] = json.load(json_file)
+                self.from_dict(json_data, update_cache=update_cache)
 
-    def play(self):
-        """Return a launchable command constructed from the options"""
-        arguments = self.get_command()
-        for option in self.runner_options:
-            if option["option"] not in self.runner_config:
-                continue
-            if option["type"] == "bool":
-                if self.runner_config.get(option["option"]):
-                    arguments.append(option["argument"])
-            elif option["type"] == "choice":
-                if self.runner_config.get(option["option"]) != "off":
-                    arguments.append(option["argument"])
-                    arguments.append(self.runner_config.get(option["option"]))
-            elif option["type"] == "string":
-                arguments.append(option["argument"])
-                arguments.append(self.runner_config.get(option["option"]))
-            elif option["type"] == "command_line":
-                arg = option.get("argument")
-                if arg:
-                    arguments.append(arg)
-                arguments += shlex.split(self.runner_config.get(option["option"]))
-            else:
-                raise RuntimeError("Unhandled type %s" % option["type"])
-
-        # Prepend the option flag before for entry_point_option value
-        for option in self.game_options:
-            if self.entry_point_option != option["option"]:
-                continue
-            if "argument" in option:
-                arguments.append(option["argument"])
-
-        main_file = self.game_config.get(self.entry_point_option)
-        if not system.path_exists(main_file):
-            raise MissingGameExecutableError(filename=main_file)
-        arguments.append(main_file)
-        result = {"command": arguments}
-        if self._json_data.get("env"):
-            result["env"] = self._json_data["env"]
-        if self._json_data.get("working_dir") == "runner":
-            result["working_dir"] = os.path.dirname(os.path.join(settings.RUNNER_DIR, self.runner_executable_path))
-        return result
+    @property
+    def file_path(self):
+        return self.json_path
 
 
-def load_json_runners():
+def get_json_runner_path(runner_name: str) -> Path | None:
+    """Return the path of the JSON definition of a runner, for runner classes built on one."""
+    for json_dir in JSON_RUNNER_DIRS:
+        json_path = json_dir / f"{runner_name}.json"
+        if json_path.exists():
+            return json_path
+    return None
+
+
+def load_json_runners_from_dir(json_dir: Path) -> dict[Any, Any]:
+    if not json_dir.is_dir():
+        return {}
+    json_runners = {}
+    for json_path in json_dir.iterdir():
+        if json_path.suffix not in [".json"]:
+            continue
+        json_data = None
+        try:
+            with open(json_path, encoding="utf-8") as json_file:
+                json_data = json.load(json_file)
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as err:
+            logger.warning("Failed to parse JSON runner file %s. Error: %s", str(json_path), str(err))
+        # Continue if loaded data is not a dictionary or it is empty
+        if not isinstance(json_data, dict) or not json_data:
+            continue
+        runner_name = json_data.get("name") or json_path.stem
+        runner_class = type(runner_name, (JsonRunner,), {"json_path": json_path})
+        if can_create_runner(runner_class, json_path):
+            json_runners[runner_name] = runner_class
+    return json_runners
+
+
+def load_json_runners() -> dict[Any, Any]:
     json_runners = {}
     for json_dir in JSON_RUNNER_DIRS:
-        if not os.path.exists(json_dir):
-            continue
-        for json_path in os.listdir(json_dir):
-            if not json_path.endswith(".json"):
-                continue
-            json_full_path = os.path.join(json_dir, json_path)
-            json_data = {}
-            with open(json_full_path, encoding="utf-8") as json_file:
-                json_data = json.load(json_file)
-            runner_name = json_data.get("name") or json_path[:-5]
-            runner_class = type(runner_name, (JsonRunner,), {"json_path": json_full_path})
-            json_runners[runner_name] = runner_class
+        json_runners |= load_json_runners_from_dir(json_dir)
     return json_runners

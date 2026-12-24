@@ -7,7 +7,7 @@ from lutris.exceptions import MissingGameExecutableError
 # Lutris Modules
 from lutris.runners.runner import Runner
 from lutris.util import system
-from lutris.util.display import DISPLAY_MANAGER
+from lutris.util.display import get_display_manager
 from lutris.util.joypad import get_controller_mappings
 from lutris.util.log import logger
 
@@ -116,7 +116,7 @@ class mednafen(Runner):
     def find_joysticks(self):
         """Detect connected joysticks and return their ids"""
         joy_ids = []
-        if not self.is_installed:
+        if not self.is_installed(suppress_allowed=False):
             return []
         with subprocess.Popen(
             [self.get_executable(), "dummy"],
@@ -464,7 +464,7 @@ class mednafen(Runner):
         scaler = self.runner_config.get("scaler") or DEFAULT_MEDNAFEN_SCALER
         sound_device = self.runner_config.get("sound_device")
 
-        xres, yres = DISPLAY_MANAGER.get_current_resolution()
+        xres, yres = get_display_manager().get_current_resolution()
         options = [
             "-fs",
             fullscreen,
