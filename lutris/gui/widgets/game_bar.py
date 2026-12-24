@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from gi.repository import GObject, Gtk, Pango
 
 from lutris import runners, services
-from lutris.database.categories import is_reserved_category
+from lutris.database.categories import Category, is_reserved_category
 from lutris.database.games import get_game_for_service
 from lutris.game import GAME_INSTALLED, GAME_START, GAME_STARTED, GAME_STOPPED, GAME_UPDATED, Game
 from lutris.game_actions import get_game_actions
@@ -97,7 +97,7 @@ class GameBar(Gtk.Box):
             hbox.append(self.get_last_played_label())
         if self.game.playtime:
             hbox.append(self.get_playtime_label())
-        visible_categories = [c for c in self.game.get_categories() if not is_reserved_category(c)]
+        visible_categories = [c for c in self.game.get_category_tables() if not is_reserved_category(c.name)]
         if visible_categories:
             hbox.append(self.get_categories_label(visible_categories))
 
@@ -167,13 +167,13 @@ class GameBar(Gtk.Box):
         playtime_label.set_markup(_("Time played:\n<b>%s</b>") % self.game.formatted_playtime)
         return playtime_label
 
-    def get_categories_label(self, categories):
+    def get_categories_label(self, category_tables: list[Category]):
         """Return a label showing categories as clickable links that navigate the sidebar"""
         label = Gtk.Label(ellipsize=Pango.EllipsizeMode.END)
         label.set_size_request(120, -1)
         label.set_xalign(0)
-        sorted_cats = sorted(categories)
-        links = ", ".join('<a href="%s">%s</a>' % (gtk_safe(c), gtk_safe(c)) for c in sorted_cats)
+        sorted_cats = sorted(category_tables, key=lambda c: c.name)
+        links = ", ".join('<a href="%s">%s</a>' % (gtk_safe(c.name), gtk_safe(c.name)) for c in sorted_cats)
         label.set_markup(_("Categories:\n<b>%s</b>") % links)
         label.connect("activate-link", self.on_category_link_clicked)
         # Gtk.Label internally resets has-tooltip during layout via the undocumented
@@ -182,7 +182,8 @@ class GameBar(Gtk.Box):
         # The wrapper box is unaffected and reliably shows the full category list,
         # including any names hidden by ellipsization.
         wrapper = Gtk.Box()
-        wrapper.set_tooltip_text(", ".join(sorted_cats))
+        # Use the category desc as the tooltip if it exist, otherwise use the name
+        wrapper.set_tooltip_text(", ".join([cat.desc or cat.name for cat in sorted_cats]))
         wrapper.append(label)
         return wrapper
 
