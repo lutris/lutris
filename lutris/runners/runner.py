@@ -38,7 +38,13 @@ from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.process import Process
-from lutris.util.steam_runtime import Runtime, is_runtime_available, parse_runtime
+from lutris.util.steam_runtime import (
+    Runtime,
+    get_runtime_command,
+    get_runtime_env,
+    is_runtime_available,
+    parse_runtime,
+)
 
 if TYPE_CHECKING:
     from lutris.api import RunnerVersionDict
@@ -676,6 +682,11 @@ class Runner:  # pylint: disable=too-many-public-methods
         command_data = self.get_run_data()
         command: list[str] = command_data.get("command")
         env = (command_data.get("env") or {}).copy()
+        # A build made for a runtime needs it, with or without a game
+        runtime = self.get_runtime()
+        if runtime.is_container:
+            command = get_runtime_command(runtime, command, self.get_library_paths())
+            env.update(get_runtime_env(runtime))
 
         self.prelaunch()
 
