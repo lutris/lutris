@@ -41,18 +41,52 @@ class TestMupen64PlusBuildFiles(unittest.TestCase):
         runner = self.get_runner()
         command = runner.play()["command"]
         self.assertEqual(command[0], executable)
-        self.assertIn("--nosaveoptions", command)
+        self.assertNotIn("--nosaveoptions", command)
         self.assertEqual(command[command.index("--corelib") + 1], os.path.join(build_dir, "libmupen64plus.so.2"))
         self.assertEqual(command[command.index("--plugindir") + 1], build_dir)
         self.assertEqual(command[command.index("--datadir") + 1], build_dir)
         self.assertEqual(command[-1], self.rom)
         self.assertEqual(runner.working_dir, self.rom_dir)
 
+    def test_files_of_the_build_are_given_without_a_game(self):
+        build_dir = os.path.join(self.runner_dir, "mupen64plus")
+        self.write_file(build_dir, "mupen64plus")
+        runner = self.get_runner()
+        runner.config.system_config = {}
+        command = runner.get_run_data()["command"]
+        self.assertEqual(command[command.index("--corelib") + 1], os.path.join(build_dir, "libmupen64plus.so.2"))
+
     def test_files_of_the_build_are_given(self):
         self.assert_build_is_used(os.path.join(self.runner_dir, "mupen64plus"))
 
     def test_files_of_a_versioned_build_are_given(self):
         self.assert_build_is_used(os.path.join(self.runner_dir, "mupen64plus", "2.6-x86_64"))
+
+    def test_options_are_given_before_the_rom(self):
+        self.write_file(self.runner_dir, "mupen64plus", "mupen64plus")
+        runner = self.get_runner({"resolution": "1920x1080", "video_plugin": "mupen64plus-video-glide64mk2"})
+        runner.config.game_config["args"] = "--emumode 1 --set 'Video-Rice[ScreenUpdateSetting]=1'"
+        command = runner.play()["command"]
+        self.assertEqual(
+            command[command.index("--resolution") :],
+            [
+                "--resolution",
+                "1920x1080",
+                "--gfx",
+                "mupen64plus-video-glide64mk2",
+                "--emumode",
+                "1",
+                "--set",
+                "Video-Rice[ScreenUpdateSetting]=1",
+                self.rom,
+            ],
+        )
+
+    def test_settings_of_mupen64plus_are_kept_by_default(self):
+        self.write_file(self.runner_dir, "mupen64plus", "mupen64plus")
+        command = self.get_runner().play()["command"]
+        for option in ("--resolution", "--gfx"):
+            self.assertNotIn(option, command)
 
     def test_other_builds_find_their_own_files(self):
         custom_executable = self.write_file(self.runner_dir, "..", "custom", "mupen64plus")
