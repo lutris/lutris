@@ -52,14 +52,20 @@ def get_file_list(path: str, excluded_names: tuple[str, ...] = ()) -> list[dict[
 
 def compare_file_lists(reference: list[dict[str, Any]], current: list[dict[str, Any]]) -> dict[FileChange, list[str]]:
     """Return the names of the files of 'current' that were added, modified (another size or
-    modification time) or removed since 'reference' was made."""
+    modification time) or removed since 'reference' was made. A list can leave out the
+    modification times, like the ones made where runners are built: they don't survive
+    packaging. Files are then compared by size alone."""
     reference_files = {file_info[FILE_NAME_KEY]: file_info for file_info in reference}
     current_files = {file_info[FILE_NAME_KEY]: file_info for file_info in current}
     changes: dict[FileChange, list[str]] = {change: [] for change in FileChange}
     for name, file_info in current_files.items():
         if name not in reference_files:
             changes[FileChange.ADDED].append(name)
-        elif any(file_info[key] != reference_files[name][key] for key in (FILE_SIZE_KEY, FILE_MODIFIED_KEY)):
+        elif any(
+            file_info[key] != reference_files[name][key]
+            for key in (FILE_SIZE_KEY, FILE_MODIFIED_KEY)
+            if key in file_info and key in reference_files[name]
+        ):
             changes[FileChange.MODIFIED].append(name)
     changes[FileChange.REMOVED] = [name for name in reference_files if name not in current_files]
     return changes

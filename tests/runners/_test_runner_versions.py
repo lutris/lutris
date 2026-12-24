@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import tarfile
@@ -110,7 +111,7 @@ class TestRunnerVersions(TestCase):
     def make_versioned_install(self, version):
         return self.make_file(f"{version}-{ARCH}", EXECUTABLE)
 
-    def make_archive(self, version):
+    def make_archive(self, version, extra_files=None):
         """Create a runner archive laid out like the ones from the build scripts,
         with the runner name as its top level folder."""
         source_dir = tempfile.mkdtemp()
@@ -119,6 +120,9 @@ class TestRunnerVersions(TestCase):
         os.makedirs(os.path.dirname(executable))
         with open(executable, "w", encoding="utf-8") as fake_file:
             fake_file.write(version)
+        for name, content in (extra_files or {}).items():
+            with open(os.path.join(source_dir, RUNNER_NAME, name), "w", encoding="utf-8") as extra_file:
+                extra_file.write(content)
         archive_path = os.path.join(source_dir, f"{RUNNER_NAME}-{version}-{ARCH}.tar.gz")
         with tarfile.open(archive_path, "w:gz") as archive:
             archive.add(os.path.join(source_dir, RUNNER_NAME), arcname=RUNNER_NAME)
@@ -282,6 +286,21 @@ class TestRunnerVersions(TestCase):
         ):
             self.runner.uninstall()
         self.assertIn(USER_FILE, warning.call_args.args)
+
+    def test_file_list_of_the_build_is_kept(self):
+        """Builds can come with the list of their files, made where they were built."""
+        self.default_version_info = get_version_info(NEW_VERSION)
+        file_list = {"install": {"files": [{"file": EXECUTABLE, "size": len(NEW_VERSION)}]}}
+        archive = self.make_archive(NEW_VERSION, extra_files={INSTALL_FILE_LIST: json.dumps(file_list)})
+        self.runner.install(ArchiveDelegate(archive), version=NEW_VERSION)
+        build_dir = self.runner.get_build_dirs()[0]
+
+        with open(os.path.join(build_dir, INSTALL_FILE_LIST), encoding="utf-8") as file_list_file:
+            self.assertEqual(json.load(file_list_file), file_list)
+        self.assertEqual(self.runner.get_files_changed_since_install(build_dir), [])
+        self.make_file(f"{NEW_VERSION}-{ARCH}", USER_FILE)
+        self.make_file(f"{NEW_VERSION}-{ARCH}", EXECUTABLE)
+        self.assertEqual(self.runner.get_files_changed_since_install(build_dir), [EXECUTABLE, USER_FILE])
 
     def test_builds_without_a_file_list_have_no_known_changes(self):
         self.make_versioned_install(OLD_VERSION)

@@ -184,7 +184,10 @@ class Runner:  # pylint: disable=too-many-public-methods
 
     def write_install_file_list(self, build_dir: str) -> None:
         """Record the files of a build that was just installed, so that files added or
-        modified in its folder later can be told apart from it."""
+        modified in its folder later can be told apart from it. Builds can come with
+        their file list, which is then the one to go by."""
+        if read_file_list(os.path.join(build_dir, INSTALL_FILE_LIST), INSTALL_SECTION) is not None:
+            return
         try:
             write_file_list(
                 os.path.join(build_dir, INSTALL_FILE_LIST), INSTALL_SECTION, build_dir, (INSTALL_FILE_LIST,)
