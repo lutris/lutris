@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from lutris.util.system import merge_folders
+from lutris.util.system import merge_folders, move_without_overwriting
 
 
 class TestMergeFolders(unittest.TestCase):
@@ -41,3 +41,37 @@ class TestMergeFolders(unittest.TestCase):
         os.makedirs(self.merged("lib"))
         merge_folders(self.source, self.destination)
         self.assertFalse(os.path.islink(self.merged("lib")))
+
+
+class TestMoveWithoutOverwriting(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.source = os.path.join(temp_dir.name, "source")
+        self.destination = os.path.join(temp_dir.name, "parent", "destination")
+
+    def write_file(self, folder, name, content):
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as written_file:
+            written_file.write(content)
+
+    def read_file(self, folder, name):
+        with open(os.path.join(folder, name), encoding="utf-8") as read_file:
+            return read_file.read()
+
+    def test_folder_is_moved_to_a_new_destination(self):
+        self.write_file(self.source, "saves/slot1.sav", "source")
+        move_without_overwriting(self.source, self.destination)
+        self.assertEqual(self.read_file(self.destination, "saves/slot1.sav"), "source")
+        self.assertFalse(os.path.exists(self.source))
+
+    def test_folders_are_merged_and_existing_files_are_kept(self):
+        self.write_file(self.source, "saves/slot1.sav", "source")
+        self.write_file(self.source, "saves/slot2.sav", "source")
+        self.write_file(self.destination, "saves/slot1.sav", "destination")
+        move_without_overwriting(self.source, self.destination)
+        self.assertEqual(self.read_file(self.destination, "saves/slot1.sav"), "destination")
+        self.assertEqual(self.read_file(self.destination, "saves/slot2.sav"), "source")
+        self.assertEqual(self.read_file(self.source, "saves/slot1.sav"), "source")
+        self.assertFalse(os.path.exists(os.path.join(self.source, "saves/slot2.sav")))

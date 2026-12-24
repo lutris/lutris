@@ -21,7 +21,6 @@ __all__ = [
     "osmose",
     "pcsx2",
     "pico8",
-    "redream",
     "reicast",
     "rpcs3",
     "ryujinx",
@@ -29,6 +28,7 @@ __all__ = [
     "shadps4",
     "snes9x",
     "steam",
+    "supermodel",
     "vice",
     "vita3k",
     "web",
@@ -44,6 +44,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
 from lutris.exceptions import LutrisError, MisconfigurationError
+from lutris.runners.commands import REGISTERED_TASK
 from lutris.util.log import logger
 
 if TYPE_CHECKING:
@@ -99,12 +100,9 @@ def import_task(runner: str, task: str) -> Callable[..., Any] | None:
     the command module, not something it imports."""
     try:
         runner_module = get_runner_command_module(runner)
-        func = getattr(runner_module, task)
-        if func.__module__ == runner_module.__name__:
-            return cast(Callable[..., Any], func)
+    except InvalidRunnerError:
         return None
-    except (AttributeError, InvalidRunnerError):
-        return None
+    return REGISTERED_TASK.get(f"{runner_module.__name__}.{task}")
 
 
 def get_installed(sort: bool = True) -> list["Runner"]:

@@ -13,6 +13,7 @@ import requests
 from lutris import __version__
 from lutris.util import jobs
 from lutris.util.log import logger
+from lutris.util.suspend_inhibitor import SuspendInhibitor
 
 # `time.time` can skip ahead or even go backwards if the current
 # system time is changed between invocations. Use `time.monotonic`
@@ -29,6 +30,9 @@ DEFAULT_CHUNK_SIZE = 1024 * 512  # 512KB
 # Download speeds are measured over this many seconds of recent progress,
 # so the speed shown follows the connection without jumping at every burst.
 SPEED_WINDOW_SECONDS = 5
+
+# This lets the screen turn off and lock on purpose, unlike the inhibitor for games.
+DOWNLOAD_SUSPEND_INHIBITOR = SuspendInhibitor("Downloading files")
 
 
 class TransferRateMeter:
@@ -134,7 +138,7 @@ class BaseDownloader(abc.ABC):
     """Non-blocking downloader framework — the public interface.
 
     Do start() then check_progress() at regular intervals.
-    Download is done when check_progress() returns 1.0.
+    The destination is ready when state is COMPLETED.
     Stop with cancel().
 
     This base owns everything that is independent of *how* the bytes are
@@ -213,8 +217,16 @@ class BaseDownloader(abc.ABC):
         self.state = self.DOWNLOADING
         self.speed_meter.reset()
         self._prepare_destination()
-        self.thread = jobs.AsyncCall(self.async_download, None)
+        self.thread = jobs.AsyncCall(self._run_transfer, None)
         self.stop_request = self.thread.stop_request
+
+    def _run_transfer(self) -> None:
+        """Run the transfer on the background thread, keeping the computer awake.
+
+        This wraps async_download() instead of being part of it, because subclasses override that
+        method. The computer may suspend again however the transfer ends: done, failed or cancelled."""
+        with DOWNLOAD_SUSPEND_INHIBITOR.inhibit():
+            self.async_download()
 
     def reset(self):
         """Reset the state of the downloader"""
@@ -235,7 +247,7 @@ class BaseDownloader(abc.ABC):
 
         blocking: if true and still downloading, block until some progress is made.
         :return: progress (between 0.0 and 1.0)"""
-        if blocking and self.state in [self.INIT, self.DOWNLOADING] and self.progress_fraction < 1.0:
+        if blocking and self.state in [self.INIT, self.DOWNLOADING]:
             self.progress_event.wait()
             self.progress_event.clear()
 
@@ -263,14 +275,16 @@ class BaseDownloader(abc.ABC):
         """Request download stop and remove destination file."""
         logger.debug("❌ %s", self._log_name)
         self.state = self.CANCELLED
-        if self.stop_request:
-            self.stop_request.set()
-        self._release_resources()
-        # The user gave up on this download — drop any resumable state too.
-        self._discard_persistent_state()
-        if os.path.isfile(self.dest):
-            os.remove(self.dest)
-        self.progress_event.set()  # wake join(), so it sees the download has stopped
+        try:
+            if self.stop_request:
+                self.stop_request.set()
+            self._release_resources()
+            # The user gave up on this download — drop any resumable state too.
+            self._discard_persistent_state()
+            if os.path.isfile(self.dest):
+                os.remove(self.dest)
+        finally:
+            self.progress_event.set()  # wake join(), even if cleanup failed
 
     # ------------------------------------------------------------------
     # Transfer hooks — implemented by concrete downloaders
@@ -307,12 +321,14 @@ class BaseDownloader(abc.ABC):
         # Cancelling closes the file, which can result in an
         # error. If so, we just remain cancelled.
         if self.state != self.CANCELLED:
-            self.state = self.ERROR
             self.error = error
+            self.state = self.ERROR
         # Keep any resumable progress: the next attempt should resume, not
         # restart. Only release the transient handles.
-        self._release_resources()
-        self.progress_event.set()  # wake join(), so it can raise the error
+        try:
+            self._release_resources()
+        finally:
+            self.progress_event.set()  # wake join(), so it can raise the error
 
     def on_download_completed(self):
         if self.state == self.CANCELLED:
@@ -325,10 +341,13 @@ class BaseDownloader(abc.ABC):
         if not self.full_size:
             self.progress_fraction = 1.0
             self.progress_percentage = 100
-        self.state = self.COMPLETED
+        # Closing the destination flushes buffered writes. Once join() sees
+        # COMPLETED, the caller can immediately start extracting the file.
         self._release_resources()
         # Download is complete — the resumable state is no longer needed.
         self._discard_persistent_state()
+        if self.state != self.CANCELLED:
+            self.state = self.COMPLETED
         self.progress_event.set()  # wake join(), so it sees the download is done
 
     def get_stats(self):
@@ -402,8 +421,6 @@ class SimpleDownloader(BaseDownloader):
                     ex,
                     self.RETRY_DELAY,
                 )
-                time.sleep(self.RETRY_DELAY)
-                self._prepare_retry()
             except requests.HTTPError as ex:
                 last_error = ex
                 if self._is_retryable_http_error(ex):
@@ -416,8 +433,6 @@ class SimpleDownloader(BaseDownloader):
                         ex,
                         self.RETRY_DELAY,
                     )
-                    time.sleep(self.RETRY_DELAY)
-                    self._prepare_retry()
                 else:
                     # Non-retryable (4xx client errors like 404, 403)
                     logger.error("Non-retryable HTTP error: %s", ex)
@@ -435,12 +450,19 @@ class SimpleDownloader(BaseDownloader):
                         ex,
                         self.RETRY_DELAY,
                     )
-                    time.sleep(self.RETRY_DELAY)
-                    self._prepare_retry()
                 else:
                     logger.exception("Download failed after %d attempts: %s", self.RETRY_ATTEMPTS, ex)
                     self.on_download_failed(ex)
                     return
+
+            time.sleep(self.RETRY_DELAY)
+            if self.state == self.CANCELLED:
+                return
+            try:
+                self._prepare_retry()
+            except Exception as ex:
+                self.on_download_failed(ex)
+                return
 
         # All retries exhausted
         if last_error:

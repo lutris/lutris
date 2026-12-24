@@ -17,7 +17,6 @@ from lutris.gui.config.game_info_box import GameInfoBox
 from lutris.gui.config.widget_generator import WidgetWarningMessageBox
 from lutris.gui.dialogs import (
     Dialog,
-    DirectoryDialog,
     ErrorDialog,
     QuestionDialog,
     SavableModelessDialog,
@@ -25,6 +24,7 @@ from lutris.gui.dialogs import (
 )
 from lutris.gui.dialogs.delegates import DialogInstallUIDelegate
 from lutris.gui.dialogs.move_game import MoveDialog
+from lutris.gui.dialogs.set_game_location import KEEP_ACTION, MOVE_ACTION, SetLocationDialog
 from lutris.gui.widgets.common import KeyValueDropDown
 from lutris.gui.widgets.notifications import send_notification
 from lutris.runners import import_runner
@@ -152,28 +152,55 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         page_index = self._add_notebook_tab(info_sw, _("Game info"))
         self.option_page_indices.add(page_index)
 
-    def on_move_clicked(self, _button: Gtk.Button) -> None:
-        game_directory = self.game.directory if self.game else ""
-        new_location = DirectoryDialog("Select new location for the game", default_path=game_directory, parent=self)
-        if not new_location.folder or new_location.folder == game_directory:
-            return
-        move_dialog = MoveDialog(self.game, new_location.folder, parent=self)
-        move_dialog.connect("game-moved", self.on_game_moved)
-        move_dialog.present()
-        move_dialog.move()
+    def on_set_location_clicked(self, _button: Gtk.Button) -> None:
+        game_directory = ""
+        if self.game:
+            game_directory = self.game.directory
+        if not game_directory and self.lutris_config:
+            game_directory = self.lutris_config.system_config.get("game_path") or ""
+        set_location_dialog = SetLocationDialog(parent=self, default_path=game_directory)
+
+        def on_response(dialog: SetLocationDialog, response: Gtk.ResponseType) -> None:
+            if response != Gtk.ResponseType.OK:
+                return
+
+            new_location = dialog.new_location
+            if not new_location or new_location == game_directory:
+                return
+
+            if dialog.action == KEEP_ACTION:
+                if self.game:
+                    self.game.set_directory(new_location)
+                    self._reload_game(new_location)
+            elif dialog.action == MOVE_ACTION:
+                move_dialog = MoveDialog(self.game, new_location, parent=self)
+                move_dialog.connect("game-moved", self.on_game_moved)
+                move_dialog.present()
+                move_dialog.move()
+
+        set_location_dialog.connect("response", on_response)
+        set_location_dialog.present()
+
+    def _reload_game(self, new_directory: str) -> None:
+        """Reloads the game after its location changed, so the option tabs show
+        the rewritten paths, and saving this dialog does not put the old ones back."""
+        self.game = Game(self.game.id if self.game else None)
+        self.lutris_config = self.game.config
+        self._rebuild_tabs()
+        if self.info_box.directory_entry:
+            self.info_box.directory_entry.set_text(new_directory)
 
     def on_game_moved(self, dialog: MoveDialog) -> None:
         """Show a notification when the game is moved"""
         new_directory = dialog.new_directory
         if new_directory:
-            self.game = Game(self.game.id if self.game else None)
-            self.lutris_config = self.game.config
-            self._rebuild_tabs()
-            if self.info_box.directory_entry:
-                self.info_box.directory_entry.set_text(new_directory)
-            send_notification("Finished moving game", "%s moved to %s" % (dialog.game, new_directory))
+            self._reload_game(new_directory)
+            send_notification(
+                _("Finished moving game"),
+                _("%(game)s moved to %(directory)s") % {"game": dialog.game, "directory": new_directory},
+            )
         else:
-            send_notification("Failed to move game", "Lutris could not move %s" % dialog.game)
+            send_notification(_("Failed to move game"), _("Lutris could not move %s") % dialog.game)
 
     def _build_game_tab(self) -> None:
         def is_searchable(game: Game) -> bool:

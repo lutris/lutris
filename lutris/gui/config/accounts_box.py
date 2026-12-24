@@ -24,14 +24,11 @@ class AccountsBox(BaseConfigBox):
     def __init__(self):
         super().__init__()
         self.append(self.get_section_label(_("Lutris")))
-        frame = Gtk.Frame()
-        frame.add_css_class("info-frame")
-        self.bullshit_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.append(frame)
+        self.lutris_frame = Gtk.Frame()
+        self.lutris_frame.add_css_class("info-frame")
+        self.append(self.lutris_frame)
 
-        self.lutris_options = self.get_lutris_options()
-        self.bullshit_box.append(self.lutris_options)
-        frame.set_child(self.bullshit_box)
+        self.lutris_frame.set_child(self.get_lutris_options())
 
         self.library_syncing_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.library_synced_registration = EMPTY_NOTIFICATION_REGISTRATION
@@ -162,9 +159,7 @@ class AccountsBox(BaseConfigBox):
             self.accounts_box.append(radio_button)
 
     def rebuild_lutris_options(self):
-        self.lutris_options.unparent()
-        self.lutris_options = self.get_lutris_options()
-        self.bullshit_box.append(self.lutris_options)
+        self.lutris_frame.set_child(self.get_lutris_options())
 
     def on_logout_clicked(self, _widget):
         disconnect()

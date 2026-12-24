@@ -9,6 +9,7 @@ import yaml
 from lutris.installer.commands import normalize_accepted_return_code
 from lutris.installer.errors import ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
+from lutris.util.strings import split_arguments
 from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
@@ -121,6 +122,30 @@ class TestWineTask(TestCase):
         wineexec.assert_called_once()
         self.assertEqual(wineexec.call_args.kwargs["arch"], "win32")
 
+    def test_task_env_merges_over_script_env(self):
+        """Every wine task gets system/env from the script, with the task's 'env' overriding it."""
+        installer = {
+            "script": {"game": {"arch": "win64"}, "system": {"env": {"SHARED": "script", "SCRIPT_ONLY": "$GAMEDIR"}}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        for task_name in ("wineexec", "winecfg", "set_regedit"):
+            with (
+                self.subTest(task=task_name),
+                patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                patch.object(interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", "/g")),
+                patch("lutris.installer.commands.import_task") as import_task,
+            ):
+                interpreter.task({"name": task_name, "env": {"SHARED": "task", "TASK_ONLY": "$GAMEDIR"}})
+                self.assertEqual(
+                    import_task.return_value.call_args.kwargs["env"],
+                    {"SHARED": "task", "SCRIPT_ONLY": "/g", "TASK_ONLY": "/g"},
+                )
+
     def test_detects_architecture_after_prefix_substitution(self):
         installer = {
             "script": {"game": {}},
@@ -231,6 +256,40 @@ class TestGogdlSetupPath(TestCase):
         post_patch = patch.object(ScriptInterpreter, "_apply_gogdl_post_install")
         self.post_install = post_patch.start()
         self.addCleanup(post_patch.stop)
+        setup_patch = patch(
+            "lutris.installer.commands.get_setup_commands", return_value=[("setup.exe", ["/DIR=Z:\\a b"])]
+        )
+        self.get_setup_commands = setup_patch.start()
+        self.addCleanup(setup_patch.stop)
+        task_patch = patch.object(ScriptInterpreter, "task")
+        self.task = task_patch.start()
+        self.addCleanup(task_patch.stop)
+
+    def test_download_runs_game_setup(self):
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.get_setup_commands.assert_called_once_with("1", self.game_dir, {"1"})
+        task = self.task.call_args.args[0]
+        self.assertEqual(task["executable"], "setup.exe")
+        self.assertEqual(split_arguments(task["args"]), ["/DIR=Z:\\a b"])
+
+    def test_dlc_download_sets_up_only_the_dlc(self):
+        self.interpreter.gogdl_setup({"game_id": "1", "dlcs": "2", "preserve_manifest": True})
+        self.get_setup_commands.assert_called_once_with("1", self.game_dir, {"2"})
+
+    def test_update_and_repair_do_not_repeat_setup(self):
+        for command in ("update", "repair"):
+            self.interpreter.gogdl_setup({"game_id": "1", "command": command})
+        self.get_setup_commands.assert_not_called()
+
+    def test_setup_is_only_for_wine(self):
+        self.post_install.side_effect = lambda *_args: setattr(self.interpreter.installer, "runner", "dosbox")
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.get_setup_commands.assert_not_called()
+
+    def test_setup_failure_does_not_fail_the_install(self):
+        self.get_setup_commands.side_effect = RuntimeError("no interpreter")
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.task.assert_not_called()
 
     def test_download_targets_parent_directory(self):
         self.interpreter.gogdl_setup({"game_id": "1", "command": "download"})
