@@ -86,6 +86,14 @@ class TestFileLists(TestCase):
         self.write_file("data/games.xml", "other", modified=2000)
         self.assertEqual(self.get_changes(reference)[FileChange.MODIFIED], ["data/games.xml"])
 
+    def test_lists_without_modification_times_are_compared_by_size(self):
+        """The file lists made where runners are built only have sizes."""
+        reference = [{"file": "bin/emulator", "size": 5}, {"file": "data/games.xml", "size": 5}]
+        self.assertEqual(self.get_changes(reference)[FileChange.MODIFIED], [])
+        self.write_file("data/games.xml", "edited", modified=2000)
+        self.write_file("bin/emulator", "other", modified=2000)
+        self.assertEqual(self.get_changes(reference)[FileChange.MODIFIED], ["data/games.xml"])
+
     def test_missing_or_broken_file_list_is_not_usable(self):
         self.assertIsNone(read_file_list(self.file_list_path, SECTION))
         for content in ("{}", "not json"):
