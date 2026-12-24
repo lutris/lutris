@@ -458,7 +458,7 @@ class SingleGameActions(GameActions):
             new_config_id = duplicate_game_config(slugify(new_name), old_config_id)
         else:
             new_config_id = None
-        categories = game.get_categories()
+        categories = game.get_category_tables()
 
         duplicate_game_dialog.destroy()
         db_game = get_game_by_field(game.id, "id")
@@ -481,7 +481,7 @@ class SingleGameActions(GameActions):
         # add categories before the save, so it can emit the signal. add_game()
         # means the game is already on the database, so this is legit.
         for cat in categories:
-            new_game.add_category(cat, no_signal=True)
+            new_game.add_category(cat.name, no_signal=True, category_desc=cat.desc)
 
         new_game.save()
 
