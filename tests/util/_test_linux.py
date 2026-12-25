@@ -60,3 +60,41 @@ class TestLinuxSystem(TestCase):
 
         self.assertEqual(fs_type, "ntfs")
         read_process_output.assert_called_once_with(["blkid", "-o", "value", "-s", "TYPE", "/dev/sdc1"])
+
+
+class TestVulkanSupport(TestCase):
+    def setUp(self):
+        self.linux_system = linux.LinuxSystem.__new__(linux.LinuxSystem)
+
+    def test_vulkan_is_supported_without_the_32_bit_loader(self):
+        with (
+            patch.object(linux.vkquery, "is_vulkan_supported", return_value=True),
+            patch.object(self.linux_system, "get_missing_lib_arch", return_value=["i386"]),
+        ):
+            self.assertTrue(self.linux_system.is_vulkan_supported())
+
+    def test_32_bit_vulkan_missing_on_64_bit_system(self):
+        for missing, expected in (([], False), (["i386"], True), (["x86_64"], False), (["i386", "x86_64"], True)):
+            with (
+                self.subTest(missing=missing),
+                patch.object(self.linux_system, "arch", "x86_64", create=True),
+                patch.object(self.linux_system, "get_missing_lib_arch", return_value=missing),
+            ):
+                self.assertEqual(self.linux_system.is_32_bit_vulkan_missing(), expected)
+
+    def test_32_bit_vulkan_never_missing_on_32_bit_system(self):
+        with (
+            patch.object(self.linux_system, "arch", "i386", create=True),
+            patch.object(self.linux_system, "get_missing_lib_arch", return_value=["i386"]),
+        ):
+            self.assertFalse(self.linux_system.is_32_bit_vulkan_missing())
+
+    def test_32_bit_vulkan_missing_on_exherbo_uses_its_architecture_name(self):
+        for missing, expected in ((["i386"], False), (["libc6"], True)):
+            with (
+                self.subTest(missing=missing),
+                patch.object(linux, "is_exherbo_with_cross_i686", return_value=True),
+                patch.object(self.linux_system, "arch", "x86_64", create=True),
+                patch.object(self.linux_system, "get_missing_lib_arch", return_value=missing),
+            ):
+                self.assertEqual(self.linux_system.is_32_bit_vulkan_missing(), expected)
