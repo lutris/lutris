@@ -1246,6 +1246,15 @@ class wine(Runner):
         if proton.is_umu_path(wine_exe):
             monitored_command.log_handlers.append(proton.UmuLaunchStatusParser(game))
 
+    def configure_user_dir(self, prefix_manager: WinePrefixManager) -> None:
+        """Make the user directory of the configured Wine version the real one; Proton always
+        uses 'steamuser', and Wine the name of the user."""
+        try:
+            wine_exe = self.get_executable()
+        except MissingExecutableError:
+            return
+        prefix_manager.make_user_dir_real(proton.is_umu_path(wine_exe) or proton.is_proton_path(wine_exe))
+
     def prelaunch(self, executable=None):
         """Prepare the prefix for running something in it; wineexec() passes the
         'executable' it is about to run, and other callers need not."""
@@ -1265,6 +1274,7 @@ class wine(Runner):
             if self.runner_config.get("autoconf_joypad", False):
                 prefix_manager.configure_joypads()
             prefix_manager.create_user_symlinks()
+            self.configure_user_dir(prefix_manager)
             self.configure_desktop_integration(prefix_manager)
             self.set_regedit_keys()
 
