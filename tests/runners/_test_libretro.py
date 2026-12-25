@@ -11,7 +11,7 @@ import requests
 from lutris import settings
 from lutris.gui.dialogs.delegates import InstallUIDelegate
 from lutris.runners import libretro as libretro_module
-from lutris.runners.libretro import get_libretro_cores, libretro
+from lutris.runners.libretro import get_core_choices, get_libretro_cores, libretro
 from lutris.util.libretro import RetroConfig
 from lutris.util.test_config import setup_test_environment
 
@@ -174,6 +174,67 @@ class TestLibretroCoreInfo(unittest.TestCase):
             get_libretro_cores()
         self.write_core_info("mgba", "Game Boy Advance")
         self.assertEqual(get_libretro_cores(), [("mgba", "mgba", "Game Boy Advance")])
+
+    def create_custom_retroarch(self, core, settings_line='libretro_info_path = "{info}"'):
+        """Create a RetroArch config outside of Lutris that has info about one core"""
+        root = Path(self.temp_dir.name)
+        info = root / "custom info"
+        info.mkdir()
+        (info / f"{core}_libretro.info").write_text(
+            f'display_name = "{core} (custom)"\ncategories = "Emulator"\nsystemname = "Nintendo DS"\n'
+        )
+        config_file = root / "retroarch.cfg"
+        config_file.write_text(settings_line.format(info=info) + "\n")
+        return MagicMock(runner_config={"config_file": str(config_file)}, game_config={"core": core})
+
+    def test_choices_include_cores_of_custom_retroarch(self):
+        self.write_core_info("mgba", "Game Boy Advance")
+        # RetroArch looks next to the cores if there's no setting for the info files
+        for setting in ("libretro_info_path", "libretro_directory"):
+            with self.subTest(setting=setting), tempfile.TemporaryDirectory() as directory:
+                with patch.object(self.temp_dir, "name", directory):
+                    config = self.create_custom_retroarch("melondsds", setting + ' = "{info}"')
+                self.assertEqual(
+                    get_core_choices("core", config), [("melondsds (custom)", "melondsds"), ("mgba", "mgba")]
+                )
+        self.assertEqual(get_core_choices(), [("mgba", "mgba")])
+
+    def test_core_in_both_places_is_listed_once(self):
+        self.write_core_info("melondsds", "Nintendo DS")
+        config = self.create_custom_retroarch("melondsds")
+        self.assertEqual(get_core_choices("core", config), [("melondsds (custom)", "melondsds")])
+
+    @patch("lutris.util.jobs.AsyncCall")
+    @patch("lutris.runners.libretro.requests.get")
+    def test_custom_cores_do_not_need_the_download(self, mock_get, mock_async_call):
+        config = self.create_custom_retroarch("melondsds")
+        self.assertEqual(get_core_choices("core", config), [("melondsds (custom)", "melondsds")])
+        self.assertEqual(get_core_choices(), [])
+        self.assertEqual(mock_async_call.call_count, 2)  # it is still downloaded in the background
+
+        runner = libretro()
+        runner.config = config
+        self.assertEqual(runner.get_platform(), "Nintendo DS")
+        mock_get.assert_not_called()
+
+    def test_unreadable_custom_info_is_ignored(self):
+        self.write_core_info("mgba", "Game Boy Advance")
+        config = self.create_custom_retroarch("melondsds")
+        broken_link = Path(self.temp_dir.name, "custom info", "broken_libretro.info")
+        broken_link.symlink_to("missing")
+        self.assertEqual(get_core_choices("core", config), [("mgba", "mgba")])
+
+    def test_core_info_path_prefers_custom_retroarch(self):
+        self.write_core_info("mgba", "Game Boy Advance")
+        runner = libretro()
+        runner.config = self.create_custom_retroarch("melondsds")
+        self.assertEqual(
+            runner.get_core_info_path("melondsds"),
+            os.path.join(self.temp_dir.name, "custom info", "melondsds_libretro.info"),
+        )
+        self.assertEqual(
+            runner.get_core_info_path("mgba"), os.path.join(self.retroarch_dir, "info", "mgba_libretro.info")
+        )
 
     def test_use_managed_core_when_missing_from_configured_directory(self):
         retroarch = Path(self.retroarch_dir)
