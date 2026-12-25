@@ -94,6 +94,7 @@ class LutrisApplication(Gtk.Application):
         GLib.set_application_name(_("Lutris"))
         GLib.set_prgname("net.lutris.Lutris")
         self.force_updates = False
+        self.start_fullscreen = False
         self.css_provider = Gtk.CssProvider.new()
         self.window: LutrisWindow | None = None
 
@@ -325,6 +326,14 @@ class LutrisApplication(Gtk.Application):
             _("Reinstall game"),
             None,
         )
+        self.add_main_option(
+            "fullscreen",
+            0,
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.NONE,
+            _("Start Lutris in fullscreen mode"),
+            None,
+        )
         self.add_main_option("submit-issue", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, _("Submit an issue"), None)
         self.add_main_option(
             GLib.OPTION_REMAINING,
@@ -346,11 +355,24 @@ class LutrisApplication(Gtk.Application):
         self.add_action(action)
         self.add_accelerator("<Primary>q", "app.quit")
 
+    def _apply_fullscreen_mode(self) -> None:
+        """Apply fullscreen-like mode: maximized window with titlebar, no min/max buttons."""
+        if not self.window:
+            return
+        header_bar = self.window.get_titlebar()
+        if isinstance(header_bar, Gtk.HeaderBar):
+            # Keep the menu/close controls, but hide minimize/maximize.
+            header_bar.set_decoration_layout("menu:close")
+            header_bar.set_show_close_button(True)
+        self.window.maximize()
+
     def do_activate(self) -> None:  # pylint: disable=arguments-differ
         if not self.window:
             self.window = LutrisWindow(application=self)
             screen = self.window.props.screen  # pylint: disable=no-member
             Gtk.StyleContext.add_provider_for_screen(screen, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            if self.start_fullscreen:
+                self._apply_fullscreen_mode()
 
     def start_runtime_updates(self) -> None:
         if os.environ.get("LUTRIS_SKIP_INIT"):
@@ -482,6 +504,9 @@ class LutrisApplication(Gtk.Application):
 
         if options.contains("force"):
             self.force_updates = True
+
+        if options.contains("fullscreen"):
+            self.start_fullscreen = True
 
         logger.info("Starting Lutris %s", settings.VERSION)
         init_lutris()
@@ -791,6 +816,8 @@ class LutrisApplication(Gtk.Application):
                 signal.signal(signal.SIGINT, game_stop_signal_handler)
         elif self.window:
             self.window.present()
+            if self.start_fullscreen:
+                self._apply_fullscreen_mode()
             self.start_runtime_updates()
             # If the Lutris GUI is started by itself, don't quit it when a game stops
             self.quit_on_game_exit = False
