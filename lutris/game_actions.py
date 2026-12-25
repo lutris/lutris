@@ -18,7 +18,7 @@ from lutris.gui import dialogs
 from lutris.gui.config.add_game_dialog import AddGameDialog
 from lutris.gui.config.edit_game import EditGameConfigDialog
 from lutris.gui.config.edit_game_categories import EditGameCategoriesDialog
-from lutris.gui.dialogs import InputDialog
+from lutris.gui.dialogs import InputDialog, SteamPermissionDialog
 from lutris.gui.dialogs.delegates import LaunchUIDelegate
 from lutris.gui.dialogs.log import LogWindow
 from lutris.gui.dialogs.uninstall_dialog import UninstallDialog
@@ -397,6 +397,7 @@ class SingleGameActions(GameActions):
         launch_config_name = self._select_game_launch_config_name(game)
         if launch_config_name is not None:
             steam_shortcut.create_shortcut(game, launch_config_name)
+            SteamPermissionDialog.show_if_needed(parent=self.window)
 
     def on_create_steam_bigpicture_shortcut(self, *_args: Any) -> None:
         """Add the selected game to steam as a nonsteam-game."""
@@ -409,6 +410,7 @@ class SingleGameActions(GameActions):
             if db_game:
                 gamepath = f"{Path.home()!s}/.local/share/applications/lutris-{game.slug}.sh"
                 generate_script(logger, LaunchUIDelegate(), db_game, gamepath)
+            SteamPermissionDialog.show_if_needed(parent=self.window)
 
     def on_create_desktop_shortcut(self, *_args: Any) -> None:
         """Create a desktop launcher for the selected game."""
