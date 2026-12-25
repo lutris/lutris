@@ -24,6 +24,10 @@ APP_STATE_FLAGS = [
     "Update Started",
     "Uninstalling",
     "Backup Running",
+    # Steam doesn't use bits 13 to 15, Reconfiguring is 1 << 16
+    None,
+    None,
+    None,
     "Reconfiguring",
     "Validating",
     "Adding Files",
@@ -85,11 +89,11 @@ class AppManifest:
     def states(self) -> list[str]:
         """Return the states of a Steam game."""
         states = []
-        state_flags = self.app_state.get("StateFlags", 0)
-        state_flags = bin(int(state_flags))[:1:-1]
-        for index, flag in enumerate(state_flags):
-            if flag == "1":
-                states.append(APP_STATE_FLAGS[index + 1])
+        state_flags = int(self.app_state.get("StateFlags", 0))
+        # APP_STATE_FLAGS[n + 1] is the name of the flag 1 << n; bits Steam doesn't use are skipped
+        for bit, name in enumerate(APP_STATE_FLAGS[1:]):
+            if name and state_flags & (1 << bit):
+                states.append(name)
         return states
 
     def is_installed(self) -> bool:
