@@ -228,7 +228,7 @@ class TestGOGDownloaderStallDetection(TestCase):
 
         with patch.object(dl._write_queue, "put"):
             with patch("lutris.util.downloader.get_time", fake_time):
-                with patch("lutris.util.gog_downloader.time.sleep", MagicMock()):
+                with patch.object(dl, "_wait_to_retry"):
                     dl._download_range("https://example.com/file.bin", headers, 0, 999)
 
         # Verify retry occurred
