@@ -266,7 +266,9 @@ def save_check(game):
         for section in SAVE_TYPES:
             if section not in current_save_files:
                 continue
-            files = {file_info["file"]: file_info for file_info in remote_save_info[section].get("files", [])}
+            # The section may have been added to the game's configuration after the save was uploaded
+            remote_files = remote_save_info.get(section, {}).get("files", [])
+            files = {file_info["file"]: file_info for file_info in remote_files}
             local_files = {file_info["file"]: file_info for file_info in current_save_files[section].get("files", [])}
             unsynced[section] = {"unsynced": [], "newer": [], "older": [], "missing": []}
 
@@ -274,11 +276,12 @@ def save_check(game):
                 remote_file = files.get(filename)
                 if not remote_file:
                     unsynced[section]["unsynced"].append(filename)
-                files[filename]["seen"] = True
-                if file_info["modified"] > files[filename]["modified"]:
+                    continue
+                remote_file["seen"] = True
+                if file_info["modified"] > remote_file["modified"]:
                     print("Local file %s is newer" % filename)
                     unsynced[section]["newer"].append(filename)
-                if file_info["modified"] < files[filename]["modified"]:
+                if file_info["modified"] < remote_file["modified"]:
                     print("Local file %s is older" % filename)
                     unsynced[section]["older"].append(filename)
             for filename, file_info in files.items():
