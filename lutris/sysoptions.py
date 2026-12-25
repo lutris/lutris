@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from lutris import runners
 from lutris.util import linux, system
-from lutris.util.display import SCREEN_SAVER_INHIBITOR, get_display_manager, is_compositing_enabled, is_display_x11
+from lutris.util.display import get_display_manager, is_compositing_enabled, is_display_x11
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.steam_runtime import Runtime, is_runtime_available
 
@@ -234,9 +234,8 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "option": "disable_screen_saver",
         "label": _("Prevent sleep"),
         "type": "bool",
-        "default": SCREEN_SAVER_INHIBITOR is not None,
+        "default": True,
         "advanced": True,
-        "condition": SCREEN_SAVER_INHIBITOR is not None,
         "help": _("Prevents the computer from suspending when a game is running."),
     },
     {

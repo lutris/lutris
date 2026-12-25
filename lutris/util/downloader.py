@@ -13,6 +13,7 @@ import requests
 from lutris import __version__
 from lutris.util import jobs
 from lutris.util.log import logger
+from lutris.util.suspend_inhibitor import SuspendInhibitor
 
 # `time.time` can skip ahead or even go backwards if the current
 # system time is changed between invocations. Use `time.monotonic`
@@ -29,6 +30,9 @@ DEFAULT_CHUNK_SIZE = 1024 * 512  # 512KB
 # Download speeds are measured over this many seconds of recent progress,
 # so the speed shown follows the connection without jumping at every burst.
 SPEED_WINDOW_SECONDS = 5
+
+# This lets the screen turn off and lock on purpose, unlike the inhibitor for games.
+DOWNLOAD_SUSPEND_INHIBITOR = SuspendInhibitor("Downloading files")
 
 
 class TransferRateMeter:
@@ -213,8 +217,16 @@ class BaseDownloader(abc.ABC):
         self.state = self.DOWNLOADING
         self.speed_meter.reset()
         self._prepare_destination()
-        self.thread = jobs.AsyncCall(self.async_download, None)
+        self.thread = jobs.AsyncCall(self._run_transfer, None)
         self.stop_request = self.thread.stop_request
+
+    def _run_transfer(self) -> None:
+        """Run the transfer on the background thread, keeping the computer awake.
+
+        This wraps async_download() instead of being part of it, because subclasses override that
+        method. The computer may suspend again however the transfer ends: done, failed or cancelled."""
+        with DOWNLOAD_SUSPEND_INHIBITOR.inhibit():
+            self.async_download()
 
     def reset(self):
         """Reset the state of the downloader"""

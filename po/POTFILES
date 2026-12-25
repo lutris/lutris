@@ -147,7 +147,6 @@ lutris/runners/openmsx.py
 lutris/runners/osmose.py
 lutris/runners/pcsx2.py
 lutris/runners/pico8.py
-lutris/runners/redream.py
 lutris/runners/reicast.py
 lutris/runners/rpcs3.py
 lutris/runners/runner.py
