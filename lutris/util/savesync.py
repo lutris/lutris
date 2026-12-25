@@ -18,8 +18,8 @@ from lutris.util.strings import human_size
 from lutris.util.wine.prefix import find_prefix
 
 DIR_CREATE_CACHE = []
-SAVE_TYPES = ["saves", "logs", "config", "screenshots"]
-SYNC_TYPES = ["saves", "config"]
+SAVE_TYPES = ["saves", "logs", "configs", "screenshots"]
+SYNC_TYPES = ["saves", "configs"]
 
 
 class SaveInfo:
@@ -198,9 +198,10 @@ def upload_save(game, sections=None):
     #     print(save)
     #     os.remove(save)
     save_files = save_info.get_save_files()
+    sections = [section for section in sections if section in save_files]
     max_time = 0
     for section in sections:
-        for save_file in save_files[section].get("files", []):
+        for save_file in save_files[section]["files"]:
             if int(save_file["modified"]) > max_time:
                 max_time = int(save_file["modified"])
 
@@ -213,16 +214,17 @@ def upload_save(game, sections=None):
     with open(save_info_path, "w", encoding="utf-8") as save_info_file:
         json.dump(save_files, save_info_file, indent=2)
     client.upload_file(save_info_path, os.path.join(save_dest_dir, save_info_name))
-    basepath = save_files["saves"]["path"]
-    if os.path.isfile(basepath):
-        basepath = os.path.dirname(basepath)
-    relpath = basepath[len(save_files["basedir"]) + 1 :]
-    create_dirs(client, os.path.join(save_dest_dir, relpath))
-    for save_file in save_files["saves"]["files"]:
-        upload_file_source = os.path.join(basepath, save_file["file"])
-        upload_file_dest = os.path.join(save_dest_dir, relpath, save_file["file"])
-        print(upload_file_source, ">", upload_file_dest)
-        client.upload_file(upload_file_source, upload_file_dest)
+    for section in sections:
+        basepath = save_files[section]["path"]
+        if os.path.isfile(basepath):
+            basepath = os.path.dirname(basepath)
+        relpath = basepath[len(save_files["basedir"]) + 1 :]
+        for save_file in save_files[section]["files"]:
+            upload_file_source = os.path.join(basepath, save_file["file"])
+            upload_file_dest = os.path.join(save_dest_dir, relpath, save_file["file"])
+            print(upload_file_source, ">", upload_file_dest)
+            create_dirs(client, os.path.dirname(upload_file_dest))
+            client.upload_file(upload_file_source, upload_file_dest)
 
 
 def load_save_info(save_info_path):
