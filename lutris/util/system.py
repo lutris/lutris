@@ -431,6 +431,22 @@ def merge_folders(source: str, destination: str) -> None:
             shutil.copy(os.path.join(dirpath, filename), os.path.join(dst_abspath, filename), follow_symlinks=False)
 
 
+def move_without_overwriting(source: str, destination: str) -> None:
+    """Move a file or a folder to 'destination'. Folders are merged into an existing one;
+    a file the destination already has is kept, and the one in 'source' stays where it is."""
+    if os.path.isdir(source) and not os.path.islink(source) and os.path.isdir(destination):
+        for name in os.listdir(source):
+            move_without_overwriting(os.path.join(source, name), os.path.join(destination, name))
+        if not os.listdir(source):
+            os.rmdir(source)
+        return
+    if os.path.lexists(destination):
+        logger.warning("Not moving %s: %s already exists", source, destination)
+        return
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    shutil.move(source, destination)
+
+
 def remove_folder(
     path: str,
     completion_function: TrashPortal.CompletionFunction | None = None,

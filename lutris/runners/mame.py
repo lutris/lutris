@@ -15,8 +15,20 @@ from lutris.util.log import logger
 from lutris.util.mame.database import get_supported_systems
 from lutris.util.strings import split_arguments
 
-MAME_RUNNER_DIR = os.path.join(settings.RUNNER_DIR, "mame")
-LEGACY_CONFIG_DIR = os.path.expanduser("~/.mame")
+# MAME's own folder for the user's settings and saves. Nothing of the user's may be kept
+# in the runner directory, which is deleted on updates and uninstalls.
+MAME_CONFIG_DIR = os.path.expanduser("~/.mame")
+MAME_INI_FILE = "mame.ini"
+INI_FILES = (MAME_INI_FILE, "ui.ini", "plugin.ini")
+# Default folders of MAME's output directory options. They are relative to the working
+# directory, like the search paths below.
+OUTPUT_DIRECTORIES = ("cfg", "nvram", "inp", "sta", "snap", "diff", "comments", "share")
+# Search path options whose files come with the MAME build and must match it, with their folder.
+BUILD_PATH_OPTIONS = {"hashpath": "hash", "pluginspath": "plugins", "languagepath": "language", "bgfx_path": "bgfx"}
+# Search path options the user's own files are looked up in before those of the build.
+USER_PATH_OPTIONS = {"artpath": "artwork", "samplepath": "samples", "ctrlrpath": "ctrlr"}
+PATH_SEPARATOR = ";"
+SHADERS_DIR = "shaders"
 
 DEVICE_CHOICES: list[tuple[str, str]] = [
     (_("Floppy disk"), "flop"),
@@ -133,13 +145,6 @@ def _get_system_choices(include_year: bool = True) -> Generator[tuple[str, str],
 
         system_name = system_name.replace("<generic>", "").strip()
         yield (system_name, system_id)
-
-
-def _has_ini_files(path: str) -> bool:
-    try:
-        return any(name.endswith(".ini") for name in os.listdir(path))
-    except OSError:
-        return False
 
 
 class mame(Runner):  # pylint: disable=invalid-name
@@ -278,24 +283,22 @@ class mame(Runner):  # pylint: disable=invalid-name
     ]
 
     @property
+    def has_working_dir(self) -> bool:
+        return True
+
+    @property
     def working_dir(self) -> str:
-        return MAME_RUNNER_DIR
+        """MAME runs from its config folder: the folders it writes to (cfg, nvram, snap...) are
+        relative to the working directory by default, so they stay out of the runner directory."""
+        return MAME_CONFIG_DIR
 
     @property
     def config_dir(self) -> str:
         """Return the folder MAME reads its ini files from."""
-        # The runner archive ships no mame.ini, so one there was written by -createconfig;
-        # once it exists, never switch away from it.
-        if system.path_exists(os.path.join(MAME_RUNNER_DIR, "mame.ini")):
-            return MAME_RUNNER_DIR
-        # Settings the user made in ~/.mame. An empty ~/.mame is a leftover from older
-        # Lutris versions, which created it on every launch.
-        if _has_ini_files(LEGACY_CONFIG_DIR):
-            return LEGACY_CONFIG_DIR
-        # Not Lutris's own MAME build (e.g. the Flatpak): use MAME's usual folder.
-        if not system.path_exists(MAME_RUNNER_DIR):
-            return LEGACY_CONFIG_DIR
-        return MAME_RUNNER_DIR
+        return MAME_CONFIG_DIR
+
+    def get_legacy_user_files(self) -> dict[str, str]:
+        return {name: os.path.join(MAME_CONFIG_DIR, name) for name in INI_FILES + OUTPUT_DIRECTORIES}
 
     @property
     def default_path(self) -> str | None:
@@ -342,12 +345,13 @@ class mame(Runner):  # pylint: disable=invalid-name
 
     def prelaunch(self) -> None:
         """Ensure MAME config is created before launching."""
-        if not system.path_exists(os.path.join(self.config_dir, "mame.ini")):
-            try:
-                os.makedirs(self.config_dir, exist_ok=True)
-            except OSError as ex:
-                logger.warning("Failed to create MAME config directory %s: %s", self.config_dir, ex)
-                return
+        self.migrate_legacy_user_files()
+        try:
+            os.makedirs(self.config_dir, exist_ok=True)
+        except OSError as ex:
+            logger.warning("Failed to create MAME config directory %s: %s", self.config_dir, ex)
+            return
+        if not system.path_exists(os.path.join(self.config_dir, MAME_INI_FILE)):
             # -createconfig writes mame.ini to the working directory, not to -inipath.
             system.execute(
                 self.get_command() + ["-createconfig", "-inipath", self.config_dir],
@@ -355,11 +359,24 @@ class mame(Runner):  # pylint: disable=invalid-name
                 cwd=self.config_dir,
             )
 
-    @staticmethod
-    def get_shader_params(shader_dir: str, shaders: list[str]) -> list[str]:
+    def _get_build_path_params(self) -> list[str]:
+        """Point MAME to the files of its build, which it would otherwise look for in the
+        working directory."""
+        build_dir = self.get_build_dir()
+        if not build_dir:
+            # Another MAME (e.g. the Flatpak) finds its own files.
+            return []
+        params: list[str] = []
+        for option, folder in BUILD_PATH_OPTIONS.items():
+            params += [f"-{option}", os.path.join(build_dir, folder)]
+        for option, folder in USER_PATH_OPTIONS.items():
+            params += [f"-{option}", PATH_SEPARATOR.join((folder, os.path.join(build_dir, folder)))]
+        return params
+
+    def get_shader_params(self, shader_dir: str, shaders: list[str]) -> list[str]:
         """Returns a list of CLI parameters to apply a list of shaders"""
         params: list[str] = []
-        shader_path = os.path.join(MAME_RUNNER_DIR, "shaders", shader_dir)
+        shader_path = os.path.join(self.get_build_dir() or self.directory, SHADERS_DIR, shader_dir)
         for index, shader in enumerate(shaders):
             params += ["-gl_glsl", f"-glsl_shader_mame{index}", os.path.join(shader_path, shader)]
         return params
@@ -433,6 +450,7 @@ class mame(Runner):  # pylint: disable=invalid-name
 
     def play(self) -> dict[str, Any]:
         command = self.get_command() + ["-skip_gameinfo", "-inipath", self.config_dir]
+        command += self._get_build_path_params()
         command += self._get_graphics_params()
         command += self._get_debug_params()
         command += self._get_autoboot_params()

@@ -1,8 +1,7 @@
 from gettext import gettext as _
-from pathlib import Path
 
 from lutris.exceptions import MissingGameExecutableError
-from lutris.runners.json import JSON_RUNNER_DIRS, JsonRunner
+from lutris.runners.json import JsonRunner, get_json_runner_path
 
 
 class MissingVitaTitleIDError(MissingGameExecutableError):
@@ -19,21 +18,11 @@ class MissingVitaTitleIDError(MissingGameExecutableError):
 RUNNER_NAME = "vita3k"
 
 
-def get_vita_json_path():
-    for json_dir in JSON_RUNNER_DIRS:
-        json_dir_path = Path(json_dir)
-        if not json_dir_path.exists():
-            continue
-        vita_json_path = json_dir_path / f"{RUNNER_NAME}.json"
-        if vita_json_path.exists():
-            return vita_json_path
-
-
 class vita3k(JsonRunner):
     legacy_entry_point_option = "main_file"
 
     def __init__(self, config=None):
-        self.json_path = get_vita_json_path()
+        self.json_path = get_json_runner_path(RUNNER_NAME)
         super().__init__(config=config)
 
     def play(self):

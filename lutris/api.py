@@ -24,7 +24,7 @@ from lutris.util.http import HTTPError, Request
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.steam_runtime import Runtime, parse_runtime
-from lutris.util.strings import time_ago
+from lutris.util.strings import parse_version, time_ago
 
 API_KEY_FILE_PATH = os.path.join(settings.CACHE_DIR, "auth-token")
 USER_INFO_FILE_PATH = os.path.join(settings.CACHE_DIR, "user.json")
@@ -296,8 +296,11 @@ def iter_get_from_api_candidates(
     ) -> RunnerVersionDict | None:
         candidates = [v for v in versions if predicate(v)]
 
-        if candidates and (accept_ambiguous or len(candidates) == 1):
+        if len(candidates) == 1:
             return candidates[0]
+        if candidates and accept_ambiguous:
+            # Nothing tells the candidates apart, so the most recent version it is
+            return max(candidates, key=lambda v: parse_version(str(v["version"])))
 
         return None
 

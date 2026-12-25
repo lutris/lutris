@@ -12,6 +12,7 @@ from lutris import settings
 from lutris.gui.dialogs.delegates import InstallUIDelegate
 from lutris.runners import libretro as libretro_module
 from lutris.runners.libretro import get_core_choices, get_libretro_cores, libretro
+from lutris.util.libretro import RetroConfig
 from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
@@ -21,8 +22,10 @@ class TestLibretroCoreInfo(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.retroarch_dir = os.path.join(self.temp_dir.name, "runners/retroarch")
+        self.config_dir = os.path.join(self.temp_dir.name, "config/retroarch")
         for module, key, value in [
             (libretro_module, "RETROARCH_DIR", self.retroarch_dir),
+            (libretro_module, "RETROARCH_CONFIG_DIR", self.config_dir),
             (settings, "RUNNER_DIR", os.path.join(self.temp_dir.name, "runners")),
             (settings, "CACHE_DIR", os.path.join(self.temp_dir.name, "cache")),
         ]:
@@ -87,6 +90,82 @@ class TestLibretroCoreInfo(unittest.TestCase):
             runner.prelaunch()
 
         self.assertEqual((system_dir / "firmware.bin").read_bytes(), b"test")
+
+    def prelaunch(self, runner_config=None):
+        runner = libretro()
+        runner.config = MagicMock(game_config={"core": "test"}, runner_config=runner_config or {})
+        runner.prelaunch()
+        return RetroConfig(runner.get_config_file())
+
+    def make_build(self, *path_parts):
+        build_dir = Path(self.retroarch_dir, *path_parts)
+        build_dir.mkdir(parents=True, exist_ok=True)
+        (build_dir / "retroarch").touch()
+        return build_dir
+
+    def test_new_config_keeps_user_files_out_of_the_runner_dir(self):
+        build_dir = self.make_build()
+
+        retro_config = self.prelaunch()
+
+        self.assertEqual(retro_config.config_path, os.path.join(self.config_dir, "retroarch.cfg"))
+        self.assertEqual(retro_config["system_directory"], os.path.join(self.config_dir, "system"))
+        self.assertEqual(retro_config["screenshot_directory"], os.path.join(self.config_dir, "screenshots"))
+        self.assertEqual(retro_config["assets_directory"], str(build_dir / "assets"))
+        self.assertEqual(retro_config["libretro_directory"], os.path.join(self.retroarch_dir, "cores"))
+        self.assertEqual(os.listdir(self.retroarch_dir), ["retroarch"])
+
+    def test_legacy_config_and_user_files_are_moved_out_of_the_runner_dir(self):
+        """Older versions of Lutris left the config, the BIOS files... in the runner directory."""
+        build_dir = self.make_build()
+        custom_shaders = Path(self.temp_dir.name) / "my shaders"
+        (build_dir / "system").mkdir()
+        (build_dir / "system" / "bios.bin").write_bytes(b"bios")
+        (build_dir / "retroarch.cfg").write_text(
+            f'system_directory = "{build_dir / "system"}"\n'
+            f'assets_directory = "{build_dir / "assets"}"\n'
+            f'video_shader_dir = "{custom_shaders}"\n'
+            'video_shader = ""\n'
+            'video_fullscreen = "true"\n'
+        )
+
+        retro_config = self.prelaunch()
+
+        self.assertEqual(retro_config.config_path, os.path.join(self.config_dir, "retroarch.cfg"))
+        self.assertEqual(retro_config["system_directory"], os.path.join(self.config_dir, "system"))
+        self.assertEqual(Path(self.config_dir, "system", "bios.bin").read_bytes(), b"bios")
+        self.assertEqual(retro_config["assets_directory"], str(build_dir / "assets"))
+        self.assertEqual(retro_config["video_shader_dir"], str(custom_shaders))
+        self.assertIs(retro_config["video_fullscreen"], True)
+        self.assertIn("video_shader", retro_config.keys())
+        self.assertIsNone(retro_config["screenshot_directory"])
+        self.assertEqual(os.listdir(self.retroarch_dir), ["retroarch"])
+
+    def test_config_follows_the_build_in_use(self):
+        """An update installs the build in another folder and deletes the previous one."""
+        self.make_build()
+        self.prelaunch()
+        os.remove(os.path.join(self.retroarch_dir, "retroarch"))
+        build_dir = self.make_build("1.21.0-x86_64")
+
+        retro_config = self.prelaunch()
+
+        self.assertEqual(retro_config["assets_directory"], str(build_dir / "assets"))
+        self.assertEqual(retro_config["libretro_directory"], os.path.join(self.retroarch_dir, "cores"))
+        self.assertEqual(retro_config["system_directory"], os.path.join(self.config_dir, "system"))
+
+    def test_existing_config_outside_the_runner_dir_is_left_alone(self):
+        self.make_build()
+        content = 'system_directory = "/somewhere/system"\nassets_directory = "default"\n# mine\n'
+        config = Path(self.temp_dir.name) / "custom.cfg"
+        config.write_text(content)
+        (Path(self.retroarch_dir) / "system").mkdir()
+        (Path(self.retroarch_dir) / "system" / "bios.bin").write_bytes(b"bios")
+
+        self.prelaunch({"config_file": str(config)})
+
+        self.assertEqual(config.read_text(), content)
+        self.assertEqual(Path(self.config_dir, "system", "bios.bin").read_bytes(), b"bios")
 
     @patch("lutris.runners.libretro.requests.get")
     def test_failed_download_is_not_cached(self, mock_get):
@@ -164,7 +243,7 @@ class TestLibretroCoreInfo(unittest.TestCase):
         rom.touch()
         configured = Path(self.temp_dir.name) / "custom cores"
         configured.mkdir()
-        config = retroarch / "retroarch.cfg"
+        config = Path(self.config_dir) / "retroarch.cfg"
         config.write_text(f'libretro_directory = "{configured}"\n')
         runner = libretro()
         runner.config = MagicMock(
@@ -189,7 +268,7 @@ class TestLibretroCoreInfo(unittest.TestCase):
         managed.mkdir()
         configured = Path(self.temp_dir.name) / "custom cores"
         configured.mkdir()
-        (retroarch / "retroarch.cfg").write_text(f'libretro_directory = "{configured}"\n')
+        (Path(self.config_dir) / "retroarch.cfg").write_text(f'libretro_directory = "{configured}"\n')
         runner = libretro()
         runner.config = MagicMock(runner_config={}, game_config={})
 
