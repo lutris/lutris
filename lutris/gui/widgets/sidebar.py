@@ -20,6 +20,7 @@ from lutris.gui.config.runner_box import RunnerBox
 from lutris.gui.config.services_box import ServicesBox
 from lutris.gui.dialogs import display_error
 from lutris.gui.dialogs.runner_install import RunnerInstallDialog
+from lutris.gui.widgets.platform_icons import get_platform_icon_candidates
 from lutris.gui.widgets.stock_icon_image import StockIconImage
 from lutris.gui.widgets.utils import get_widget_children, set_cursor_by_name
 from lutris.installer.interpreter import ScriptInterpreter
@@ -772,9 +773,13 @@ class LutrisSidebar(Gtk.ListBox):
 
         for platform in self.active_platforms:
             if platform not in self.platform_rows:
-                icon_name = platform.lower().replace(" ", "").replace("/", "_") + "-symbolic"
+                icon_name, *fallback_names = get_platform_icon_candidates(platform)
                 platform_row = SidebarRow(
-                    platform, "platform", platform, self.get_sidebar_icon(icon_name), application=self.application
+                    platform,
+                    "platform",
+                    platform,
+                    self.get_sidebar_icon(icon_name, fallback_names),
+                    application=self.application,
                 )
                 self.platform_rows[platform] = platform_row
                 insert_row(platform_row)

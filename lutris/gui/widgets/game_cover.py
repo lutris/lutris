@@ -12,6 +12,7 @@ from typing import TypeAlias
 from gi.repository import Gdk, Graphene, Gtk, Pango
 
 from lutris.gui.widgets import NotificationRegistration
+from lutris.gui.widgets.platform_icons import get_platform_icon_candidates, split_platforms
 from lutris.gui.widgets.utils import (
     MEDIA_CACHE_INVALIDATED,
     ScaledTexture,
@@ -293,15 +294,11 @@ class GameCoverWidget(Gtk.Widget):
         if cached is not None:
             return cached
 
-        if "," in platform:
-            platforms = platform.split(",")
-        else:
-            platforms = [platform]
-
         icon_paths: list[str] = []
-        for p in platforms:
-            icon_path = get_runtime_icon_path(p + "-symbolic")
-            if icon_path:
+        for p in split_platforms(platform):
+            icon_path = next(filter(None, map(get_runtime_icon_path, get_platform_icon_candidates(p))), None)
+            # Platforms can share an icon, like the various Commodore computers. One badge is enough then.
+            if icon_path and icon_path not in icon_paths:
                 icon_paths.append(icon_path)
 
         cls._platform_icon_paths[platform] = icon_paths
