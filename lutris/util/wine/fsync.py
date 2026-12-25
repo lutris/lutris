@@ -79,6 +79,8 @@ class timespec(ctypes.Structure):
 def _get_syscall_nr_from_headers(syscall_name):
     bits = ctypes.sizeof(ctypes.c_void_p) * 8
 
+    # TimeoutExpired is not turned into a RuntimeError, because the functions below would then
+    # cache "not supported" until Lutris is restarted. is_fsync_supported() handles it.
     try:
         completed = subprocess.run(
             ("cpp", "-m" + str(bits), "-E", "-P", "-x", "c", "-"),
@@ -91,9 +93,6 @@ def _get_syscall_nr_from_headers(syscall_name):
         raise RuntimeError(
             "failed to determine " + syscall_name + " syscall number: cpp not installed or not in PATH"
         ) from ex
-    except subprocess.TimeoutExpired as ex:
-        # Callers already handle a RuntimeError as "syscall number unknown"
-        raise RuntimeError("failed to determine " + syscall_name + " syscall number: cpp timed out") from ex
 
     stdout = completed.stdout
     if completed.returncode:

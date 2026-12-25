@@ -77,8 +77,9 @@ class TestCommandTimeouts(unittest.TestCase):
     def test_unresponsive_compositor_is_not_active(self):
         error = subprocess.TimeoutExpired(["check"], 5)
         with patch.object(display.subprocess, "run", side_effect=error):
-            self.assertFalse(display._check_compositor_active({"check": ["check"]}))
-            self.assertFalse(display._check_compositor_active({"check": ["check"], "active_result": b"true\n"}))
+            for desktop_environment in (None, display.DesktopEnvironment.XFCE):
+                with patch.object(display, "get_desktop_environment", return_value=desktop_environment):
+                    self.assertFalse(display.is_compositing_enabled())
 
 
 class TestMoveWithoutOverwriting(unittest.TestCase):

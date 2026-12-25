@@ -342,7 +342,9 @@ def get_pid(program: str, multiple: bool = False) -> str | list[str] | None:
     :param bool multiple: If True and multiple instances of the program exist,
         return all of them; if False only return the first one.
     """
-    pids = execute(["pgrep", program], timeout=5)
+    # This has no timeout on purpose: None would mean that the program is not running, but
+    # SteamRunner.force_stop_game() needs the PID of Steam so that it doesn't kill it.
+    pids = execute(["pgrep", program])
     if not pids.strip():
         return None
     pids = pids.split()
