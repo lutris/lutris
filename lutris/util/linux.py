@@ -92,6 +92,12 @@ def is_exherbo_with_cross_i686() -> bool:
     return system.path_exists("/etc/exherbo-release") and system.path_exists("/etc/ld-i686-pc-linux-gnu.cache")
 
 
+def get_32_bit_x86_library_arch() -> str:
+    """Return the architecture name that 32-bit x86 libraries are filed under: 'libc6' on
+    Exherbo with the i686 cross toolchain, whose ldconfig flags them that way, else 'i386'."""
+    return "libc6" if is_exherbo_with_cross_i686() else "i386"
+
+
 class LinuxSystem:  # pylint: disable=too-many-public-methods
     """Global cache for system commands"""
 
@@ -305,9 +311,7 @@ class LinuxSystem:  # pylint: disable=too-many-public-methods
     @property
     def runtime_architectures(self) -> list[str]:
         """Return the architectures supported on this machine"""
-        x86 = "i386"
-        if is_exherbo_with_cross_i686():
-            x86 = "libc6"
+        x86 = get_32_bit_x86_library_arch()
         if self.arch == "x86_64":
             return [x86, "x86_64"]
         return [x86]
@@ -472,7 +476,15 @@ class LinuxSystem:  # pylint: disable=too-many-public-methods
         return missing_arch
 
     def is_vulkan_supported(self) -> bool:
-        return not LINUX_SYSTEM.get_missing_lib_arch("VULKAN") and vkquery.is_vulkan_supported()
+        """Return whether the native Vulkan loader works and finds a device. A missing
+        32-bit loader does not count against this, as 64-bit games and WoW64 Wine builds
+        don't need it; see is_32_bit_vulkan_missing()."""
+        return vkquery.is_vulkan_supported()
+
+    def is_32_bit_vulkan_missing(self) -> bool:
+        """Return whether this is a 64-bit system that lacks the 32-bit Vulkan loader;
+        32-bit games will then likely fail to start with DXVK or VKD3D."""
+        return self.arch == "x86_64" and get_32_bit_x86_library_arch() in self.get_missing_lib_arch("VULKAN")
 
 
 class SharedLibrary:
