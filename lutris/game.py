@@ -88,6 +88,8 @@ class Game:
         self.game_error = NotificationSource()
         self._categories_cache: list[str] = []
         self._categories_cache_generation = -1
+        self._category_tables_cache: list[categories_db.Category] = []
+        self._category_tables_cache_generation = -1
 
         self._id = str(game_id) if game_id else None  # pylint: disable=invalid-name
 
@@ -197,6 +199,15 @@ class Game:
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
+    def get_category_tables(self) -> list[categories_db.Category]:
+        """Return the category tables the game is in."""
+        if not self.is_db_stored:
+            return []
+        if self._category_tables_cache_generation != _categories_generation:
+            self._category_tables_cache = categories_db.get_category_tables_in_game(self.id)
+            self._category_tables_cache_generation = _categories_generation
+        return self._category_tables_cache
+
     def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
@@ -207,14 +218,14 @@ class Game:
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name: str, no_signal: bool = False) -> None:
+    def add_category(self, category_name: str, no_signal: bool = False, category_desc: str = "") -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
 
         category = categories_db.get_category_by_name(category_name)
         if category is None:
-            category_id = categories_db.add_category(category_name)
+            category_id = categories_db.add_category(category_name, category_desc=category_desc)
         else:
             category_id = category["id"]
         categories_db.add_game_to_category(self.id, category_id)

@@ -52,7 +52,7 @@ class SidebarRow(Gtk.ListBoxRow):
     MARGIN = 9
     SPACING = 6
 
-    def __init__(self, id_, type_, name, icon, application=None):
+    def __init__(self, id_, type_, name, icon, application=None, tooltip=""):
         """Initialize the row
 
         Parameters:
@@ -76,15 +76,16 @@ class SidebarRow(Gtk.ListBoxRow):
         if not icon:
             icon = Gtk.Box(spacing=self.SPACING, margin_start=self.MARGIN, margin_end=self.MARGIN)
         self.box.append(icon)
-        label = Gtk.Label(
+        self.label = Gtk.Label(
             label=name,
             halign=Gtk.Align.START,
             hexpand=True,
             margin_top=self.SPACING,
             margin_bottom=self.SPACING,
             ellipsize=Pango.EllipsizeMode.END,
+            tooltip_text=tooltip,
         )
-        self.box.append(label)
+        self.box.append(self.label)
         self.btn_box = Gtk.Box(spacing=3, valign=Gtk.Align.CENTER, homogeneous=True)
         self.btn_box.set_opacity(0)
         self.box.append(self.btn_box)
@@ -268,6 +269,7 @@ class CategorySidebarRow(SidebarRow):
             category["name"],
             LutrisSidebar.get_sidebar_icon("folder-symbolic"),
             application=application,
+            tooltip=category["desc"],
         )
         self.category = category
 
@@ -790,6 +792,13 @@ class LutrisSidebar(Gtk.ListBox):
                 new_category_row = CategorySidebarRow(category, application=self.application)
                 self.category_rows[category["name"]] = new_category_row
                 insert_row(new_category_row)
+            else:
+                # Update the tooltip for the sidebar label if it has changed
+                category_row = self.category_rows[category["name"]]
+                cat_sidebar_label = category_row.label.get_tooltip_text() or ""
+                if category["desc"] != cat_sidebar_label:
+                    category_row.category = category
+                    category_row.label.set_tooltip_text(category["desc"])
 
         for saved_search in saved_searches:
             if saved_search.name not in self.saved_search_rows:
