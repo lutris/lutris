@@ -278,11 +278,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
     def on_cancel_clicked(self, _widget=None):
         """Cancel all active downloads."""
         logger.debug("Download cancel requested")
-        for ad in self._active_downloads:
-            ad.downloader.cancel()
-        self._active_downloads.clear()
-        self.downloader = None
-        self.cancel_button.set_sensitive(False)
+        self._cancel_all()
         self.emit("cancel")
 
     # ------------------------------------------------------------------
@@ -409,9 +405,11 @@ class DownloadCollectionProgressBox(Gtk.Box):
     # ------------------------------------------------------------------
 
     def _cancel_all(self):
-        """Cancel every active download without emitting a signal."""
+        """Cancel every active download without emitting a signal. Their files
+        go back into the queue, so that the retry button downloads them again."""
         for ad in self._active_downloads:
             ad.downloader.cancel()
+            self._file_queue.append(ad.file)
         self._active_downloads.clear()
         self.downloader = None
         self.cancel_button.set_sensitive(False)

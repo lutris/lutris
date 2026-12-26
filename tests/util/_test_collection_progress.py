@@ -490,6 +490,8 @@ class TestProgress(TestCase):
         result = box._progress()
         assert result is False
         box.emit.assert_called_with("error", dl.error)
+        # The file must not be missing if the user retries the collection
+        assert box._file_queue == [f]
 
 
 # ── Tests: Cancel ────────────────────────────────────────────────────
@@ -504,6 +506,8 @@ class TestCancel(TestCase):
             _ActiveDownload(_make_file(), dl1),
             _ActiveDownload(_make_file(), dl2),
         ]
+        files = [ad.file for ad in box._active_downloads]
+        box._file_queue = []
         box.downloader = MagicMock()
         box.cancel_button = MagicMock()
         box.emit = MagicMock()
@@ -513,6 +517,7 @@ class TestCancel(TestCase):
         dl1.cancel.assert_called_once()
         dl2.cancel.assert_called_once()
         assert box._active_downloads == []
+        assert box._file_queue == files
         assert box.downloader is None
         box.emit.assert_called_once_with("cancel")
 
@@ -520,6 +525,7 @@ class TestCancel(TestCase):
         box = DownloadCollectionProgressBox.__new__(DownloadCollectionProgressBox)
         dl = _make_downloader()
         box._active_downloads = [_ActiveDownload(_make_file(), dl)]
+        box._file_queue = []
         box.cancel_button = MagicMock()
         box.downloader = MagicMock()
 
