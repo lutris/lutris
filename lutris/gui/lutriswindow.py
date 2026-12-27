@@ -194,6 +194,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         # "realize" is order sensitive- must connect after sidebar itself connects the same signal
         self.sidebar.connect("realize", self.on_sidebar_realize)
         self.sidebar_scrolled.set_child(self.sidebar)
+        # Keeps the login bar level with the sidebar's first header, whatever the theme's padding
+        login_bar_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+        login_bar_size_group.add_widget(self.sidebar.row_headers["library"])
+        login_bar_size_group.add_widget(cast(Gtk.Widget, self.login_notification_revealer.get_child()))
 
         # This must wait until the selected-rows-changed signal is connected
         self.sidebar.initialize_rows()

@@ -354,6 +354,7 @@ class SidebarHeader(Gtk.ListBoxRow):
         super().__init__()
         self.set_selectable(False)
         self.set_activatable(False)
+        self.add_css_class("sidebar-header")
         self.header_index: int = header_index
         self.section_id: str = section_id
         self.type: str = "header"
@@ -375,7 +376,7 @@ class SidebarHeader(Gtk.ListBoxRow):
         self.arrow.set_pixel_size(16)
         self.arrow.set_margin_end(6)
 
-        box = Gtk.Box(margin_start=9, margin_top=6, margin_bottom=6, margin_end=9)
+        box = Gtk.Box(margin_start=9, margin_top=6, margin_bottom=6, margin_end=9, vexpand=True)
         if collapsible:
             box.append(self.arrow)
         label.set_hexpand(True)

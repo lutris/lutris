@@ -24,6 +24,11 @@ button.sidebar-btn {
   min-width: 0;
 }
 
+/* Ends the header at its separator, so that lines up with the login bar next to it */
+.sidebar-header {
+  padding-bottom: 0;
+}
+
 .info-pill {
   background-color: alpha(currentColor, .07);
   border-radius: 5px;
