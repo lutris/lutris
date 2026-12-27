@@ -21,7 +21,7 @@ from requests.adapters import HTTPAdapter
 
 from lutris import __version__
 from lutris.util.download_progress import DownloadProgress
-from lutris.util.downloader import DEFAULT_CHUNK_SIZE, BaseDownloader
+from lutris.util.downloader import DEFAULT_CHUNK_SIZE, BaseDownloader, DownloadStallError
 from lutris.util.log import logger
 
 
@@ -179,6 +179,7 @@ class GOGDownloader(BaseDownloader):
         All disk I/O and progress tracking happens here, keeping download
         workers free from disk latency.
         """
+        item: Any = ()
         try:
             with open(self.dest, "r+b") as f:
                 while True:
@@ -206,6 +207,11 @@ class GOGDownloader(BaseDownloader):
             logger.error("Writer thread failed: %s", ex)
             self._writer_error = ex
             self._writer_error_event.set()
+            # Workers may be waiting for space in the queue, so empty it until the sentinel arrives.
+            # If only closing the file failed, 'item' is already the sentinel. No other one will come
+            # then, so waiting for it would hang.
+            while item is not None:
+                item = self._write_queue.get()
 
     def async_download(self):
         """Execute multi-connection parallel download with resume support.
@@ -328,9 +334,10 @@ class GOGDownloader(BaseDownloader):
                             if self.stop_request:
                                 self.stop_request.set()
             finally:
-                # Signal writer thread to exit and wait for it
+                # Signal writer thread to exit and wait for it. On a slow disk that can take a while,
+                # but the file is not complete before.
                 self._write_queue.put(None)
-                writer_thread.join(timeout=30)
+                writer_thread.join()
 
             # Check for writer errors
             if self._writer_error:
@@ -453,6 +460,7 @@ class GOGDownloader(BaseDownloader):
                             current_offset += len(chunk)
                             stall_monitor.check(stream_bytes)
 
+                    self._check_range_size(stream_bytes, start, end)
                     return  # Success
 
             except Exception as ex:
@@ -519,11 +527,43 @@ class GOGDownloader(BaseDownloader):
             if bytes_read >= end + 1:
                 break
 
-    def _single_stream_download(self, url: str, headers: dict) -> None:
-        """Fallback single-stream download when Range requests aren't supported.
+        self._check_range_size(enqueued_bytes, start, end)
 
-        Uses the parallel session for connection pooling benefits.
-        """
+    @staticmethod
+    def _check_range_size(received_size: int, start: int, end: int) -> None:
+        """Raise an error if we got less than the range we asked for."""
+        if received_size < end - start + 1:
+            raise requests.ConnectionError(
+                "Connection closed after %d bytes of the range %d-%d" % (received_size, start, end)
+            )
+
+    def _single_stream_download(self, url: str, headers: dict) -> None:
+        """Fallback single-stream download when Range requests aren't supported
+        or the file is small. Retries up to RETRY_ATTEMPTS times."""
+        for attempt in range(self.RETRY_ATTEMPTS):
+            try:
+                self._transfer_single_stream(url, headers)
+                break
+            except (requests.RequestException, DownloadStallError) as ex:
+                is_stopped = self.stop_request and self.stop_request.is_set()
+                is_permanent = isinstance(ex, requests.HTTPError) and not self._is_retryable_http_error(ex)
+                if is_stopped or is_permanent or attempt == self.RETRY_ATTEMPTS - 1:
+                    raise
+                logger.warning(
+                    "GOG download attempt %d/%d failed: %s, retrying in %ds...",
+                    attempt + 1,
+                    self.RETRY_ATTEMPTS,
+                    ex,
+                    self.RETRY_DELAY,
+                )
+                time.sleep(self.RETRY_DELAY)
+
+        self.on_download_completed()
+
+    def _transfer_single_stream(self, url: str, headers: dict) -> None:
+        """Download the whole file in one attempt, using the parallel session for connection pooling."""
+        self.downloaded_size = 0
+        stall_monitor = self._new_stall_monitor()
         with self._parallel_session.get(
             url, headers=headers, stream=True, timeout=30, cookies=self.cookies
         ) as response:
@@ -538,6 +578,7 @@ class GOGDownloader(BaseDownloader):
                     if chunk:
                         self.downloaded_size += len(chunk)
                         f.write(chunk)
+                        stall_monitor.check(self.downloaded_size)
                     self.progress_event.set()
 
-        self.on_download_completed()
+            self._check_received_size(response, self.downloaded_size)

@@ -211,6 +211,19 @@ class BaseDownloader(abc.ABC):
         """
         return StallMonitor(self.LOW_SPEED_LIMIT, self.LOW_SPEED_TIME)
 
+    @staticmethod
+    def _is_retryable_http_error(error: requests.HTTPError) -> bool:
+        """Check if an HTTP error is transient and worth retrying.
+
+        Retries on server errors (5xx and non-standard codes above that, like
+        GitHub's 618), timeouts (408), and rate limits (429).
+        Client errors like 404, 403 are not retried.
+        """
+        if error.response is None:
+            return True  # No response means connection-level failure
+        status = error.response.status_code
+        return status >= 500 or status in (408, 429)
+
     def start(self):
         """Start the download on a background thread."""
         logger.debug("⬇ %s", self._log_name)
@@ -316,6 +329,19 @@ class BaseDownloader(abc.ABC):
         Called only on completion and cancel — NOT on failure, where the state
         is deliberately kept so the next attempt can resume. The default does
         nothing; subclasses with resumable progress override it."""
+
+    def _check_received_size(self, response: requests.Response, received_size: int) -> None:
+        """Raise an error if the connection was closed before we got the entire body of the response.
+
+        urllib3 only does this by itself since version 2; before that, an incomplete download looks
+        like a successful one."""
+        if self.stop_request and self.stop_request.is_set():
+            return
+        if response.headers.get("Content-Encoding"):
+            return  # The data was decompressed, so its size differs
+        expected_size = int(response.headers.get("Content-Length", "").strip() or 0)
+        if received_size < expected_size:
+            raise requests.ConnectionError("Connection closed after %d of %d bytes" % (received_size, expected_size))
 
     def on_download_failed(self, error: Exception):
         # Cancelling closes the file, which can result in an
@@ -469,19 +495,6 @@ class SimpleDownloader(BaseDownloader):
             logger.error("Download failed after %d attempts: %s", self.RETRY_ATTEMPTS, last_error)
             self.on_download_failed(last_error)
 
-    @staticmethod
-    def _is_retryable_http_error(error: requests.HTTPError) -> bool:
-        """Check if an HTTP error is transient and worth retrying.
-
-        Retries on server errors (5xx and non-standard codes above that, like
-        GitHub's 618), timeouts (408), and rate limits (429).
-        Client errors like 404, 403 are not retried.
-        """
-        if error.response is None:
-            return True  # No response means connection-level failure
-        status = error.response.status_code
-        return status >= 500 or status in (408, 429)
-
     def _do_download(self) -> None:
         """Perform a single download attempt with stall detection."""
         if urlparse(self.url).scheme == "file":
@@ -514,6 +527,7 @@ class SimpleDownloader(BaseDownloader):
                 raise requests.HTTPError("%s returned a %s error" % (self.url, response.status_code), response=response)
             self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
             self._write_chunks(response.iter_content(chunk_size=self.chunk_size))
+            self._check_received_size(response, self.downloaded_size)
 
     def _write_chunks(self, chunks: Iterable[bytes]) -> None:
         """Write a stream of chunks to the destination, tracking progress."""
