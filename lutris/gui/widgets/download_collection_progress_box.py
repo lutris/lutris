@@ -202,6 +202,12 @@ class DownloadCollectionProgressBox(Gtk.Box):
         self._start_one(file)
         self._update_active_file_labels()
 
+    def _start_polling(self) -> None:
+        """Update the UI regularly from now on, and let the user cancel."""
+        schedule_repeating_at_idle(self._progress, interval_seconds=0.5)
+        self.cancel_button.set_visible(True)
+        self.cancel_button.set_sensitive(True)
+
     def start(self) -> None:
         """Start downloading files from the collection.
 
@@ -221,9 +227,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
             self._active_downloads.append(ad)
             self._update_active_file_labels()
             create_cache_lock(file.dest_file, CacheState.DOWNLOADING)
-            schedule_repeating_at_idle(self._progress, interval_seconds=0.5)
-            self.cancel_button.set_visible(True)
-            self.cancel_button.set_sensitive(True)
+            self._start_polling()
             if self.downloader.state != self.downloader.DOWNLOADING:
                 self.downloader.start()
             self._start_prefetch()
@@ -242,9 +246,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
             return  # error already emitted
 
         self._update_active_file_labels()
-        schedule_repeating_at_idle(self._progress, interval_seconds=0.5)
-        self.cancel_button.set_visible(True)
-        self.cancel_button.set_sensitive(True)
+        self._start_polling()
 
         # Prefetch the next file immediately
         self._start_prefetch()
@@ -266,10 +268,15 @@ class DownloadCollectionProgressBox(Gtk.Box):
         button.set_label(_("Cancel"))
         button.disconnect(self.cancel_cb_id)
         self.cancel_cb_id = button.connect("clicked", self.on_cancel_clicked)
-        if self.downloader:
-            self.downloader.reset()
-        self._active_downloads.clear()
-        self.start()
+        if self._active_downloads:
+            # Resume the files that failed before we get to the next ones
+            for ad in self._active_downloads:
+                ad.num_retries = 0
+                ad.downloader.reset()
+                ad.downloader.start()
+            self._start_polling()
+        else:
+            self.start()
 
     # ------------------------------------------------------------------
     # Cancel
@@ -302,6 +309,7 @@ class DownloadCollectionProgressBox(Gtk.Box):
 
         # ---- Handle error / cancelled states on each active download ----
         finished = []
+        failed = []
         for ad in self._active_downloads:
             state = ad.downloader.state
             if state == ad.downloader.CANCELLED:
@@ -313,12 +321,9 @@ class DownloadCollectionProgressBox(Gtk.Box):
 
             if state == ad.downloader.ERROR:
                 if ad.num_retries >= self.max_retries:
-                    # Exhausted retries — fail entire collection
-                    self._set_text(str(ad.downloader.error)[:80])
-                    self._cancel_all()
-                    self.emit("error", ad.downloader.error)
-                    return False
-                # Retry this one download independently
+                    failed.append(ad)  # Exhausted retries
+                    continue
+                # Retry this one download independently, with the same downloader so that it can resume
                 ad.num_retries += 1
                 logger.debug(
                     "Retrying file %s (attempt %d/%d)",
@@ -327,11 +332,6 @@ class DownloadCollectionProgressBox(Gtk.Box):
                     self.max_retries,
                 )
                 ad.downloader.reset()
-                ad.downloader = self._create_downloader(ad.file)
-                if ad.downloader is None:
-                    self._cancel_all()
-                    self.emit("cancel")
-                    return False
                 ad.downloader.start()
                 continue
 
@@ -346,8 +346,16 @@ class DownloadCollectionProgressBox(Gtk.Box):
             update_cache_lock(ad.file.dest_file, CacheState.DOWNLOADED)
             self._active_downloads.remove(ad)
 
+        # A failed file fails the entire collection, but let the other active downloads finish first.
+        # The failed ones stay active, so that on_retry_clicked() can resume them.
+        if failed and len(failed) == len(self._active_downloads):
+            error = failed[0].downloader.error
+            self._set_text(str(error)[:80])
+            self.emit("error", error)
+            return False
+
         # If files finished, maybe start more prefetch downloads
-        if finished:
+        if finished and not failed:
             self._start_prefetch()
             self._update_active_file_labels()
 
@@ -365,6 +373,8 @@ class DownloadCollectionProgressBox(Gtk.Box):
             speed=float(self.avg_speed) / megabytes,
             time=self.time_left,
         )
+        if any(ad.downloader.is_reconnecting for ad in self._active_downloads) and not self.avg_speed:
+            progress_text = _("Download interrupted, retrying…")
         self._set_text(progress_text)
 
         # ---- Check if all done ----

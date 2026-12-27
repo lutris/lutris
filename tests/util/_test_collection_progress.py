@@ -470,13 +470,13 @@ class TestProgress(TestCase):
         box._active_downloads = [ad]
         box._file_queue = [_make_file()]  # keep loop going
 
-        new_dl = _make_downloader(state="DOWNLOADING")
-        with patch.object(box, "_create_downloader", return_value=new_dl):
-            box._progress()
+        box._progress()
 
+        # The same downloader is started again, so that it can resume
         assert ad.num_retries == 1
-        assert ad.downloader is new_dl
-        new_dl.start.assert_called_once()
+        assert ad.downloader is dl
+        dl.reset.assert_called_once()
+        dl.start.assert_called_once()
 
     def test_error_exhausts_retries_emits_error(self):
         box = self._setup_box()
@@ -490,8 +490,20 @@ class TestProgress(TestCase):
         result = box._progress()
         assert result is False
         box.emit.assert_called_with("error", dl.error)
-        # The file must not be missing if the user retries the collection
-        assert box._file_queue == [f]
+        # What was downloaded is kept for the retry button
+        dl.cancel.assert_not_called()
+        assert box._active_downloads == [ad]
+
+    def test_other_downloads_may_finish_after_a_failure(self):
+        box = self._setup_box()
+        failed = _ActiveDownload(_make_file(), _make_downloader(state="ERROR"))
+        failed.num_retries = 3
+        running = _ActiveDownload(_make_file(), _make_downloader(state="DOWNLOADING"))
+        box._active_downloads = [failed, running]
+
+        assert box._progress() is True
+        box.emit.assert_not_called()
+        running.downloader.cancel.assert_not_called()
 
 
 # ── Tests: Cancel ────────────────────────────────────────────────────
@@ -596,33 +608,23 @@ class TestEdgeCases(TestCase):
         assert box.is_complete is True
         assert box.num_files_downloaded == 2
 
-    def test_retry_button_clears_active_downloads(self):
-        """on_retry_clicked should clear active downloads and restart."""
+    def test_retry_button_continues_failed_downloads(self):
+        """on_retry_clicked should restart what has failed, before the files in the queue."""
         box = DownloadCollectionProgressBox.__new__(DownloadCollectionProgressBox)
-        box._active_downloads = [
-            _ActiveDownload(_make_file(), _make_downloader()),
-        ]
-        box.downloader = _make_downloader()
+        failed = _ActiveDownload(_make_file(), _make_downloader(state="ERROR"))
+        failed.num_retries = 3
+        box._active_downloads = [failed]
+        box.downloader = None
         box.cancel_cb_id = 123
         box.cancel_button = MagicMock()
         box._file_queue = [_make_file()]
-        box.is_complete = False
-        box.num_files_downloaded = 0
-        box._completed_sizes = {}
-        box.file_name_label = MagicMock()
-        box.emit = MagicMock()
 
-        mock_dl = _make_downloader()
-        button = MagicMock()
-        button.connect = MagicMock(return_value=456)
+        with patch("lutris.gui.widgets.download_collection_progress_box.schedule_repeating_at_idle") as schedule:
+            box.on_retry_clicked(MagicMock())
 
-        with patch.object(box, "_create_downloader", return_value=mock_dl):
-            with patch(
-                "lutris.gui.widgets.download_collection_progress_box.os.path.exists",
-                return_value=False,
-            ):
-                with patch("lutris.gui.widgets.download_collection_progress_box.schedule_repeating_at_idle"):
-                    box.on_retry_clicked(button)
-
-        # Active downloads should have been cleared before restart
-        assert len(box._active_downloads) >= 1  # re-populated by start()
+        failed.downloader.reset.assert_called_once()
+        failed.downloader.start.assert_called_once()
+        assert failed.num_retries == 0
+        assert box._active_downloads == [failed]
+        assert len(box._file_queue) == 1
+        schedule.assert_called_once()
