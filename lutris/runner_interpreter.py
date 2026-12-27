@@ -3,6 +3,7 @@
 import os
 import shlex
 import stat
+import subprocess
 
 from lutris.util import cache_single, system
 from lutris.util.graphics.gpu import get_gpus
@@ -140,17 +141,41 @@ def get_gamescope_args(launch_arguments, system_config):
     return launch_arguments
 
 
-@cache_single
 def _get_gamescope_fsr_option():
-    """Returns a list containing the arguments to insert to trigger FSR in gamescope;
+    """Returns a list containing the arguments to insert to trigger FSR in gamescope."""
+    try:
+        return _detect_gamescope_fsr_option()
+    except subprocess.TimeoutExpired as ex:
+        # Current versions exit if they are given the old trigger, so the new one is the better
+        # guess. This is not cached, so we ask gamescope again for the next game.
+        logger.warning("Unable to check which FSR option gamescope has: %s", ex)
+        return ["-F", "fsr"]
+
+
+@cache_single
+def _detect_gamescope_fsr_option():
+    """Finds out how to trigger FSR in the installed gamescope;
     this changes in later versions, so we have to check the help output. There seems to be
-    no way to query the version number more directly."""
+    no way to query the version number more directly.
+
+    Raises TimeoutExpired if gamescope doesn't answer. system.execute() would return an empty
+    string instead, and a wrong answer would be cached until Lutris is restarted."""
     if system.can_find_executable("gamescope"):
-        # '-F fsr' is the trigger in gamescope 3.12.
-        stdout, stderr = system.execute_with_error(["gamescope", "--help"])
-        help_text = stdout + stderr
-        if "-F, --filter" in help_text:
-            return ["-F", "fsr"]
+        try:
+            completed = subprocess.run(
+                ["gamescope", "--help"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                env=system.get_environment(),
+                timeout=5,
+            )
+        except OSError as ex:
+            logger.error("Could not run gamescope: %s", ex)
+        else:
+            # '-F fsr' is the trigger in gamescope 3.12.
+            if "-F, --filter" in completed.stdout + completed.stderr:
+                return ["-F", "fsr"]
 
     # This is the old trigger, pre 3.12.
     return ["-U"]

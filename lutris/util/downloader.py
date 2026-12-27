@@ -1,12 +1,11 @@
 import abc
 import os
-import re
 import threading
 import time
 import urllib.request
 from collections import deque
 from collections.abc import Callable, Iterable
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import urlparse
 
 import requests
@@ -14,6 +13,7 @@ import requests
 from lutris import __version__
 from lutris.util import jobs
 from lutris.util.log import logger
+from lutris.util.suspend_inhibitor import SuspendInhibitor
 
 # `time.time` can skip ahead or even go backwards if the current
 # system time is changed between invocations. Use `time.monotonic`
@@ -30,6 +30,9 @@ DEFAULT_CHUNK_SIZE = 1024 * 512  # 512KB
 # Download speeds are measured over this many seconds of recent progress,
 # so the speed shown follows the connection without jumping at every burst.
 SPEED_WINDOW_SECONDS = 5
+
+# This lets the screen turn off and lock on purpose, unlike the inhibitor for games.
+DOWNLOAD_SUSPEND_INHIBITOR = SuspendInhibitor("Downloading files")
 
 
 class TransferRateMeter:
@@ -131,62 +134,6 @@ class StallMonitor:
             raise DownloadStallError(throughput=throughput, duration=elapsed)
 
 
-class RetryTracker:
-    """Decides how often and how long a single download stream is retried.
-
-    Normally we give up after a few failed attempts. But if a download that was working loses its
-    connection, the network itself is probably gone for a while, for instance because the computer has
-    just resumed from being suspended. A few quick attempts are not enough then, so we keep trying to
-    reconnect for some time.
-
-    Like StallMonitor, this must not be shared between streams.
-    """
-
-    RECONNECT_DELAY = 5  # seconds between attempts to reconnect
-
-    def __init__(self, max_attempts: int, delay: float, reconnect_time: float) -> None:
-        self.max_attempts = max_attempts
-        self.delay = delay  # seconds between normal retries
-        self.reconnect_time = reconnect_time  # seconds to wait for a lost connection to return
-        self.num_failures = 0
-        self.connection_lost_at: float | None = None  # monotonic, so this ignores time spent suspended
-
-    @staticmethod
-    def is_connection_error(error: Exception) -> bool:
-        """True for errors that occur when the network is gone, rather than an answer from the server."""
-        return isinstance(
-            error,
-            (
-                requests.ConnectionError,
-                requests.Timeout,
-                requests.exceptions.ChunkedEncodingError,  # the connection broke within the response
-                DownloadStallError,
-            ),
-        )
-
-    def get_delay(self, error: Exception, received_data: bool, has_progressed: bool) -> float | None:
-        """Return the seconds to wait before the next attempt, or None to give up.
-
-        Args:
-            error: The reason the attempt failed.
-            received_data: Whether the attempt received any data before it failed.
-            has_progressed: Whether the attempt got us further, so the next one has less left to do.
-        """
-        if received_data:
-            self.connection_lost_at = get_time()
-
-        if has_progressed:
-            self.num_failures = 0
-            return self.delay
-
-        if not received_data and self.connection_lost_at is not None and self.is_connection_error(error):
-            if get_time() - self.connection_lost_at < self.reconnect_time:
-                return self.RECONNECT_DELAY
-
-        self.num_failures += 1
-        return self.delay if self.num_failures < self.max_attempts else None
-
-
 class BaseDownloader(abc.ABC):
     """Non-blocking downloader framework — the public interface.
 
@@ -208,7 +155,6 @@ class BaseDownloader(abc.ABC):
     LOW_SPEED_TIME = 30  # seconds below threshold before triggering
     RETRY_ATTEMPTS = 3
     RETRY_DELAY = 2  # seconds between retries
-    RECONNECT_TIME = 300  # seconds to wait for a lost connection to return
 
     def __init__(
         self,
@@ -235,7 +181,6 @@ class BaseDownloader(abc.ABC):
         # Read these after a check_progress()
         self.state = self.INIT
         self.error = None
-        self.is_reconnecting = False  # True while waiting to retry after an error
         self.downloaded_size: int = 0  # Bytes
         self.full_size: int = 0  # Bytes
         self.progress_fraction: float = 0
@@ -266,13 +211,18 @@ class BaseDownloader(abc.ABC):
         """
         return StallMonitor(self.LOW_SPEED_LIMIT, self.LOW_SPEED_TIME)
 
-    def _wait_to_retry(self, delay: float) -> None:
-        """Wait before the next attempt, but return at once if the download is stopped."""
-        self.is_reconnecting = True
-        if self.stop_request:
-            self.stop_request.wait(delay)
-        else:
-            time.sleep(delay)
+    @staticmethod
+    def _is_retryable_http_error(error: requests.HTTPError) -> bool:
+        """Check if an HTTP error is transient and worth retrying.
+
+        Retries on server errors (5xx and non-standard codes above that, like
+        GitHub's 618), timeouts (408), and rate limits (429).
+        Client errors like 404, 403 are not retried.
+        """
+        if error.response is None:
+            return True  # No response means connection-level failure
+        status = error.response.status_code
+        return status >= 500 or status in (408, 429)
 
     def start(self):
         """Start the download on a background thread."""
@@ -280,14 +230,21 @@ class BaseDownloader(abc.ABC):
         self.state = self.DOWNLOADING
         self.speed_meter.reset()
         self._prepare_destination()
-        self.thread = jobs.AsyncCall(self.async_download, None)
+        self.thread = jobs.AsyncCall(self._run_transfer, None)
         self.stop_request = self.thread.stop_request
+
+    def _run_transfer(self) -> None:
+        """Run the transfer on the background thread, keeping the computer awake.
+
+        This wraps async_download() instead of being part of it, because subclasses override that
+        method. The computer may suspend again however the transfer ends: done, failed or cancelled."""
+        with DOWNLOAD_SUSPEND_INHIBITOR.inhibit():
+            self.async_download()
 
     def reset(self):
         """Reset the state of the downloader"""
         self.state = self.INIT
         self.error = None
-        self.is_reconnecting = False
         self.downloaded_size = 0  # Bytes
         self.full_size = 0  # Bytes
         self.progress_fraction = 0
@@ -373,6 +330,19 @@ class BaseDownloader(abc.ABC):
         is deliberately kept so the next attempt can resume. The default does
         nothing; subclasses with resumable progress override it."""
 
+    def _check_received_size(self, response: requests.Response, received_size: int) -> None:
+        """Raise an error if the connection was closed before we got the entire body of the response.
+
+        urllib3 only does this by itself since version 2; before that, an incomplete download looks
+        like a successful one."""
+        if self.stop_request and self.stop_request.is_set():
+            return
+        if response.headers.get("Content-Encoding"):
+            return  # The data was decompressed, so its size differs
+        expected_size = int(response.headers.get("Content-Length", "").strip() or 0)
+        if received_size < expected_size:
+            raise requests.ConnectionError("Connection closed after %d of %d bytes" % (received_size, expected_size))
+
     def on_download_failed(self, error: Exception):
         # Cancelling closes the file, which can result in an
         # error. If so, we just remain cancelled.
@@ -442,110 +412,76 @@ class BaseDownloader(abc.ABC):
         return "%d:%02d:%02d" % (hours, minutes, seconds)
 
 
-class ResumeInfo(NamedTuple):
-    """Identifies the version of a file we have a part of, so we only add to it from the same version."""
-
-    full_size: int
-    etag: str | None
-    last_modified: str | None
-
-    @classmethod
-    def from_response(cls, response: requests.Response) -> "ResumeInfo | None":
-        """Return the info for a response with a complete file, or None if we can't resume it."""
-        full_size = int(response.headers.get("Content-Length", "").strip() or 0)
-        # With a content encoding, the data is decompressed as we receive it, so the size
-        # we have does not tell us where to continue. We need the full size to verify the result.
-        if not full_size or response.headers.get("Content-Encoding"):
-            return None
-        return cls(full_size, response.headers.get("ETag"), response.headers.get("Last-Modified"))
-
-    def is_continued_by(self, response: requests.Response, offset: int) -> bool:
-        """True if the response has the rest of the same file, starting at the offset."""
-        if response.status_code != 206 or response.headers.get("Content-Encoding"):
-            return False
-        content_range = re.match(r"bytes (\d+)-\d+/(\d+)$", response.headers.get("Content-Range", "").strip())
-        if not content_range or (int(content_range[1]), int(content_range[2])) != (offset, self.full_size):
-            return False
-        for expected, header in ((self.etag, "ETag"), (self.last_modified, "Last-Modified")):
-            actual = response.headers.get(header)
-            if expected and actual and expected != actual:
-                return False
-        return True
-
-
 class SimpleDownloader(BaseDownloader):
-    """Single-connection downloader: fetches the whole file in one stream.
-
-    After an interruption, this continues where it left off if the server supports it. That also works
-    when start() is called again after a failure."""
+    """Single-connection downloader: fetches the whole file in one stream."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.file_pointer = None
-        self._received_data = False  # during the current attempt
-        # Set while the destination holds the start of a file that we may be able to continue
-        self._resume_info: ResumeInfo | None = None
 
     def _prepare_destination(self) -> None:
-        if self.overwrite and not self._resume_info and os.path.isfile(self.dest):
+        if self.overwrite and os.path.isfile(self.dest):
             os.remove(self.dest)
-        self._open_destination()
-
-    def _open_destination(self) -> None:
-        """Open the destination to continue what is there if we can, or else to start over."""
-        size = os.path.getsize(self.dest) if self._resume_info and os.path.isfile(self.dest) else 0
-        if not self._resume_info or size > self._resume_info.full_size:
-            size = 0
-        self.file_pointer = open(self.dest, "ab" if size else "wb")  # pylint: disable=consider-using-with
-        self.downloaded_size = size
-
-    def _start_over(self) -> None:
-        """Drop what we have, because the server won't let us continue it."""
-        logger.info("Can't resume the download of %s, starting over", self.url)
-        self._resume_info = None
-        self.downloaded_size = 0
-        if self.file_pointer:
-            self.file_pointer.truncate(0)  # it is in append mode, so writing continues at the start
+        self.file_pointer = open(self.dest, "wb")  # pylint: disable=consider-using-with
 
     def async_download(self) -> None:
         """Run the single-stream transfer with stall detection and retries.
 
-        What has been downloaded is kept between attempts if the server lets us continue from there.
-        See RetryTracker for how long we keep trying. Non-retryable errors (other non-2xx statuses,
-        such as 404 or 403) fail immediately.
+        Retries up to RETRY_ATTEMPTS times on stalls and transient errors.
+        Non-retryable errors (other non-2xx statuses, such as 404 or 403) fail immediately.
         """
-        retries = RetryTracker(self.RETRY_ATTEMPTS, self.RETRY_DELAY, self.RECONNECT_TIME)
-        furthest_size = self.downloaded_size
-        while True:
-            self._received_data = False
+        last_error = None
+        for attempt in range(self.RETRY_ATTEMPTS):
             try:
                 self._do_download()
                 self.on_download_completed()
                 return  # Success
+            except DownloadStallError as ex:
+                last_error = ex
+                if self.stop_request and self.stop_request.is_set():
+                    break
+                logger.warning(
+                    "Download stall detected (attempt %d/%d): %s — retrying in %ds",
+                    attempt + 1,
+                    self.RETRY_ATTEMPTS,
+                    ex,
+                    self.RETRY_DELAY,
+                )
+            except requests.HTTPError as ex:
+                last_error = ex
+                if self._is_retryable_http_error(ex):
+                    if self.stop_request and self.stop_request.is_set():
+                        break
+                    logger.warning(
+                        "Transient HTTP error (attempt %d/%d): %s — retrying in %ds",
+                        attempt + 1,
+                        self.RETRY_ATTEMPTS,
+                        ex,
+                        self.RETRY_DELAY,
+                    )
+                else:
+                    # Non-retryable (4xx client errors like 404, 403)
+                    logger.error("Non-retryable HTTP error: %s", ex)
+                    self.on_download_failed(ex)
+                    return
             except Exception as ex:
-                error = ex
+                last_error = ex
+                if self.stop_request and self.stop_request.is_set():
+                    break
+                if attempt < self.RETRY_ATTEMPTS - 1:
+                    logger.warning(
+                        "Download error (attempt %d/%d): %s — retrying in %ds",
+                        attempt + 1,
+                        self.RETRY_ATTEMPTS,
+                        ex,
+                        self.RETRY_DELAY,
+                    )
+                else:
+                    logger.exception("Download failed after %d attempts: %s", self.RETRY_ATTEMPTS, ex)
+                    self.on_download_failed(ex)
+                    return
 
-            if self.stop_request and self.stop_request.is_set():
-                self.on_download_failed(error)
-                return
-            if isinstance(error, requests.HTTPError) and not self._is_retryable_http_error(error):
-                # Non-retryable (4xx client errors like 404, 403)
-                logger.error("Non-retryable HTTP error: %s", error)
-                self.on_download_failed(error)
-                return
-
-            # Only count getting further than ever before as progress. If we had to start over, we could
-            # otherwise lose the connection at the same place forever.
-            has_progressed = self._resume_info is not None and self.downloaded_size > furthest_size
-            furthest_size = max(furthest_size, self.downloaded_size)
-            delay = retries.get_delay(error, self._received_data, has_progressed)
-            if delay is None:
-                logger.error("Download failed, giving up: %s", error, exc_info=error)
-                self.on_download_failed(error)
-                return
-
-            logger.warning("Download error: %s — retrying in %ds", error, delay)
-            self._wait_to_retry(delay)
+            time.sleep(self.RETRY_DELAY)
             if self.state == self.CANCELLED:
                 return
             try:
@@ -554,18 +490,10 @@ class SimpleDownloader(BaseDownloader):
                 self.on_download_failed(ex)
                 return
 
-    @staticmethod
-    def _is_retryable_http_error(error: requests.HTTPError) -> bool:
-        """Check if an HTTP error is transient and worth retrying.
-
-        Retries on server errors (5xx and non-standard codes above that, like
-        GitHub's 618), timeouts (408), and rate limits (429).
-        Client errors like 404, 403 are not retried.
-        """
-        if error.response is None:
-            return True  # No response means connection-level failure
-        status = error.response.status_code
-        return status >= 500 or status in (408, 429)
+        # All retries exhausted
+        if last_error:
+            logger.error("Download failed after %d attempts: %s", self.RETRY_ATTEMPTS, last_error)
+            self.on_download_failed(last_error)
 
     def _do_download(self) -> None:
         """Perform a single download attempt with stall detection."""
@@ -586,34 +514,11 @@ class SimpleDownloader(BaseDownloader):
             for key, value in self.headers.items():
                 headers[key] = value
 
-        offset = self.downloaded_size
-        if self._resume_info and offset:
-            self.full_size = self._resume_info.full_size
-            if offset == self.full_size:
-                return  # We were interrupted after the last byte
-            headers["Range"] = "bytes=%d-" % offset
-            headers["Accept-Encoding"] = "identity"
-
         # Use provided session for connection pooling, or fall back to plain requests
         requester = self.session if self.session else requests
         # Close the response however we leave this block: cancelling and stalling both
         # abandon the stream part-read, which holds the connection out of the pool.
         with requester.get(self.url, headers=headers, stream=True, timeout=30, cookies=self.cookies) as response:
-            if self._resume_info and offset:
-                if self._resume_info.is_continued_by(response, offset):
-                    logger.info("Resuming the download of %s at %d bytes", self.url, offset)
-                    self._write_chunks(response.iter_content(chunk_size=self.chunk_size))
-                    self._check_complete()
-                    return
-                if response.status_code in (200, 206, 416):
-                    self._start_over()
-                if response.status_code in (206, 416):
-                    # This has no usable data, so ask again for the whole file. As we have
-                    # nothing to resume any more, we can't get here a second time.
-                    response.close()
-                    self._do_download()
-                    return
-
             if response.status_code != 200:
                 logger.info("%s returned a %s error", self.url, response.status_code)
             response.raise_for_status()
@@ -621,18 +526,8 @@ class SimpleDownloader(BaseDownloader):
                 # raise_for_status() lets anything outside 400-599 through, like the 618 GitHub's CDN can send
                 raise requests.HTTPError("%s returned a %s error" % (self.url, response.status_code), response=response)
             self.full_size = int(response.headers.get("Content-Length", "").strip() or 0)
-            self._resume_info = ResumeInfo.from_response(response)
             self._write_chunks(response.iter_content(chunk_size=self.chunk_size))
-            self._check_complete()
-
-    def _check_complete(self) -> None:
-        """Raise an error if the connection was closed early; not every version of urllib3 does that."""
-        if self.stop_request and self.stop_request.is_set():
-            return
-        if self._resume_info and self.downloaded_size < self._resume_info.full_size:
-            raise requests.ConnectionError(
-                "Connection closed after %d of %d bytes" % (self.downloaded_size, self._resume_info.full_size)
-            )
+            self._check_received_size(response, self.downloaded_size)
 
     def _write_chunks(self, chunks: Iterable[bytes]) -> None:
         """Write a stream of chunks to the destination, tracking progress."""
@@ -648,8 +543,6 @@ class SimpleDownloader(BaseDownloader):
             if self.stop_request and self.stop_request.is_set():
                 break
             if chunk:
-                self._received_data = True
-                self.is_reconnecting = False
                 stream_bytes += len(chunk)
                 self.downloaded_size += len(chunk)
                 self.file_pointer.write(chunk)
@@ -657,21 +550,13 @@ class SimpleDownloader(BaseDownloader):
             self.progress_event.set()
 
     def _prepare_retry(self) -> None:
-        """Reopen the file for a retry attempt, keeping what we can."""
-        self._close_destination()
-        self._open_destination()
-
-    def _close_destination(self) -> None:
+        """Restart the file from the beginning for a retry attempt."""
+        self.downloaded_size = 0
         if self.file_pointer:
-            try:
-                self.file_pointer.close()
-            except Exception:
-                self._resume_info = None  # Some data was not written, so don't build on this file
-                raise
+            self.file_pointer.close()
+        self.file_pointer = open(self.dest, "wb")  # pylint: disable=consider-using-with
 
     def _release_resources(self) -> None:
-        self._close_destination()
-        self.file_pointer = None
-
-    def _discard_persistent_state(self) -> None:
-        self._resume_info = None
+        if self.file_pointer:
+            self.file_pointer.close()
+            self.file_pointer = None

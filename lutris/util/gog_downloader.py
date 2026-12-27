@@ -12,7 +12,7 @@ DownloadCollectionProgressBox.
 import os
 import queue
 import threading
-from collections.abc import Iterator
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -21,7 +21,7 @@ from requests.adapters import HTTPAdapter
 
 from lutris import __version__
 from lutris.util.download_progress import DownloadProgress
-from lutris.util.downloader import DEFAULT_CHUNK_SIZE, BaseDownloader, DownloadStallError, RetryTracker
+from lutris.util.downloader import DEFAULT_CHUNK_SIZE, BaseDownloader, DownloadStallError
 from lutris.util.log import logger
 
 
@@ -69,8 +69,6 @@ class GOGDownloader(BaseDownloader):
         self._progress: DownloadProgress | None = None
         # Pipelining: bounded queue decouples download I/O from disk writes
         self._write_queue: queue.Queue = queue.Queue(maxsize=64)
-        # The offset up to which each range has been written, by the start of the range
-        self._written_offsets: dict[int, int] = {}
         self._writer_error: Exception | None = None
         self._writer_error_event = threading.Event()
         self._parallel_session = self._build_session()
@@ -181,6 +179,7 @@ class GOGDownloader(BaseDownloader):
         All disk I/O and progress tracking happens here, keeping download
         workers free from disk latency.
         """
+        item: Any = ()
         try:
             with open(self.dest, "r+b") as f:
                 while True:
@@ -196,8 +195,6 @@ class GOGDownloader(BaseDownloader):
                     offset, data, range_start, range_end = item
                     f.seek(offset)
                     f.write(data)
-                    self._written_offsets[range_start] = offset + len(data)
-                    self.is_reconnecting = False
                     with self._download_lock:
                         self.downloaded_size += len(data)
                     self.progress_event.set()
@@ -210,6 +207,11 @@ class GOGDownloader(BaseDownloader):
             logger.error("Writer thread failed: %s", ex)
             self._writer_error = ex
             self._writer_error_event.set()
+            # Workers may be waiting for space in the queue, so empty it until the sentinel arrives.
+            # If only closing the file failed, 'item' is already the sentinel. No other one will come
+            # then, so waiting for it would hang.
+            while item is not None:
+                item = self._write_queue.get()
 
     def async_download(self):
         """Execute multi-connection parallel download with resume support.
@@ -308,9 +310,6 @@ class GOGDownloader(BaseDownloader):
             # Reset writer error state
             self._writer_error = None
             self._writer_error_event.clear()
-            # A failed attempt can leave chunks in the queue, so don't reuse it
-            self._write_queue = queue.Queue(maxsize=64)
-            self._written_offsets = {}
 
             # Start dedicated writer thread
             writer_thread = threading.Thread(target=self._writer_loop, name="GOGDownloader-writer", daemon=True)
@@ -335,17 +334,10 @@ class GOGDownloader(BaseDownloader):
                             if self.stop_request:
                                 self.stop_request.set()
             finally:
-                # Signal writer thread to exit and wait for it
+                # Signal writer thread to exit and wait for it. On a slow disk that can take a while,
+                # but the file is not complete before.
                 self._write_queue.put(None)
-                writer_thread.join(timeout=30)
-
-            # Keep the finished part of the ranges that failed, so that a later attempt can resume
-            # there. A range can be several GB. After a writer error, we can't tell what is really on
-            # the disk, as the last writes may have been buffered.
-            is_written = not self._writer_error and not writer_thread.is_alive()
-            if errors and is_written and self._progress and self.state != self.CANCELLED:
-                for start, end in ranges_to_download:
-                    self._progress.split_range(start, end, self._written_offsets.get(start, start))
+                writer_thread.join()
 
             # Check for writer errors
             if self._writer_error:
@@ -410,16 +402,12 @@ class GOGDownloader(BaseDownloader):
         the write queue for the dedicated writer thread. Workers never
         perform file I/O directly, keeping them free from disk latency.
 
-        After an error, this continues with the first byte it did not receive.
-        See RetryTracker for how long we keep trying.
+        Retries up to RETRY_ATTEMPTS times with exponential backoff.
         """
-        retries = RetryTracker(self.RETRY_ATTEMPTS, self.RETRY_DELAY, self.RECONNECT_TIME)
-        current_offset = start
-        while True:
-            attempt_start = current_offset
+        for attempt in range(self.RETRY_ATTEMPTS):
             try:
                 range_headers = dict(headers)
-                range_headers["Range"] = "bytes=%d-%d" % (current_offset, end)
+                range_headers["Range"] = "bytes=%d-%d" % (start, end)
 
                 # Close the stream however we leave this block. Cancelling, a writer
                 # failure and a stall all abandon it part-read, and with a pool only
@@ -434,7 +422,7 @@ class GOGDownloader(BaseDownloader):
                 ) as response:
                     if response.status_code not in (200, 206):
                         raise requests.HTTPError(
-                            "HTTP %d for range %d-%d" % (response.status_code, current_offset, end),
+                            "HTTP %d for range %d-%d" % (response.status_code, start, end),
                             response=response,
                         )
 
@@ -442,13 +430,10 @@ class GOGDownloader(BaseDownloader):
                     if response.status_code == 200:
                         logger.warning(
                             "Server ignored Range header, reading full response for range %d-%d",
-                            current_offset,
+                            start,
                             end,
                         )
-                        for data in self._iter_range_of_full_response(response, current_offset, end):
-                            self._enqueue(current_offset, data, start, end)
-                            current_offset += len(data)
-                        self._check_range_complete(current_offset, end)
+                        self._write_from_full_response(response, start, end)
                         return
 
                     # Normal 206 Partial Content response — enqueue for writer.
@@ -457,6 +442,8 @@ class GOGDownloader(BaseDownloader):
                     # workers feeding their own byte counters into it.
                     stall_monitor = self._new_stall_monitor()
                     stream_bytes = 0
+                    current_offset = start
+                    range_size = end - start + 1
 
                     for chunk in response.iter_content(chunk_size=self.chunk_size):
                         if self.stop_request and self.stop_request.is_set():
@@ -465,46 +452,45 @@ class GOGDownloader(BaseDownloader):
                             return  # Writer failed, stop downloading
                         if chunk:
                             stream_bytes += len(chunk)
-                            self._enqueue(current_offset, chunk, start, end)
+                            # Mark the last chunk of this range so writer knows when to
+                            # record the range as complete
+                            is_last_chunk = stream_bytes >= range_size
+                            range_end_marker = end if is_last_chunk else None
+                            self._write_queue.put((current_offset, chunk, start, range_end_marker))
                             current_offset += len(chunk)
                             stall_monitor.check(stream_bytes)
 
-                    self._check_range_complete(current_offset, end)
+                    self._check_range_size(stream_bytes, start, end)
                     return  # Success
 
             except Exception as ex:
                 if self.stop_request and self.stop_request.is_set():
                     return  # Cancelled, don't retry
-                has_progressed = current_offset > attempt_start
-                delay = retries.get_delay(ex, received_data=has_progressed, has_progressed=has_progressed)
-                if delay is None:
+                if attempt < self.RETRY_ATTEMPTS - 1:
+                    wait = self.RETRY_DELAY * (attempt + 1)
+                    logger.warning(
+                        "GOG range %d-%d attempt %d/%d failed: %s, retrying in %ds...",
+                        start,
+                        end,
+                        attempt + 1,
+                        self.RETRY_ATTEMPTS,
+                        ex,
+                        wait,
+                    )
+                    time.sleep(wait)
+                else:
                     raise
-                logger.warning("GOG range %d-%d failed: %s, retrying in %ds...", current_offset, end, ex, delay)
-                self._wait_to_retry(delay)
-                if self.stop_request and self.stop_request.is_set():
-                    return
 
-    def _enqueue(self, offset: int, data: bytes, range_start: int, range_end: int) -> None:
-        """Hand data to the writer thread. The last chunk of a range is marked, so
-        the writer knows when to record the range as complete."""
-        is_last = offset + len(data) > range_end
-        self._write_queue.put((offset, data, range_start, range_end if is_last else None))
-
-    def _check_range_complete(self, next_offset: int, end: int) -> None:
-        """Raise an error if the connection was closed early; not every version of urllib3 does that."""
-        if self._writer_error_event.is_set() or (self.stop_request and self.stop_request.is_set()):
-            return
-        if next_offset <= end:
-            raise requests.ConnectionError("Connection closed before byte %d of a range up to %d" % (next_offset, end))
-
-    def _iter_range_of_full_response(self, response: requests.Response, start: int, end: int) -> Iterator[bytes]:
+    def _write_from_full_response(self, response: requests.Response, start: int, end: int) -> None:
         """Handle the case where server returns 200 instead of 206.
 
-        Read the full response but only yield our byte range portion.
+        Read the full response but only enqueue our byte range portion.
         This is a fallback for non-compliant servers.
         """
         bytes_read = 0
-        yielded_bytes = 0
+        current_offset = start
+        range_size = end - start + 1
+        enqueued_bytes = 0
         stall_monitor = self._new_stall_monitor()
 
         for chunk in response.iter_content(chunk_size=self.chunk_size):
@@ -531,33 +517,46 @@ class GOGDownloader(BaseDownloader):
                 slice_start = max(0, start - chunk_start)
                 slice_end = min(len(chunk), end + 1 - chunk_start)
                 data = chunk[slice_start:slice_end]
-                yielded_bytes += len(data)
-                yield data
-                stall_monitor.check(yielded_bytes)
+                enqueued_bytes += len(data)
+                is_last = enqueued_bytes >= range_size
+                self._write_queue.put((current_offset, data, start, end if is_last else None))
+                current_offset += len(data)
+                stall_monitor.check(enqueued_bytes)
 
             bytes_read += len(chunk)
             if bytes_read >= end + 1:
                 break
 
+        self._check_range_size(enqueued_bytes, start, end)
+
+    @staticmethod
+    def _check_range_size(received_size: int, start: int, end: int) -> None:
+        """Raise an error if we got less than the range we asked for."""
+        if received_size < end - start + 1:
+            raise requests.ConnectionError(
+                "Connection closed after %d bytes of the range %d-%d" % (received_size, start, end)
+            )
+
     def _single_stream_download(self, url: str, headers: dict) -> None:
         """Fallback single-stream download when Range requests aren't supported
-        or the file is small, so each retry starts over.
-        """
-        retries = RetryTracker(self.RETRY_ATTEMPTS, self.RETRY_DELAY, self.RECONNECT_TIME)
-        while True:
+        or the file is small. Retries up to RETRY_ATTEMPTS times."""
+        for attempt in range(self.RETRY_ATTEMPTS):
             try:
                 self._transfer_single_stream(url, headers)
                 break
             except (requests.RequestException, DownloadStallError) as ex:
-                if self.stop_request and self.stop_request.is_set():
+                is_stopped = self.stop_request and self.stop_request.is_set()
+                is_permanent = isinstance(ex, requests.HTTPError) and not self._is_retryable_http_error(ex)
+                if is_stopped or is_permanent or attempt == self.RETRY_ATTEMPTS - 1:
                     raise
-                delay = retries.get_delay(ex, received_data=self.downloaded_size > 0, has_progressed=False)
-                if delay is None:
-                    raise
-                logger.warning("GOG download failed: %s, retrying in %ds...", ex, delay)
-                self._wait_to_retry(delay)
-                if self.stop_request and self.stop_request.is_set():
-                    raise
+                logger.warning(
+                    "GOG download attempt %d/%d failed: %s, retrying in %ds...",
+                    attempt + 1,
+                    self.RETRY_ATTEMPTS,
+                    ex,
+                    self.RETRY_DELAY,
+                )
+                time.sleep(self.RETRY_DELAY)
 
         self.on_download_completed()
 
@@ -577,13 +576,9 @@ class GOGDownloader(BaseDownloader):
                     if self.stop_request and self.stop_request.is_set():
                         break
                     if chunk:
-                        self.is_reconnecting = False
                         self.downloaded_size += len(chunk)
                         f.write(chunk)
                         stall_monitor.check(self.downloaded_size)
                     self.progress_event.set()
 
-        # Not every version of urllib3 raises an error if the connection is closed early
-        is_stopped = self.stop_request and self.stop_request.is_set()
-        if not is_stopped and self.full_size and not response.headers.get("Content-Encoding"):
-            self._check_range_complete(self.downloaded_size, self.full_size - 1)
+            self._check_received_size(response, self.downloaded_size)

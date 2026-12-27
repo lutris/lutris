@@ -29,6 +29,9 @@ DATA_TYPES = {
     "dword": REG_DWORD,
 }
 
+# The quoted name ends at the first unescaped quote followed by "=". Names can contain "=" too.
+VALUE_LINE = re.compile(r"""^"((?:[^"\\]|\\.|"(?!=))*)"=(.*)""")
+
 
 class WindowsFileTime:
     """Utility class to deal with Windows FILETIME structures.
@@ -255,13 +258,11 @@ class WineRegistryKey:
         if line.startswith("#"):
             self.add_meta(line)
         elif line.startswith('"'):
-            try:
-                key, value = re.split(re.compile(r"(?<![^\\]\\\")="), line, maxsplit=1)
-            except ValueError as ex:
+            match = VALUE_LINE.match(line)
+            if not match:
                 logger.error("Unable to parse line %s", line)
-                logger.exception(ex)
                 return
-            key = key[1:-1]
+            key, value = match.groups()
             self.subkeys[key] = value
         elif line.startswith("@"):
             key, value = line.split("=", 1)

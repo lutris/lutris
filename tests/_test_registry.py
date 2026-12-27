@@ -104,6 +104,25 @@ class TestWineRegistry(TestCase):
             registry = WineRegistry(path)
         self.assertIn("  dd,ee,ff", registry.render())
 
+    def test_keeps_value_names_with_equals_sign(self):
+        content = (
+            "WINE REGISTRY Version 2\n"
+            ";; All keys relative to \\\\User\\\\S-1-5-21\n\n"
+            "#arch=win64\n\n"
+            "[Software\\\\Studio\\\\Game] 1700000000\n"
+            "#time=1\n"
+            '"C:\\\\"="path"\n'
+            '"SGlnaFNjb3Jl==_h1234"=dword:0000002a\n'
+            '"say \\"=\\" twice"="a=b"\n'
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "user.reg")
+            with open(path, "w", encoding="utf-8") as reg_file:
+                reg_file.write(content)
+            registry = WineRegistry(path)
+        self.assertEqual(registry.query("Software/Studio/Game", "SGlnaFNjb3Jl==_h1234"), 42)
+        self.assertEqual(registry.render(), content)
+
 
 class TestWineRegistryKey(TestCase):
     def test_creation_by_key_def_parses(self):

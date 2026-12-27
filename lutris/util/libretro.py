@@ -42,7 +42,7 @@ class RetroConfig:
                     key, value = line.split("=", 1)
                     key = key.strip()
                     value = value.strip().strip('"')
-                    if not key or not value:
+                    if not key:
                         continue
                     self._config.append((key, value))
 
