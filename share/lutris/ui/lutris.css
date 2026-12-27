@@ -83,6 +83,22 @@ button.sidebar-btn {
 	border-radius: 0px;
 }
 
+.splash-hints {
+  opacity: 0.7;
+}
+
+.splash-hints separator {
+  background-color: currentColor;
+}
+
+.splash-title {
+  font-size: 2em;
+}
+
+.splash-tagline {
+  font-size: 1.3em;
+}
+
 .smallcheckbox label {
    font-size: 10px;
 }
