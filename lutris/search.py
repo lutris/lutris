@@ -454,7 +454,7 @@ class GameSearch(BaseSearch):
                     return True
 
                 runner_human_name = get_runner_human_name(game_runner)
-                return runner_name in runner_human_name.casefold()
+                return folded_runner_name in runner_human_name.casefold()
 
         return MatchPredicate(match_runner, text=text, tag="runner", value=runner_name)
 
