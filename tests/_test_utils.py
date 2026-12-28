@@ -102,6 +102,25 @@ class TestStringUtils(TestCase):
         slug = strings.slugify(name)
         self.assertTrue(len(slug) > 0)
 
+    def test_slugify_tells_nonwestern_names_with_the_same_number_apart(self):
+        names = ["Ведьмак 3", "Готика 3", "三国志14", "信长之野望14", "Метро - Исход", "Сталкер - Зов Припяти"]
+        slugs = [strings.slugify(name) for name in names]
+        self.assertEqual(len(set(slugs)), len(names), slugs)
+        # The same name must always give the same slug, and a slug must stay as it is
+        self.assertEqual([strings.slugify(name) for name in names], slugs)
+        self.assertEqual([strings.slugify(slug) for slug in slugs], slugs)
+
+    def test_slugify_keeps_numbers_and_latin_letters(self):
+        for name, slug in (
+            ("1942", "1942"),
+            ("720º", "720"),
+            ("Quake™ 3", "quake-3"),
+            ("Pokémon 3", "pokemon-3"),
+            ("Half-Life 2: Эпизод 1", "half-life-2-1"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(strings.slugify(name), slug)
+
     def test_gtk_safe_urls(self):
         self.assertEqual(strings.gtk_safe_urls("foo bar"), "foo bar")
         self.assertEqual(
