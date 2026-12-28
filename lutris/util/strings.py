@@ -249,7 +249,8 @@ class PlaytimeParts:
         )
 
     def matches(self, hours: float) -> bool:
-        """True if 'hours' is equal to this playtime when rounded to the smallest unit used here"""
+        """True if 'hours' is equal to this playtime when rounded to the smallest unit used,
+        but with allowances for fractional numbers as well."""
         units = [
             (self.minutes, 1 / 60),
             (self.hours, 1),
@@ -260,10 +261,17 @@ class PlaytimeParts:
         ]
         total_hours = self.get_total_hours()
 
-        # if 0 overall, treat as 0 minutes
-        index = next((i for i, (count, _hours) in enumerate(units) if count != 0.0), 0)
-        # A fraction, like in "1.5 hours", can only be compared in a smaller unit
-        while index > 0 and not math.isclose(total_hours / units[index][1], round(total_hours / units[index][1])):
+        def is_whole(total: float, unit_index: int) -> bool:
+            """True if total is a whole number of the unit indicated."""
+            hours_per_unit = units[unit_index][1]
+            return math.isclose(total / hours_per_unit, round(total / hours_per_unit))
+
+        # if 0 overall, select index 0, minutes, and we'll settle for that.
+        index = next((i for i, (count, _hours) in enumerate(units) if count), 0)
+
+        # A fraction, like in "1.5 hours", can only be compared in a smaller unit than its
+        # nominal unit, so we scan to find it; and settle for minutes if we can find nothing better.
+        while index > 0 and not is_whole(total_hours, index):
             index -= 1
 
         unit_hours = units[index][1]
