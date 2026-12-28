@@ -243,7 +243,7 @@ class ImportGameDialog(ModelessDialog):
         label.set_markup("<i>%s</i>" % _("Game already installed in Lutris"))
         label.set_visible(True)
         label = self.description_labels[filename]
-        label.set_markup("<b>%s</b>" % game.name)
+        label.set_markup("<b>%s</b>" % gtk_safe(game.name))
         category = game.platform
         label = self.category_labels[filename]
         label.set_text(category)
@@ -254,7 +254,7 @@ class ImportGameDialog(ModelessDialog):
         label.set_text(checksum)
         label.set_visible(True)
         label = self.description_labels[filename]
-        label.set_markup("<b>%s</b>" % rom_set["name"])
+        label.set_markup("<b>%s</b>" % gtk_safe(rom_set["name"]))
         category = rom_set["category"]["name"]
         label = self.category_labels[filename]
         label.set_text(category)
