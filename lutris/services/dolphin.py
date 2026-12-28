@@ -92,7 +92,9 @@ class DolphinGame(ServiceGame):
         service_game.slug = slugify(name)
         service_game.icon = service_game.get_banner(cache_entry)
 
-        service_game.details = json.dumps({"path": cache_entry["file_path"], "platform": cache_entry["platform"][:-1]})
+        # The number of the platform in the options of the runner
+        platform = "1" if cache_entry["platform"] in ("WiiDisc", "WiiWAD") else "0"
+        service_game.details = json.dumps({"path": cache_entry["file_path"], "platform": platform})
         return service_game
 
     @staticmethod
