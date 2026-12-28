@@ -29,6 +29,10 @@ DATA_TYPES = {
     "dword": REG_DWORD,
 }
 
+# Name of the value that Wine writes as "@", and regedit shows as "(Default)". This isn't a string,
+# since a value can have any name, even "default".
+UNNAMED_VALUE = None
+
 # The quoted name ends at the first unescaped quote followed by "=". Names can contain "=" too.
 VALUE_LINE = re.compile(r"""^"((?:[^"\\]|\\.|"(?!=))*)"=(.*)""")
 
@@ -265,8 +269,8 @@ class WineRegistryKey:
             key, value = match.groups()
             self.subkeys[key] = value
         elif line.startswith("@"):
-            key, value = line.split("=", 1)
-            self.subkeys["default"] = value
+            _key, value = line.split("=", 1)
+            self.subkeys[UNNAMED_VALUE] = value
 
     def add_to_last(self, line):
         try:
@@ -285,7 +289,7 @@ class WineRegistryKey:
             else:
                 content += "#{}={}\n".format(key, value)
         for key, value in self.subkeys.items():
-            if key == "default":
+            if key == UNNAMED_VALUE:
                 key = "@"
             else:
                 key = '"{}"'.format(key)
