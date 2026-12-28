@@ -31,6 +31,7 @@ from lutris.services.base import (
     SERVICE_LOGIN,
     SERVICE_LOGOUT,
     AuthTokenExpiredError,
+    BaseService,
 )
 from lutris.util.jobs import schedule_at_idle
 from lutris.util.library_sync import LOCAL_LIBRARY_SYNCED, LOCAL_LIBRARY_SYNCING
@@ -197,20 +198,23 @@ class OnlineServiceSidebarRow(ServiceSidebarRow):
         displayed_buttons = []
         if self.service.is_launchable():
             displayed_buttons.append(buttons["run"])
-        try:
-            authenticated = self.service.is_authenticated()
-        except Exception as ex:
-            logger.exception("Could not determine whether '%s' is authenticated: %s", self.service.id, ex)
-            authenticated = False
-        if authenticated:
+        if self.is_authenticated():
             displayed_buttons += [buttons["refresh"], buttons["disconnect"]]
         else:
             displayed_buttons += [buttons["connect"]]
         return displayed_buttons
 
+    def is_authenticated(self) -> bool:
+        """True if the service is authenticated; False if we can't tell"""
+        try:
+            return self.service.is_authenticated()
+        except Exception as ex:
+            logger.exception("Could not determine whether '%s' is authenticated: %s", self.service.id, ex)
+            return False
+
     def on_connect_clicked(self, button):
         button.set_sensitive(False)
-        if self.service.is_authenticated():
+        if self.is_authenticated():
             self.service.logout()
         else:
             self.service.login(parent=self.get_root())
@@ -649,6 +653,21 @@ class LutrisSidebar(Gtk.ListBox):
             if row.get_visible():
                 self.select_row(row)
                 return
+
+    def get_online_services(self) -> list[BaseService]:
+        """The enabled services the user can log in to, in the order they are shown"""
+        rows = [self.service_rows[name] for name in self.active_services if name in self.service_rows]
+        return [row.service for row in rows if row.service.online]
+
+    def connect_service(self, service_id: str) -> None:
+        """Selects an online service, where its games will appear, and logs in to it if needed"""
+        if self.is_section_collapsed("service"):
+            self.row_headers["service"].collapsed = False
+            self._on_section_toggle("service", False)
+        self.selected_category = ("service", service_id)
+        row = self.service_rows[service_id]
+        if not row.is_authenticated():
+            row.service.login(parent=self.get_root())
 
     def _filter_func(self, row):
         # Header rows: show if their section has content

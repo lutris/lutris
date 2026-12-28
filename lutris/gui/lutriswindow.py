@@ -45,6 +45,7 @@ from lutris.gui.download_queue import DownloadQueue
 from lutris.gui.views.grid import GameGridView
 from lutris.gui.views.list import GameListView
 from lutris.gui.views.store import GameStore
+from lutris.gui.widgets.contextual_menu import get_menu_item, get_menu_popover
 from lutris.gui.widgets.game_bar import GameBar
 from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
@@ -954,51 +955,34 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.show_overlay(Gtk.Label(label=message, hexpand=True))
 
     def show_splash(self):
-        # The hints on the side sit next to the sidebar, with a bar alongside its list of services
-        side_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=100)
-        side_splash.add_css_class("splash-hints")
-        side_splash.set_halign(Gtk.Align.START)
-        side_splash.set_valign(Gtk.Align.START)
-        add_label = Gtk.Label(label=_("Click the <b>+</b> button to add a game."), use_markup=True, xalign=0.0)
-        add_label.set_margin_start(14)
-        add_label.set_margin_top(6)
-        side_splash.append(add_label)
-        services_box = Gtk.Box(spacing=13)
-        services_box.set_size_request(-1, 156)
-        services_box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        services_box.append(Gtk.Label(label=_("Connect to services."), valign=Gtk.Align.START))
-        side_splash.append(services_box)
-
-        logo = Gtk.Image(file=os.path.join(datapath.get(), "media/logo.svg"), pixel_size=66)
-        welcome_label = Gtk.Label(label=_("Welcome to\n<b>Lutris</b>"), use_markup=True, xalign=0.0)
+        logo = Gtk.Image(file=os.path.join(datapath.get(), "media/logo.svg"), pixel_size=150)
+        welcome_label = Gtk.Label(label=_("Welcome to Lutris"))
         welcome_label.add_css_class("splash-title")
-        welcome_box = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        welcome_box.append(logo)
-        welcome_box.append(welcome_label)
         tagline_label = Gtk.Label(label=_("Play all your games in Linux"))
         tagline_label.add_css_class("splash-tagline")
+        tagline_label.add_css_class("dim-label")
 
-        center_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=30)
-        center_splash.set_halign(Gtk.Align.CENTER)
-        center_splash.set_valign(Gtk.Align.CENTER)
-        center_splash.append(welcome_box)
-        center_splash.append(tagline_label)
-        center_splash.append(
-            Gtk.Label(
-                label=_("Add a game or connect to a service\nto begin using Lutris."),
-                justify=Gtk.Justification.CENTER,
-            )
-        )
+        add_button = Gtk.Button(label=_("Add Game"), action_name="win.add-game")
+        add_button.add_css_class("suggested-action")
+        buttons_box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, homogeneous=True, margin_top=18)
+        buttons_box.append(add_button)
+        store_items = [
+            get_menu_item(service.name, lambda _item, service_id=service.id: self.sidebar.connect_service(service_id))
+            for service in self.sidebar.get_online_services()
+        ]
+        if store_items:
+            buttons_box.append(Gtk.MenuButton(label=_("Connect a Store"), popover=get_menu_popover(store_items)))
 
-        splash_overlay = Gtk.Overlay()
-        splash_overlay.set_overflow(Gtk.Overflow.HIDDEN)
-        splash_overlay.set_hexpand(True)
-        splash_overlay.set_vexpand(True)
-        splash_overlay.set_child(Gtk.Box(hexpand=True, vexpand=True))
-        splash_overlay.add_overlay(side_splash)
-        splash_overlay.add_overlay(center_splash)
-        splash_overlay.is_splash = True
-        self.show_overlay(splash_overlay, Gtk.Align.FILL, Gtk.Align.FILL)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, valign=Gtk.Align.CENTER, hexpand=True)
+        content.append(logo)
+        content.append(welcome_label)
+        content.append(tagline_label)
+        content.append(buttons_box)
+
+        # It scrolls so the buttons can be reached in a very small window
+        splash = Gtk.ScrolledWindow(child=content, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        splash.is_splash = True
+        self.show_overlay(splash)
 
     def is_showing_splash(self):
         if self.blank_overlay.get_visible():
@@ -1415,6 +1399,8 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.on_settings_changed(None, not state, "hide_badges_on_icons")
 
     def on_settings_changed(self, setting_key, new_value, section):
+        if section == "services" and self.is_showing_splash():
+            self.show_splash()  # it lists the enabled services
         if section == "lutris" and setting_key == "hide_text_under_icons":
             self.rebuild_view("grid")
         elif section == "services" and setting_key.endswith("_in_games_view"):
