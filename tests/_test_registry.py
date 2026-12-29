@@ -104,6 +104,23 @@ class TestWineRegistry(TestCase):
             registry = WineRegistry(path)
         self.assertIn("  dd,ee,ff", registry.render())
 
+    def test_keeps_value_named_default(self):
+        content = (
+            "WINE REGISTRY Version 2\n"
+            ";; All keys relative to \\\\User\\\\S-1-5-21\n\n"
+            "#arch=win64\n\n"
+            "[Software\\\\Test] 1700000000\n"
+            '@="unnamed"\n'
+            '"default"="named"\n'
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "user.reg")
+            with open(path, "w", encoding="utf-8") as reg_file:
+                reg_file.write(content)
+            registry = WineRegistry(path)
+        self.assertEqual(registry.query("Software/Test", "default"), "named")
+        self.assertEqual(registry.render(), content)
+
     def test_keeps_value_names_with_equals_sign(self):
         content = (
             "WINE REGISTRY Version 2\n"
