@@ -69,11 +69,13 @@ def async_choices(
     ready: Callable[[], bool],
     invalidate: Callable[[], None] | None = None,
     error_message: str = "Failed to load choices",
+    get_pending: AnyCallable | None = None,
 ) -> Callable[[AnyCallable], AnyCallable]:
     """Decorator that wraps a choices callable with async background loading support.
 
     When the decorated function is called and ready() returns False, starts an AsyncCall to run
-    generate() on a worker thread and returns [] immediately. When the worker completes,
+    generate() on a worker thread and returns immediately; the result is [], or what get_pending()
+    returns for the same arguments, for choices that are known already. When the worker completes,
     register_reload_callback() callbacks are fired on the UI thread so comboboxes can repopulate
     in place. When ready() returns True, calls through to the original function normally.
 
@@ -90,7 +92,7 @@ def async_choices(
                 from lutris.util.jobs import AsyncCall
 
                 AsyncCall(generate, _on_loaded)
-                return []
+                return get_pending(*args, **kwargs) if get_pending else []
             return choices_func(*args, **kwargs)
 
         wrapper._reload_callbacks = []  # type: ignore[attr-defined]

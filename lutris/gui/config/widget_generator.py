@@ -428,12 +428,15 @@ class WidgetGenerator(ABC):
             if isinstance(choices, Mapping):
                 choice_iterable = choices.items()
             if not choice_iterable:
-                if isinstance(choices, (list, tuple)) and choices:
-                    if isinstance(choices[0], str):
+                if isinstance(choices, (list, tuple)):
+                    if not choices:
+                        # Async choices are empty until they are loaded, see below
+                        choice_iterable = []
+                    elif isinstance(choices[0], str):
                         choice_iterable = zip(choices, choices)
                     elif isinstance(choices[0], (list, tuple)) and len(choices[0]) == 2:
                         choice_iterable = choices
-            if not choice_iterable:
+            if choice_iterable is None:
                 raise ValueError(
                     "Choice entries must be list of strings, list of tuple of strings or a dict of strings\n"
                     "Type is %s" % type(choices)
@@ -525,6 +528,9 @@ class WidgetGenerator(ABC):
             widget = dropdown
 
         def get_invalidity_error(key: str):
+            if not valid_choices:
+                return None  # still loading, so we can't tell
+
             v = self.get_setting(key, self.get_default(option))
             if v in valid_choices:
                 return None
@@ -550,6 +556,8 @@ class WidgetGenerator(ABC):
                     # wasn't in the empty list; try again now that the choices are populated.
                     if selected_value:
                         select_value(selected_value)
+                # Only now we know whether the value is available
+                self.update_widgets()
 
             choices_src.register_reload_callback(reload_choices)
 
