@@ -2,8 +2,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lutris\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 16:20+0100\n"
-"PO-Revision-Date: 2026-12-17 11:20+0100\n"
+"POT-Creation-Date: 2026-12-29 15:12+0100\n"
+"PO-Revision-Date: 2026-12-29 16:36+0100\n"
 "Last-Translator: Miguel Barrio Orsikowsky <megamik79@protonmail.com>\n"
 "Language-Team: Spanish <es@li.org>\n"
 "Language: es\n"
@@ -1078,9 +1078,8 @@ msgid "Toggle View"
 msgstr "Alternar vista"
 
 #: share/lutris/ui/lutris-window.ui:229
-#, fuzzy
 msgid "View Options"
-msgstr "Opciones del juego"
+msgstr "Opciones de vista"
 
 #: share/lutris/ui/lutris-window.ui:271
 msgid "Zoom "
@@ -1237,13 +1236,12 @@ msgstr ""
 "{libs}"
 
 #: lutris/exceptions.py:92
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid ""
 "The following libraries could not be downloaded:\n"
 "{libs}"
 msgstr ""
-"Las bibliotecas {arch} siguientes son necesarias pero no están instaladas en "
-"su sistema:\n"
+"No se han podido descargar las siguientes bibliotecas:\n"
 "{libs}"
 
 #: lutris/exceptions.py:115 lutris/exceptions.py:129
@@ -1885,6 +1883,8 @@ msgstr ""
 #: lutris/gui/application.py:271
 msgid "Output game config data as YAML. Use --json to output as JSON instead."
 msgstr ""
+"Mostrar los datos de configuración del juego en formato YAML. Use --json "
+"para mostrarlos en formato JSON en su lugar."
 
 #: lutris/gui/application.py:279
 msgid "Export a game"
@@ -1927,12 +1927,16 @@ msgid ""
 "Specify launch config to use for lutris:rungame/game-identifier and "
 "lutris:rungameid/numerical-id."
 msgstr ""
+"Especificar la configuración de inicio que se usará para lutris:rungame/game-"
+"identifier y lutris:rungameid/numerical-id."
 
 #: lutris/gui/application.py:354
 msgid ""
 "Launch Arguments to forward to game. Arguments are appended after regular "
 "args"
 msgstr ""
+"Argumentos de inicio que se reenviarán al juego. Los argumentos se añaden "
+"después de los argumentos normales"
 
 #: lutris/gui/application.py:362
 msgid "URI to open"
@@ -1943,9 +1947,9 @@ msgid "No installer available."
 msgstr "No hay ningún instalador disponible."
 
 #: lutris/gui/application.py:619
-#, fuzzy, python-format
+#, python-format
 msgid "Game \"%s\" could not be found"
-msgstr "No se ha podido encontrar la clave '%s'."
+msgstr "No se ha podido encontrar el juego \"%s\""
 
 #: lutris/gui/application.py:695
 #, python-format
@@ -3107,11 +3111,11 @@ msgstr "Añadir archivos"
 
 #: lutris/gui/config/widget_generator.py:801
 msgid "Key"
-msgstr ""
+msgstr "Clave"
 
 #: lutris/gui/config/widget_generator.py:801
 msgid "Value"
-msgstr ""
+msgstr "Valor"
 
 #: lutris/gui/dialogs/cache.py:12
 msgid "Download cache configuration"
@@ -3509,28 +3513,26 @@ msgid "Failed to retrieve the runner archive"
 msgstr "No se ha podido recuperar el archivo del ejecutor"
 
 #: lutris/gui/dialogs/set_game_location.py:17
-#, fuzzy
 msgid "Set Game Location"
-msgstr "Establecer ubicación"
+msgstr "Establecer ubicación del juego"
 
 #: lutris/gui/dialogs/set_game_location.py:22
-#, fuzzy
 msgid "Game location:"
-msgstr "Ubicación de los archivos del juego"
+msgstr "Ubicación del juego:"
 
 #: lutris/gui/dialogs/set_game_location.py:40
-#, fuzzy
 msgid "Game is already at location"
-msgstr "Ubicación de los archivos del juego"
+msgstr "El juego ya está en esta ubicación"
 
 #: lutris/gui/dialogs/set_game_location.py:43
-#, fuzzy
 msgid "Move game inside directory"
-msgstr "Directorio del juego"
+msgstr "Mover el juego dentro del directorio"
 
 #: lutris/gui/dialogs/set_game_location.py:48
 msgid "Ex. \"/path/to/game\" -> \"/new/folder\" becomes \"/new/folder/game\""
 msgstr ""
+"Ej. \"/ruta/al/juego\" -> \"/nueva/carpeta\" se convierte en \"/nueva/"
+"carpeta/juego\""
 
 #: lutris/gui/dialogs/set_game_location.py:71
 msgid "Move"
@@ -3927,29 +3929,31 @@ msgstr[1] "Buscar entre %d juegos"
 
 #: lutris/gui/lutriswindow.py:962
 msgid "Click the <b>+</b> button to add a game."
-msgstr ""
+msgstr "Haga clic en el botón <b>+</b> para añadir un juego."
 
 #: lutris/gui/lutriswindow.py:969
-#, fuzzy
 msgid "Connect to services."
-msgstr "Conectarse a lutris.net"
+msgstr "Conéctese a los servicios."
 
 #: lutris/gui/lutriswindow.py:973
 msgid ""
 "Welcome to\n"
 "<b>Lutris</b>"
 msgstr ""
+"Bienvenido a\n"
+"<b>Lutris</b>"
 
 #: lutris/gui/lutriswindow.py:978
-#, fuzzy
 msgid "Play all your games in Linux"
-msgstr "Juegue a todos sus juegos con Lutris"
+msgstr "Juegue a todos sus juegos en Linux"
 
 #: lutris/gui/lutriswindow.py:988
 msgid ""
 "Add a game or connect to a service\n"
 "to begin using Lutris."
 msgstr ""
+"Añada un juego o conéctese a un servicio\n"
+"para empezar a usar Lutris."
 
 #: lutris/gui/lutriswindow.py:1172
 msgid "Unsupported Lutris Version"
@@ -3978,12 +3982,11 @@ msgstr ""
 
 #: lutris/gui/lutriswindow.py:1601
 msgid "Keep a backup of the current installations"
-msgstr ""
+msgstr "Conservar una copia de seguridad de las instalaciones actuales"
 
 #: lutris/gui/lutriswindow.py:1605
-#, fuzzy
 msgid "Update runners?"
-msgstr "Gestionar los ejecutores"
+msgstr "¿Actualizar los ejecutores?"
 
 #: lutris/gui/lutriswindow.py:1607
 #, python-format
@@ -3995,6 +3998,12 @@ msgid ""
 "They replace the current installations, whose folders may contain your "
 "configuration or saved games."
 msgstr ""
+"Hay nuevas versiones disponibles para estos ejecutores:\n"
+"\n"
+"%s\n"
+"\n"
+"Sustituyen a las instalaciones actuales, cuyas carpetas pueden contener su "
+"configuración o sus partidas guardadas."
 
 #: lutris/gui/lutriswindow.py:1671
 msgid ""
@@ -4494,9 +4503,8 @@ msgid "Error in the '%(command)s' installer command: %(error)s"
 msgstr "Error en el comando '%(command)s' del instalador: %(error)s"
 
 #: lutris/installer/interpreter.py:387
-#, fuzzy
 msgid "Downloading libraries"
-msgstr "Descargando archivo"
+msgstr "Descargando bibliotecas"
 
 #: lutris/installer/interpreter.py:414
 #, python-format
@@ -6677,16 +6685,16 @@ msgstr "Usar la configuración predeterminada del controlador Mednafen"
 #: lutris/runners/model.py:148
 msgid "Invalid runner Model 'platforms' must be a list or a dict"
 msgstr ""
+"Modelo de ejecutor no válido: 'platforms' debe ser una lista o un diccionario"
 
 #: lutris/runners/model_validator.py:73
 #, python-brace-format
 msgid "Runner Validation has failed with errors: {}"
-msgstr ""
+msgstr "La validación del ejecutor ha fallado con errores: {}"
 
 #: lutris/runners/model_validator.py:85
-#, fuzzy
 msgid "Runner name cannot be empty"
-msgstr "El ejecutor '%s%s' no se puede desinstalar."
+msgstr "El nombre del ejecutor no puede estar vacío"
 
 #: lutris/runners/model_validator.py:95
 #, python-format
@@ -6694,62 +6702,65 @@ msgid ""
 "Runner name '%s' contains invalid character '%s'.\n"
 "It must only contain characters from the set of [0-9], [a-z] or [_, -]"
 msgstr ""
+"El nombre del ejecutor '%s' contiene el carácter no válido '%s'.\n"
+"Solo puede contener caracteres del conjunto [0-9], [a-z] o [_, -]"
 
 #: lutris/runners/model_validator.py:144 lutris/runners/model_validator.py:235
 #: lutris/runners/model_validator.py:402
 #, python-format
 msgid "Field `%s` must exist"
-msgstr ""
+msgstr "El campo `%s` debe existir"
 
 #: lutris/runners/model_validator.py:151 lutris/runners/model_validator.py:177
 #, python-format
 msgid "Field `%s` must be non-empty"
-msgstr ""
+msgstr "El campo `%s` no puede estar vacío"
 
 #: lutris/runners/model_validator.py:156 lutris/runners/model_validator.py:185
 #, python-format
 msgid "Error `%s` not convertible to string: %s"
-msgstr ""
+msgstr "Error `%s` no convertible a cadena: %s"
 
 #: lutris/runners/model_validator.py:203
 #, python-format
 msgid "Error `%s` not convertible to bool: %s"
-msgstr ""
+msgstr "Error `%s` no convertible a booleano: %s"
 
 #: lutris/runners/model_validator.py:243
 #, python-format
 msgid "`%s` dict must contain at least one string element"
-msgstr ""
+msgstr "El diccionario `%s` debe contener al menos un elemento de tipo cadena"
 
 #: lutris/runners/model_validator.py:252
 #, python-format
 msgid "`%s` dict string entry cannot be empty"
-msgstr ""
+msgstr "La entrada de cadena del diccionario `%s` no puede estar vacía"
 
 #: lutris/runners/model_validator.py:259
 #, python-format
 msgid "`%s` list must contain at least one string element"
-msgstr ""
+msgstr "La lista `%s` debe contener al menos un elemento de tipo cadena"
 
 #: lutris/runners/model_validator.py:268
 #, python-format
 msgid "`%s` list string entry cannot be empty"
-msgstr ""
+msgstr "La entrada de cadena de la lista `%s` no puede estar vacía"
 
 #: lutris/runners/model_validator.py:274
 #, python-format
 msgid "`%s` key must be either a key-value dict or a list of strings"
 msgstr ""
+"La clave `%s` debe ser un diccionario de clave-valor o una lista de cadenas"
 
 #: lutris/runners/model_validator.py:312
 #, python-format
 msgid "Option is missing required key '%s'"
-msgstr ""
+msgstr "A la opción le falta la clave obligatoria '%s'"
 
 #: lutris/runners/model_validator.py:325
 #, python-format
 msgid "'type' key must be set to one of the following: %s"
-msgstr ""
+msgstr "La clave 'type' debe establecerse en uno de los siguientes valores: %s"
 
 #: lutris/runners/model_validator.py:335
 #, python-format
@@ -6759,48 +6770,55 @@ msgid ""
 "`, a list of strings `[\"val1\", \"val2\"]` or a list of string pairs "
 "`[[\"key1\", \"val1\"], [\"key2\", \"val2\"]]`"
 msgstr ""
+"La clave 'choices' es obligatoria para el tipo de widget %s con al menos un "
+"elemento.\n"
+"Ej. Las opciones pueden ser un diccionario `{\"key1\": \"val1\", \"key2\": "
+"\"val2\"}`, una lista de cadenas `[\"val1\", \"val2\"]` o una lista de pares "
+"de cadenas `[[\"key1\", \"val1\"], [\"key2\", \"val2\"]]`"
 
 #: lutris/runners/model_validator.py:349
 #, python-format
 msgid "'%s' key is required for widget type '%s'"
-msgstr ""
+msgstr "La clave '%s' es obligatoria para el tipo de widget '%s'"
 
 #: lutris/runners/model_validator.py:377
 #, python-format
 msgid "`type` key set to label must have non-empty `%s` key"
 msgstr ""
+"La clave `type` establecida como etiqueta debe tener una clave `%s` no vacía"
 
 #: lutris/runners/model_validator.py:410 lutris/runners/model_validator.py:439
 #: lutris/runners/model_validator.py:457
 #, python-format
 msgid "`%s` must be a list"
-msgstr ""
+msgstr "`%s` debe ser una lista"
 
 #: lutris/runners/model_validator.py:414
 #, python-format
 msgid "`%s` list must contain at least one element"
-msgstr ""
+msgstr "La lista `%s` debe contener al menos un elemento"
 
 #: lutris/runners/model_validator.py:420
 #, python-format
 msgid "`%s` require exactly one 'option' for the entry point field: %s"
 msgstr ""
+"`%s` requiere exactamente una 'option' para el campo del punto de entrada: %s"
 
 #: lutris/runners/model_validator.py:466
 #, python-format
 msgid ""
 "`%s` element:%d must contain an 'option' in order to override system option"
 msgstr ""
+"`%s` elemento:%d debe contener una 'option' para anular la opción del sistema"
 
 #: lutris/runners/model_validator.py:486
 #, python-format
 msgid "`%s` must be a dictionary"
-msgstr ""
+msgstr "`%s` debe ser un diccionario"
 
 #: lutris/runners/mupen64plus.py:26 lutris/runners/mupen64plus.py:67
-#, fuzzy
 msgid "As set in Mupen64Plus"
-msgstr "Mupen64Plus"
+msgstr "Según lo establecido en Mupen64Plus"
 
 #: lutris/runners/mupen64plus.py:30
 msgid "Mupen64Plus"
@@ -6820,21 +6838,23 @@ msgstr "Ocultar OSD"
 
 #: lutris/runners/mupen64plus.py:68
 msgid "Rice"
-msgstr ""
+msgstr "Rice"
 
 #: lutris/runners/mupen64plus.py:69
 msgid "Glide64mk2"
-msgstr ""
+msgstr "Glide64mk2"
 
 #: lutris/runners/mupen64plus.py:72
 msgid "Video plugin"
-msgstr ""
+msgstr "Complemento de vídeo"
 
 #: lutris/runners/mupen64plus.py:73
 msgid ""
 "The plugin that renders the graphics. Games can look better with one or the "
 "other."
 msgstr ""
+"El complemento que renderiza los gráficos. Algunos juegos se ven mejor con "
+"uno u otro."
 
 #: lutris/runners/o2em.py:13
 msgid "O2EM"
@@ -7090,9 +7110,9 @@ msgid "The the '%s' runner can't be downloaded."
 msgstr "No se puede descargar el ejecutor '%s'."
 
 #: lutris/runners/runner.py:921
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid "Failed to update {} to {}"
-msgstr "Fallo al extraer {}: {}"
+msgstr "No se ha podido actualizar {} a {}"
 
 #: lutris/runners/runner.py:969
 #, python-brace-format
@@ -8002,6 +8022,10 @@ msgid ""
 "fail to start with %(feature)s. Install the 32-bit Vulkan drivers for your "
 "system, or turn off %(feature)s for those games."
 msgstr ""
+"<b>Advertencia</b> Faltan las bibliotecas de Vulkan de 32 bits, por lo que "
+"los juegos de 32 bits podrían no iniciarse con %(feature)s. Instale los "
+"controladores de Vulkan de 32 bits para su sistema o desactive %(feature)s "
+"para esos juegos."
 
 #: lutris/runners/wine.py:194 lutris/runners/wine.py:401
 msgid "DXVK"
@@ -9119,30 +9143,28 @@ msgstr ""
 "entorno de ejecución cuando está activo."
 
 #: lutris/sysoptions.py:146
-#, fuzzy
 msgid "Runtime"
-msgstr "Actualizaciones del entorno de ejecución"
+msgstr "Entorno de ejecución"
 
 #: lutris/sysoptions.py:148
-#, fuzzy
 msgid "Automatic"
-msgstr "Detectar automáticamente"
+msgstr "Automático"
 
 #: lutris/sysoptions.py:149
 msgid "None (run on the host system)"
-msgstr ""
+msgstr "Ninguno (ejecutar en el sistema anfitrión)"
 
 #: lutris/sysoptions.py:150
 msgid "Steam Linux Runtime 1.0 (scout)"
-msgstr ""
+msgstr "Steam Linux Runtime 1.0 (scout)"
 
 #: lutris/sysoptions.py:151
 msgid "Steam Linux Runtime 3.0 (sniper)"
-msgstr ""
+msgstr "Steam Linux Runtime 3.0 (sniper)"
 
 #: lutris/sysoptions.py:152
 msgid "Steam Linux Runtime 4.0"
-msgstr ""
+msgstr "Steam Linux Runtime 4.0"
 
 #: lutris/sysoptions.py:158
 msgid ""
@@ -9151,16 +9173,19 @@ msgid ""
 "suits older games, including 32-bit ones. Automatic uses the runtime the "
 "runner was built for."
 msgstr ""
+"Ejecutar el juego dentro de un contenedor de Steam Linux Runtime, que "
+"proporciona las bibliotecas que esperan los juegos en lugar de depender de "
+"las de su sistema. Scout es adecuado para juegos más antiguos, incluidos los "
+"de 32 bits. Automático utiliza el entorno de ejecución para el que se creó "
+"el ejecutor."
 
 #: lutris/sysoptions.py:168
-#, fuzzy
 msgid "Additional libraries"
-msgstr "Disquetes adicionales"
+msgstr "Bibliotecas adicionales"
 
 #: lutris/sysoptions.py:169
-#, fuzzy
 msgid "Architectures"
-msgstr "Arquitectura"
+msgstr "Arquitecturas"
 
 #: lutris/sysoptions.py:173
 msgid ""
@@ -9168,6 +9193,10 @@ msgid ""
 "them and makes them available to the game. Give the name the game asks for, "
 "like libpng12.so.0, and the architectures needed: i386, x86_64 or aarch64."
 msgstr ""
+"Bibliotecas que necesita el juego y que el entorno de ejecución no "
+"proporciona. Lutris las descarga y las pone a disposición del juego. Indique "
+"el nombre que pide el juego, como libpng12.so.0, y las arquitecturas "
+"necesarias: i386, x86_64 o aarch64."
 
 #: lutris/sysoptions.py:182
 msgid "Cloud save sync"
