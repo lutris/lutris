@@ -381,14 +381,14 @@ def wineexec(
     winetricks_wine: str = "",
     blocking: bool = False,
     config: LutrisConfig | None = None,
-    include_processes: list | None = None,
-    exclude_processes: list | None = None,
+    include_processes: list[str] | str | None = None,
+    exclude_processes: list[str] | str | None = None,
     disable_runtime: bool = False,
-    env: dict | None = None,
-    overrides=None,
+    env: dict[str, str] | None = None,
+    overrides: dict[str, str] | None = None,
     runner: "wine | None" = None,
     proton_verb: str | None = None,
-):
+) -> str | MonitoredCommand:
     """
     Execute a Wine command.
 
