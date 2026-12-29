@@ -26,3 +26,13 @@ class TestGameSearch(TestCase):
         self.assertTrue(GameSearch("playtime:2h").matches({"playtime": 1.6}))
         self.assertFalse(GameSearch("playtime:2h").matches({"playtime": 1.4}))
         self.assertTrue(GameSearch("playtime:2d").matches({"playtime": 40}))
+
+    def test_runner_name_is_case_insensitive(self):
+        game = {"runner": "zdoom"}
+        for text in ("runner:zdoom", "runner:gzdoom", "runner:GZDoom", "runner:Doom"):
+            with self.subTest(text=text):
+                self.assertTrue(GameSearch(text).matches(game))
+        self.assertTrue(GameSearch('runner:"FS-UAE"').matches({"runner": "fsuae"}))
+
+        self.assertFalse(GameSearch("runner:GZDoom").matches({"runner": "wine"}))
+        self.assertFalse(GameSearch("runner:GZDoom").matches({"runner": None}))
