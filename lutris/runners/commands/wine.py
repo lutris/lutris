@@ -492,26 +492,25 @@ def wineexec(
     baseenv.update(env)
 
     if proton.is_umu_path(wine_path) or proton.is_proton_path(wine_path):
-        if real_executable.lower() in ("msiexec", "msiexec.exe"):
+        if real_executable.casefold() in ("msiexec", "msiexec.exe"):
             # Umu mounts the folder of the program it runs, but it can't tell where the .msi is
             for arg in split_arguments(args):
-                if arg.lower().endswith((".msi", ".msp")) and os.path.isfile(arg):
+                if arg.casefold().endswith((".msi", ".msp")) and os.path.isfile(arg):
                     baseenv.setdefault("STEAM_COMPAT_INSTALL_PATH", os.path.dirname(arg))
                     break
 
-    if proton.is_proton_path(wine_path):
         proton.update_proton_env(wine_path, baseenv)
 
-    command_parameters = []
+    command = []
     if proton.is_proton_path(wine_path):
-        command_parameters.append(proton.get_umu_path())
+        command.append(proton.get_umu_path())
         if winetricks_wine and wine_path not in winetricks_wine and "winetricks" not in args:
-            command_parameters.append("winetricks")
+            command.append("winetricks")
     else:
-        command_parameters.append(wine_path)
+        command.append(wine_path)
     if real_executable:
-        command_parameters.append(real_executable)
-    command_parameters += split_arguments(args)
+        command.append(real_executable)
+    command += split_arguments(args)
 
     runner.prelaunch(executable)
 
@@ -520,9 +519,7 @@ def wineexec(
         # stderr it inherited from us, so a pipe would not reach EOF until wineserver times
         # out, adding seconds to every command.
         with tempfile.TemporaryFile() as stderr_file:
-            stdout, stderr = system.execute_with_error(
-                command_parameters, env=baseenv, cwd=working_dir, stderr_file=stderr_file
-            )
+            stdout, stderr = system.execute_with_error(command, env=baseenv, cwd=working_dir, stderr_file=stderr_file)
         # Blocking commands aren't monitored, so nothing else would report what they said;
         # regedit in particular reports its failures here and still exits 0. This is debug
         # output because umu is very chatty, and only the rare failure is worth reading.
@@ -530,16 +527,16 @@ def wineexec(
             logger.debug("%s: %s", executable or wine_path, line)
         return stdout
 
-    command = MonitoredCommand(
-        command_parameters,
+    monitored_command = MonitoredCommand(
+        command,
         runner=runner,
         env=baseenv,
         cwd=working_dir,
         include_processes=include_processes,
         exclude_processes=exclude_processes,
     )
-    command.start()
-    return command
+    monitored_command.start()
+    return monitored_command
 
 
 # pragma pylint: enable=too-many-locals
