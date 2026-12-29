@@ -491,6 +491,14 @@ def wineexec(
     baseenv.update(wineenv)
     baseenv.update(env)
 
+    if proton.is_umu_path(wine_path) or proton.is_proton_path(wine_path):
+        if real_executable.lower() in ("msiexec", "msiexec.exe"):
+            # Umu mounts the folder of the program it runs, but it can't tell where the .msi is
+            for arg in split_arguments(args):
+                if arg.lower().endswith((".msi", ".msp")) and os.path.isfile(arg):
+                    baseenv.setdefault("STEAM_COMPAT_INSTALL_PATH", os.path.dirname(arg))
+                    break
+
     if proton.is_proton_path(wine_path):
         proton.update_proton_env(wine_path, baseenv)
 
