@@ -93,31 +93,49 @@ def async_choices(
     def decorator(
         choices_func: Callable[DecoratedParams, DecoratedResult],
     ) -> Callable[DecoratedParams, DecoratedResult | list[Any]]:
+        # Widget code and the AsyncCall completion both run on the UI thread.
+        # The worker only runs generate(), never accesses this state.
+        loading = False
+        reload_callbacks: list[Callable[[], None]] = []
+
         @functools.wraps(choices_func)
         def wrapper(*args: DecoratedParams.args, **kwargs: DecoratedParams.kwargs) -> DecoratedResult | list[Any]:
-            if not ready():
-                from lutris.util.jobs import AsyncCall
-
-                AsyncCall(generate, _on_loaded)
+            nonlocal loading
+            if loading:
                 return []
-            return choices_func(*args, **kwargs)
+            if ready():
+                return choices_func(*args, **kwargs)
 
-        wrapper._reload_callbacks = []  # type: ignore[attr-defined]
-        wrapper.register_reload_callback = (  # type: ignore[attr-defined]
-            lambda callback: wrapper._reload_callbacks.append(callback)  # type: ignore[attr-defined]
-        )
+            from lutris.util.jobs import AsyncCall
+
+            AsyncCall(generate, _on_loaded)
+            # Completion is scheduled at idle on the same thread, after this
+            # call returns. If thread creation fails, loading stays false.
+            loading = True
+            return []
+
+        def register_reload_callback(callback: Callable[[], None]) -> None:
+            if loading:
+                reload_callbacks.append(callback)
+
+        wrapper.register_reload_callback = register_reload_callback  # type: ignore[attr-defined]
 
         def _on_loaded(result: Any, error: Any) -> None:
+            nonlocal loading, reload_callbacks
             from lutris.util.log import logger
 
+            # Retire this batch before calling user code. A callback may start
+            # the next load, which must receive its own list of registrations.
+            callbacks = reload_callbacks
+            reload_callbacks = []
+            loading = False
             if error:
                 logger.exception("%s: %s", error_message, error)
             elif result:
                 if invalidate is not None:
                     invalidate()
-                for callback in wrapper._reload_callbacks:  # type: ignore[attr-defined]
+                for callback in callbacks:
                     callback()
-            wrapper._reload_callbacks.clear()  # type: ignore[attr-defined]
 
         return wrapper
 
