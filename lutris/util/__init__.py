@@ -2,6 +2,7 @@
 
 import functools
 from collections.abc import Callable, Mapping
+from threading import Lock
 from typing import Any, Generic, ParamSpec, TypeVar, cast
 
 AnyCallable = Callable[..., Any]
@@ -93,31 +94,65 @@ def async_choices(
     def decorator(
         choices_func: Callable[DecoratedParams, DecoratedResult],
     ) -> Callable[DecoratedParams, DecoratedResult | list[Any]]:
+        lock = Lock()
+        loading = False
+        reload_callbacks: list[Callable[[], None]] = []
+
         @functools.wraps(choices_func)
         def wrapper(*args: DecoratedParams.args, **kwargs: DecoratedParams.kwargs) -> DecoratedResult | list[Any]:
-            if not ready():
+            nonlocal loading
+            with lock:
+                # The cache can start appearing on disk before the worker has
+                # finished writing it. Wait for the worker's completion, and
+                # do not start another generator for the same choices.
+                if loading:
+                    return []
+                start_loading = not ready()
+                if start_loading:
+                    loading = True
+
+            if not start_loading:
+                return choices_func(*args, **kwargs)
+
+            try:
                 from lutris.util.jobs import AsyncCall
 
                 AsyncCall(generate, _on_loaded)
-                return []
-            return choices_func(*args, **kwargs)
+            except Exception:
+                with lock:
+                    loading = False
+                    reload_callbacks.clear()
+                raise
+            return []
 
-        wrapper._reload_callbacks = []  # type: ignore[attr-defined]
-        wrapper.register_reload_callback = (  # type: ignore[attr-defined]
-            lambda callback: wrapper._reload_callbacks.append(callback)  # type: ignore[attr-defined]
-        )
+        def register_reload_callback(callback: Callable[[], None]) -> None:
+            # Widgets call this even when the choices were already available.
+            # In that case there is no completion to release the callback.
+            with lock:
+                if loading:
+                    reload_callbacks.append(callback)
+
+        wrapper.register_reload_callback = register_reload_callback  # type: ignore[attr-defined]
 
         def _on_loaded(result: Any, error: Any) -> None:
+            nonlocal loading
             from lutris.util.log import logger
 
-            if error:
-                logger.exception("%s: %s", error_message, error)
-            elif result:
-                if invalidate is not None:
+            try:
+                if error:
+                    logger.exception("%s: %s", error_message, error)
+                elif result and invalidate is not None:
                     invalidate()
-                for callback in wrapper._reload_callbacks:  # type: ignore[attr-defined]
+            finally:
+                # Release registrations on success or failure, before invoking
+                # callbacks, to allow a callback to start a new load safely.
+                with lock:
+                    callbacks = reload_callbacks.copy()
+                    reload_callbacks.clear()
+                    loading = False
+            if result and not error:
+                for callback in callbacks:
                     callback()
-            wrapper._reload_callbacks.clear()  # type: ignore[attr-defined]
 
         return wrapper
 
