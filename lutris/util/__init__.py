@@ -2,7 +2,6 @@
 
 import functools
 from collections.abc import Callable, Mapping
-from threading import Lock
 from typing import Any, Generic, ParamSpec, TypeVar, cast
 
 AnyCallable = Callable[..., Any]
@@ -94,63 +93,47 @@ def async_choices(
     def decorator(
         choices_func: Callable[DecoratedParams, DecoratedResult],
     ) -> Callable[DecoratedParams, DecoratedResult | list[Any]]:
-        lock = Lock()
+        # Widget code and the AsyncCall completion both run on the UI thread.
+        # The worker only runs generate(), never accesses this state.
         loading = False
         reload_callbacks: list[Callable[[], None]] = []
 
         @functools.wraps(choices_func)
         def wrapper(*args: DecoratedParams.args, **kwargs: DecoratedParams.kwargs) -> DecoratedResult | list[Any]:
             nonlocal loading
-            with lock:
-                # The cache can start appearing on disk before the worker has
-                # finished writing it. Wait for the worker's completion, and
-                # do not start another generator for the same choices.
-                if loading:
-                    return []
-                start_loading = not ready()
-                if start_loading:
-                    loading = True
-
-            if not start_loading:
+            if loading:
+                return []
+            if ready():
                 return choices_func(*args, **kwargs)
 
-            try:
-                from lutris.util.jobs import AsyncCall
+            from lutris.util.jobs import AsyncCall
 
-                AsyncCall(generate, _on_loaded)
-            except Exception:
-                with lock:
-                    loading = False
-                    reload_callbacks.clear()
-                raise
+            AsyncCall(generate, _on_loaded)
+            # Completion is scheduled at idle on the same thread, after this
+            # call returns. If thread creation fails, loading stays false.
+            loading = True
             return []
 
         def register_reload_callback(callback: Callable[[], None]) -> None:
-            # Widgets call this even when the choices were already available.
-            # In that case there is no completion to release the callback.
-            with lock:
-                if loading:
-                    reload_callbacks.append(callback)
+            if loading:
+                reload_callbacks.append(callback)
 
         wrapper.register_reload_callback = register_reload_callback  # type: ignore[attr-defined]
 
         def _on_loaded(result: Any, error: Any) -> None:
-            nonlocal loading
+            nonlocal loading, reload_callbacks
             from lutris.util.log import logger
 
-            try:
-                if error:
-                    logger.exception("%s: %s", error_message, error)
-                elif result and invalidate is not None:
+            # Retire this batch before calling user code. A callback may start
+            # the next load, which must receive its own list of registrations.
+            callbacks = reload_callbacks
+            reload_callbacks = []
+            loading = False
+            if error:
+                logger.exception("%s: %s", error_message, error)
+            elif result:
+                if invalidate is not None:
                     invalidate()
-            finally:
-                # Release registrations on success or failure, before invoking
-                # callbacks, to allow a callback to start a new load safely.
-                with lock:
-                    callbacks = reload_callbacks.copy()
-                    reload_callbacks.clear()
-                    loading = False
-            if result and not error:
                 for callback in callbacks:
                     callback()
 

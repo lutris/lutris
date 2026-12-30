@@ -119,6 +119,35 @@ class TestAsyncChoices(unittest.TestCase):
         gc.collect()
         self.assertIsNone(reference())
 
+    def test_completion_runs_on_the_ui_thread_and_start_failure_is_retryable(self):
+        ui_thread = threading.get_ident()
+        worker_threads = []
+        callback_threads = []
+        ready = threading.Event()
+
+        def generate():
+            worker_threads.append(threading.get_ident())
+            ready.set()
+            return True
+
+        @async_choices(generate, ready.is_set)
+        def choices():
+            return [("label", "value")]
+
+        with patch("lutris.util.jobs.AsyncCall", side_effect=RuntimeError("cannot start thread")):
+            with self.assertRaises(RuntimeError):
+                choices()
+
+        workers = self.record_workers()
+        self.assertEqual(choices(), [])
+        choices.register_reload_callback(lambda: callback_threads.append(threading.get_ident()))
+        self.finish_workers(workers)
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(len(worker_threads), 1)
+        self.assertNotEqual(worker_threads[0], ui_thread)
+        self.assertEqual(callback_threads, [ui_thread])
+        self.assertEqual(choices(), [("label", "value")])
+
     def test_multiple_calls_coalesce_and_notify_each_waiter(self):
         workers = self.record_workers()
         started = threading.Event()
