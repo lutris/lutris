@@ -89,7 +89,9 @@ class TestLaunchParameters(TestCase):
         self.assertNotIn("PROTONPATH", env)
 
     def test_other_runners_run_on_the_host_by_default(self):
-        command, env = self.get_launch_parameters("scummvm", {})
+        # Without a build made for a runtime, whatever the machine running the tests has installed
+        with patch.object(import_runner("scummvm"), "get_current_version", return_value=None):
+            command, env = self.get_launch_parameters("scummvm", {})
         self.assertEqual(command, GAME_COMMAND)
         self.assertNotIn("PROTONPATH", env)
 

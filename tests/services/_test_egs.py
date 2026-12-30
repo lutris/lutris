@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from lutris import settings
 from lutris.config import LutrisConfig, write_game_config
@@ -68,3 +70,30 @@ class TestImportInstalledEGSGames(TestCase):
                     f"namespace%3A{game['service_id']}-item%3A{game['service_id']}?action=launch",
                     config["game"]["args"],
                 )
+
+
+class TestEGSLibraryDetails(TestCase):
+    def test_empty_compatible_apps_is_not_an_editor_resource(self):
+        game = {"title": "Control", "entitlementType": "EXECUTABLE", "releaseInfo": [{"compatibleApps": []}]}
+        self.assertFalse(EpicGamesStoreService.is_editor_resource(game))
+
+    def test_compatible_apps_is_an_editor_resource(self):
+        asset = {"title": "Asset", "entitlementType": "EXECUTABLE", "releaseInfo": [{"compatibleApps": ["UE_5.4"]}]}
+        self.assertTrue(EpicGamesStoreService.is_editor_resource(asset))
+
+    def test_batched_details_repeat_the_id_parameter(self):
+        service = EpicGamesStoreService.__new__(EpicGamesStoreService)
+        service.session = MagicMock()
+        service.session.get.return_value.status_code = 200
+        service.session.get.return_value.json.return_value = {"game": {"title": "Game"}, "dlc": {"title": "DLC"}}
+        records = [
+            {"namespace": "namespace", "catalogItemId": "game"},
+            {"namespace": "namespace", "catalogItemId": "dlc"},
+        ]
+
+        details = service._get_batched_game_details(records)
+
+        self.assertEqual(details, {"game": {"title": "Game"}, "dlc": {"title": "DLC"}})
+        service.session.get.assert_called_once()
+        url = requests.Request("GET", "https://example.com", params=service.session.get.call_args.kwargs["params"])
+        self.assertIn("id=game&id=dlc", url.prepare().url)

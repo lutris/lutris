@@ -200,7 +200,7 @@
           <object class="GtkBox" id="left_header_box">
             <property name="spacing">6</property>
             <child>
-              <object class="GtkButton">
+              <object class="GtkButton" id="add_game_button">
                 <property name="tooltip-text" translatable="yes">Add Game</property>
                 <property name="action-name">win.add-game</property>
                 <property name="icon-name">list-add-symbolic</property>
@@ -214,7 +214,7 @@
             <child>
               <object class="GtkBox">
                 <child>
-                  <object class="GtkButton">
+                  <object class="GtkButton" id="viewtype_button">
                     <property name="tooltip-text" translatable="yes">Toggle View</property>
                     <property name="action-name">win.toggle-viewtype</property>
                     <child>
@@ -226,7 +226,9 @@
                 </child>
                 <child>
                   <object class="GtkMenuButton" id="viewoptions_menubutton">
+                    <property name="tooltip-text" translatable="yes">View Options</property>
                     <property name="popover">view_adjust_menu</property>
+                    <property name="icon-name">pan-down-symbolic</property>
                   </object>
                 </child>
                 <style>

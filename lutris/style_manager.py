@@ -5,14 +5,11 @@ from typing import List, Optional
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk
 
 from lutris import settings
-from lutris.gui.widgets import NotificationSource
 from lutris.util.log import logger
 
 PORTAL_BUS_NAME = "org.freedesktop.portal.Desktop"
 PORTAL_OBJECT_PATH = "/org/freedesktop/portal/desktop"
 PORTAL_SETTINGS_INTERFACE = "org.freedesktop.portal.Settings"
-
-THEME_CHANGED = NotificationSource()
 
 
 def _get_theme_search_dirs() -> List[str]:
@@ -223,7 +220,6 @@ class StyleManager(GObject.Object):
 
         self._is_dark = is_dark
         self.notify("is-dark")
-        THEME_CHANGED.fire()
 
     @property
     def is_dark_by_default(self):

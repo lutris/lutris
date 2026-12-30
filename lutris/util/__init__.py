@@ -2,10 +2,11 @@
 
 import functools
 from collections.abc import Callable, Mapping
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, ParamSpec, TypeVar, cast
 
 AnyCallable = Callable[..., Any]
 DecoratedResult = TypeVar("DecoratedResult")
+DecoratedParams = ParamSpec("DecoratedParams")
 
 
 def selective_merge(base_obj: Any, delta_obj: Mapping[Any, Any]) -> Mapping[Any, Any]:
@@ -21,28 +22,34 @@ def selective_merge(base_obj: Any, delta_obj: Mapping[Any, Any]) -> Mapping[Any,
     return base_obj
 
 
-class cache_single(Generic[DecoratedResult]):
+class cache_single(Generic[DecoratedParams, DecoratedResult]):
     """A simple replacement for lru_cache, with no LRU behavior. This caches
     a single result from a function that has no arguments at all. Exceptions
     are not cached; there's a 'clear_cache()' function on the wrapper like with
     lru_cache to explicitly clear the cache, and a 'refresh()' function to
     replace what it holds."""
 
-    def __init__(self, function: Callable[..., DecoratedResult]):
+    def __init__(self, function: Callable[DecoratedParams, DecoratedResult]):
         functools.update_wrapper(self, function)
         self.function = function
         self.is_cached = False
         self.cached_item = None
 
-    def __call__(self, *args: Any, **kwargs: Any) -> DecoratedResult:
+    def __call__(self, *args: DecoratedParams.args, **kwargs: DecoratedParams.kwargs) -> DecoratedResult:
         if args or kwargs:
             return self.function(*args, **kwargs)
 
         if not self.is_cached:
-            self.cached_item = self.function()
+            self.cached_item = self._call_without_args()
             self.is_cached = True
 
         return cast(DecoratedResult, self.cached_item)
+
+    def _call_without_args(self) -> DecoratedResult:
+        # We only cache calls without arguments. mypy can't know the function accepts none,
+        # since its arguments could all be optional, so we must trust the caller here.
+        function = cast(Callable[[], DecoratedResult], self.function)
+        return function()
 
     def cache_clear(self) -> None:
         self.is_cached = False
@@ -54,7 +61,7 @@ class cache_single(Generic[DecoratedResult]):
         is ready, so a worker thread can refresh a slow function without any other
         thread having to compute it in the meantime."""
         try:
-            item = self.function()
+            item = self._call_without_args()
         except Exception:
             self.cache_clear()
             raise
@@ -69,7 +76,7 @@ def async_choices(
     ready: Callable[[], bool],
     invalidate: Callable[[], None] | None = None,
     error_message: str = "Failed to load choices",
-) -> Callable[[AnyCallable], AnyCallable]:
+) -> Callable[[Callable[DecoratedParams, DecoratedResult]], Callable[DecoratedParams, DecoratedResult | list[Any]]]:
     """Decorator that wraps a choices callable with async background loading support.
 
     When the decorated function is called and ready() returns False, starts an AsyncCall to run
@@ -83,9 +90,11 @@ def async_choices(
     See widget_generator._generate_choice() for how register_reload_callback is used.
     """
 
-    def decorator(choices_func: AnyCallable) -> AnyCallable:
+    def decorator(
+        choices_func: Callable[DecoratedParams, DecoratedResult],
+    ) -> Callable[DecoratedParams, DecoratedResult | list[Any]]:
         @functools.wraps(choices_func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
+        def wrapper(*args: DecoratedParams.args, **kwargs: DecoratedParams.kwargs) -> DecoratedResult | list[Any]:
             if not ready():
                 from lutris.util.jobs import AsyncCall
 

@@ -310,12 +310,12 @@ class EpicGamesStoreService(OnlineService):
         for namespace, item_ids in namespace_groups.items():
             if not namespace:
                 continue
-            # Join all item IDs for this namespace into one request
-            joined_ids = ",".join(item_ids)
+            # Request all item IDs for this namespace at once; the endpoint wants
+            # the ID repeated (id=a&id=b), and finds nothing for "id=a,b".
             response = self.session.get(
                 f"{self.catalog_url}/catalog/api/shared/namespace/{namespace}/bulk/items",
                 params={
-                    "id": joined_ids,
+                    "id": item_ids,
                     "includeDLCDetails": True,
                     "includeMainGameDetails": True,
                     "country": "US",
@@ -348,7 +348,7 @@ class EpicGamesStoreService(OnlineService):
             or "type/format-item" in category_paths
             or any(path.startswith("asset-format") for path in category_paths)
             or "ListingIdentifier" in custom_attributes
-            or any(isinstance(release, dict) and "compatibleApps" in release for release in release_info)
+            or any(isinstance(release, dict) and release.get("compatibleApps") for release in release_info)
         )
 
     def get_library(self) -> list[dict[str, Any]]:

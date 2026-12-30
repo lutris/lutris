@@ -1,7 +1,6 @@
 """Tests for stall detection and retry logic in the download system."""
 
 import threading
-import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -183,9 +182,7 @@ class TestDownloaderRetry(TestCase):
         ]
 
         with patch.object(dl, "_prepare_retry"):
-            with patch("lutris.util.downloader.time") as mock_time:
-                mock_time.monotonic = time.monotonic
-                mock_time.sleep = MagicMock()
+            with patch.object(dl, "_wait_to_retry"):
                 dl.async_download()
 
         assert mock_do.call_count == 3
@@ -199,9 +196,7 @@ class TestDownloaderRetry(TestCase):
         mock_do.side_effect = stall_err
 
         with patch.object(dl, "_prepare_retry"):
-            with patch("lutris.util.downloader.time") as mock_time:
-                mock_time.monotonic = time.monotonic
-                mock_time.sleep = MagicMock()
+            with patch.object(dl, "_wait_to_retry"):
                 dl.async_download()
 
         assert mock_do.call_count == dl.RETRY_ATTEMPTS
@@ -233,9 +228,7 @@ class TestDownloaderRetry(TestCase):
         mock_do.side_effect = [http_err, None]
 
         with patch.object(dl, "_prepare_retry"):
-            with patch("lutris.util.downloader.time") as mock_time:
-                mock_time.monotonic = time.monotonic
-                mock_time.sleep = MagicMock()
+            with patch.object(dl, "_wait_to_retry"):
                 dl.async_download()
 
         assert mock_do.call_count == 2
@@ -252,9 +245,7 @@ class TestDownloaderRetry(TestCase):
         mock_do.side_effect = [http_err, None]
 
         with patch.object(dl, "_prepare_retry"):
-            with patch("lutris.util.downloader.time") as mock_time:
-                mock_time.monotonic = time.monotonic
-                mock_time.sleep = MagicMock()
+            with patch.object(dl, "_wait_to_retry"):
                 dl.async_download()
 
         assert mock_do.call_count == 2
@@ -271,9 +262,7 @@ class TestDownloaderRetry(TestCase):
         mock_do.side_effect = [http_err, None]
 
         with patch.object(dl, "_prepare_retry"):
-            with patch("lutris.util.downloader.time") as mock_time:
-                mock_time.monotonic = time.monotonic
-                mock_time.sleep = MagicMock()
+            with patch.object(dl, "_wait_to_retry"):
                 dl.async_download()
 
         assert mock_do.call_count == 2
