@@ -32,6 +32,7 @@ class FlakyServer(ThreadingHTTPServer):
         self.supports_if_range = True
         self.sent_bytes = 0
         self.cut_after: list[int] = []  # for each request, the number of bytes sent before it is cut off
+        self.last_chunk_delay = 0.0  # seconds before the last 1000 bytes of each response
         self.error_status: int | None = None  # sent instead of the file
         self.requested_offsets: list[int] = []
         self.lock = threading.Lock()
@@ -81,6 +82,10 @@ class FlakyHandler(BaseHTTPRequestHandler):
             self.send_error(416)
             return
         self.send_headers(start, end, is_partial=bool(match))
+        if self.server.last_chunk_delay:
+            self.wfile.write(body[:-1000])
+            time.sleep(self.server.last_chunk_delay)
+            body = body[-1000:]
         self.wfile.write(body)
 
 
@@ -169,6 +174,31 @@ class TestConnectionClosedEarly(DownloadTestCase):
         self.assertEqual(downloader.state, downloader.ERROR)
         offsets = self.server.requested_offsets
         self.assertEqual(len(offsets), len(set(offsets)), "A range was requested again")
+
+
+class TestStallAtTheEnd(DownloadTestCase):
+    """When the last chunk is so slow that it counts as a stall, we still have the entire file"""
+
+    def download_with_slow_end(self, cls=SimpleDownloader, **kwargs):
+        self.server.last_chunk_delay = 0.6
+        downloader = self.make_downloader(cls, **kwargs)
+        downloader.LOW_SPEED_LIMIT = 10**12  # so that any chunk after LOW_SPEED_TIME is a stall
+        downloader.LOW_SPEED_TIME = 0.5
+        self.assert_downloaded(self.download(downloader))
+        self.assertEqual(self.server.sent_bytes, len(self.server.data), "Something was downloaded again")
+
+    def test_simple_download(self):
+        self.download_with_slow_end()
+
+    def test_simple_download_that_can_not_resume(self):
+        self.server.headers = {}
+        self.download_with_slow_end()
+
+    def test_gog_ranges(self):
+        self.download_with_slow_end(GOGDownloader)
+
+    def test_small_gog_file(self):
+        self.download_with_slow_end(GOGDownloader, min_chunk_size=1_000_000)
 
 
 class DiskFile:
@@ -302,6 +332,26 @@ class TestSimpleDownloaderResume(DownloadTestCase):
         downloader.reset()  # This and starting it again is what the retry button does
         self.assert_downloaded(self.download(downloader))
         self.assertEqual(self.server.requested_offsets, [0, 30_000])
+
+    def test_error_after_the_last_byte(self):
+        """Nothing is requested again if the file is already complete"""
+        for use_retry_button in (False, True):
+            with self.subTest(use_retry_button=use_retry_button):
+                self.server.requested_offsets.clear()
+                downloader = self.make_downloader()
+                get_retry_delay = (lambda *_args: None) if use_retry_button else downloader._get_retry_delay
+                with (
+                    patch.object(downloader, "_check_received_size", side_effect=requests.ConnectionError()),
+                    patch.object(downloader, "_get_retry_delay", get_retry_delay),
+                ):
+                    self.download(downloader)
+                if use_retry_button:
+                    self.assertEqual(downloader.state, downloader.ERROR)
+                    downloader.reset()
+                    self.download(downloader)
+                self.assert_downloaded(downloader)
+                self.assertEqual(downloader.check_progress(), 1.0)
+                self.assertEqual(self.server.requested_offsets, [0])
 
     def test_does_not_resume_a_cancelled_download(self):
         downloader = self.make_downloader()

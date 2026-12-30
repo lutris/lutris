@@ -418,7 +418,7 @@ class GOGDownloader(BaseDownloader):
         """
         current_offset = start
         num_failures = 0
-        while True:
+        while current_offset <= end:  # An error after the last byte leaves nothing to request
             attempt_start = current_offset
             try:
                 range_headers = dict(headers)
@@ -549,7 +549,8 @@ class GOGDownloader(BaseDownloader):
                         self.is_reconnecting = False
                         self.downloaded_size += len(chunk)
                         f.write(chunk)
-                        stall_monitor.check(self.downloaded_size)
+                        if self.downloaded_size != self.full_size:  # A slow end is no reason to start over
+                            stall_monitor.check(self.downloaded_size)
                     self.progress_event.set()
 
             self._check_received_size(response, self.downloaded_size)

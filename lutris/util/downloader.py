@@ -549,6 +549,10 @@ class SimpleDownloader(BaseDownloader):
             request_headers = dict(headers)
             if self._resume_info and offset:
                 validator, full_size = self._resume_info
+                if offset == full_size:
+                    # We were interrupted after the last byte, so there is nothing left to request
+                    self.full_size = full_size
+                    return
                 # With If-Range, we get the entire file with status 200 if it has changed
                 request_headers["Range"] = "bytes=%d-" % offset
                 request_headers["If-Range"] = validator
@@ -623,7 +627,8 @@ class SimpleDownloader(BaseDownloader):
                 stream_bytes += len(chunk)
                 self.downloaded_size += len(chunk)
                 self.file_pointer.write(chunk)
-                stall_monitor.check(stream_bytes)
+                if self.downloaded_size != self.full_size:  # A slow end is no reason to start over
+                    stall_monitor.check(stream_bytes)
             self.progress_event.set()
 
     def _prepare_retry(self) -> None:
