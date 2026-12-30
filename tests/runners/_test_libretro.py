@@ -17,6 +17,43 @@ from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
 
+ARCH = "x86_64"
+RETROARCH_VERSION = "1.22.2"
+RETROARCH_BUILD = f"{RETROARCH_VERSION}-{ARCH}"
+RETROARCH_URL = "https://example.com/libretro.tar.gz"
+CORE = "mgba"
+CORE_FILE = "mgba_libretro.so"
+CORE_URL = "https://example.com/libretro-mgba.tar.gz"
+DROPPED_CORE_FILE = "4do_libretro.so"
+NEW_CONTENT = b"new"
+
+
+class ArchiveDelegate(InstallUIDelegate):
+    """Provides locally made archives instead of downloading them"""
+
+    def __init__(self, archives):
+        self.archives = archives
+
+    def download_install_file(self, url, destination):
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        with open(destination, "wb") as archive:
+            archive.write(self.archives[url])
+        return True
+
+
+def make_archive(path, content=NEW_CONTENT):
+    """Return an archive of a single file"""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        file_info = tarfile.TarInfo(path)
+        file_info.size = len(content)
+        archive.addfile(file_info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+def get_version_info(version, url):
+    return {"version": version, "architecture": ARCH, "url": url, "runtime": "steamrt4"}
+
 
 class TestLibretroCoreInfo(unittest.TestCase):
     def setUp(self):
@@ -262,3 +299,71 @@ class TestLibretroCoreInfo(unittest.TestCase):
             with patch("lutris.util.system.remove_folder") as mock_remove_folder:
                 runner.uninstall(version="mgba")
                 mock_remove_folder.assert_called_with(runner.get_core_path("mgba"), None)
+
+    def make_runner_file(self, *path_parts):
+        path = os.path.join(self.retroarch_dir, *path_parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as runner_file:
+            runner_file.write(b"old")
+        return path
+
+    def use_published_builds(self):
+        """Publish a build of RetroArch for a runtime as the default, and a core"""
+        retroarch_info = get_version_info(RETROARCH_VERSION, RETROARCH_URL)
+        builds = {None: retroarch_info, RETROARCH_VERSION: retroarch_info, CORE: get_version_info(CORE, CORE_URL)}
+        for function, side_effect in (
+            ("get_runner_version_from_cache", lambda _name, _version: retroarch_info),
+            ("get_default_runner_version_info", lambda _name, version=None: builds.get(version)),
+        ):
+            patcher = patch("lutris.runners.runner." + function, side_effect=side_effect)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return ArchiveDelegate({RETROARCH_URL: make_archive("libretro/retroarch"), CORE_URL: make_archive(CORE_FILE)})
+
+    def read_runner_file(self, *path_parts):
+        with open(os.path.join(self.retroarch_dir, *path_parts), "rb") as runner_file:
+            return runner_file.read()
+
+    def test_retroarch_update_keeps_the_cores_and_updates_them(self):
+        delegate = self.use_published_builds()
+        for path_parts in (
+            ("retroarch",),
+            ("assets", "ozone.png"),
+            ("cores", CORE_FILE),
+            ("cores", DROPPED_CORE_FILE),
+            ("info", "mgba_libretro.info"),
+        ):
+            self.make_runner_file(*path_parts)
+        runner = libretro()
+        self.assertEqual(runner.get_available_update()["version"], RETROARCH_VERSION)
+
+        backup_path = runner.update(delegate)
+
+        self.assertEqual(sorted(os.listdir(self.retroarch_dir)), [RETROARCH_BUILD, "cores", "info"])
+        self.assertEqual(runner.get_executable(), os.path.join(self.retroarch_dir, RETROARCH_BUILD, "retroarch"))
+        self.assertEqual(sorted(os.listdir(backup_path)), ["assets", "retroarch"])
+        self.assertEqual(self.read_runner_file("cores", CORE_FILE), NEW_CONTENT)
+        # A core that is no longer published stays as it is
+        self.assertEqual(self.read_runner_file("cores", DROPPED_CORE_FILE), b"old")
+        self.assertIsNone(runner.get_available_update())
+
+    def test_cores_made_for_a_runtime_are_installed_with_the_other_cores(self):
+        delegate = self.use_published_builds()
+        self.make_runner_file(RETROARCH_BUILD, "retroarch")
+        callback = MagicMock()
+
+        libretro().install(delegate, CORE, callback)
+
+        self.assertEqual(sorted(os.listdir(self.retroarch_dir)), [RETROARCH_BUILD, "cores"])
+        self.assertEqual(self.read_runner_file("cores", CORE_FILE), NEW_CONTENT)
+        callback.assert_called_once()
+
+    def test_installing_a_core_installs_retroarch_first(self):
+        delegate = self.use_published_builds()
+
+        # Whatever RetroArch the system has, Lutris has none
+        with patch("lutris.runners.runner.Runner.is_installed", return_value=False):
+            libretro().install(delegate, CORE)
+
+        self.assertEqual(self.read_runner_file(RETROARCH_BUILD, "retroarch"), NEW_CONTENT)
+        self.assertEqual(self.read_runner_file("cores", CORE_FILE), NEW_CONTENT)

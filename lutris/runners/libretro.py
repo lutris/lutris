@@ -12,6 +12,7 @@ from gi.repository import GLib
 from lutris import settings
 from lutris.config import LutrisConfig
 from lutris.exceptions import GameConfigError, MissingBiosError, MissingGameExecutableError, UnspecifiedVersionError
+from lutris.runners import RunnerInstallationError
 from lutris.runners.runner import Runner
 from lutris.util import async_choices, cache_single, system
 from lutris.util.libretro import RetroConfig
@@ -54,9 +55,11 @@ BUILD_DIRECTORY_SETTINGS = {
     "cheat_database_path": "database/cht",
     "cursor_directory": "database/cursors",
 }
+CORES_FOLDER = "cores"
+CORE_SUFFIX = "_libretro.so"
 # RetroArch settings for the folders Lutris downloads cores to, with their folder in RETROARCH_DIR.
 MANAGED_DIRECTORY_SETTINGS = {
-    "libretro_directory": "cores",
+    "libretro_directory": CORES_FOLDER,
     "libretro_info_path": "info",
 }
 
@@ -257,6 +260,7 @@ class libretro(Runner):
     runnable_alone = True
     runner_executable = "retroarch/retroarch"
     flatpak_id = "org.libretro.RetroArch"
+    shared_folders = tuple(MANAGED_DIRECTORY_SETTINGS.values())
     # Only get_platform() needs the platforms, and it reads them from the core info itself.
     platform_dict = NotImplemented
 
@@ -314,7 +318,7 @@ class libretro(Runner):
         ~/.config/retroarch/cores) works. Falls back to Lutris's own managed cores folder when the
         config file is missing or doesn't specify a directory.
         """
-        lutris_cores_folder = get_default_config_path("cores")
+        lutris_cores_folder = get_default_config_path(CORES_FOLDER)
         config_file = self.get_config_file()
         if system.path_exists(config_file):
             libretro_directory = RetroConfig(config_file).get("libretro_directory")
@@ -328,9 +332,9 @@ class libretro(Runner):
 
     def get_core_path(self, core):
         """Prefer the configured core, falling back to the copy installed by Lutris."""
-        core_filename = "{}_libretro.so".format(core)
+        core_filename = core + CORE_SUFFIX
         configured = os.path.join(self.get_cores_directory(), core_filename)
-        managed = os.path.join(get_default_config_path("cores"), core_filename)
+        managed = os.path.join(get_default_config_path(CORES_FOLDER), core_filename)
         if not os.path.isfile(configured) and os.path.isfile(managed):
             return managed
         return configured
@@ -363,8 +367,12 @@ class libretro(Runner):
         """
         return True
 
+    def follows_default_version(self):
+        """The versions libretro installs are cores: RetroArch is updated like other runners."""
+        return True
+
     def install(self, install_ui_delegate, version=None, callback=None):
-        captured_super = super()  # super() does not work inside install_core()
+        """Install RetroArch if it is missing, then the core 'version' names, if any."""
 
         def on_installed():
             get_libretro_cores.cache_clear()
@@ -375,18 +383,52 @@ class libretro(Runner):
             if not version:
                 on_installed()
             else:
-                captured_super.install(install_ui_delegate, version, on_installed)
+                self.install_core(install_ui_delegate, version, on_installed)
 
         if not super().is_installed(suppress_allowed=False):
-            captured_super.install(install_ui_delegate, version=None, callback=install_core)
+            self.install_build(install_ui_delegate, callback=install_core)
+        elif version:
+            install_core()
         else:
-            captured_super.install(install_ui_delegate, version, on_installed)
+            self.install_build(install_ui_delegate, callback=on_installed)
+
+    def install_core(self, install_ui_delegate, core, callback=None):
+        """Download a core to the folder every build of RetroArch loads the cores from."""
+        core_info = self.get_downloadable_version(core)
+        self.download_and_extract(
+            core_info["url"],
+            install_ui_delegate=install_ui_delegate,
+            dest=get_default_config_path(CORES_FOLDER),
+            callback=callback,
+        )
+
+    def get_managed_cores(self):
+        """Return the cores installed by Lutris."""
+        cores_path = get_default_config_path(CORES_FOLDER)
+        if not os.path.isdir(cores_path):
+            return []
+        return sorted(name[: -len(CORE_SUFFIX)] for name in os.listdir(cores_path) if name.endswith(CORE_SUFFIX))
+
+    def update(self, install_ui_delegate, backup_legacy=True):
+        """Update RetroArch, then the cores Lutris installed: they are released together."""
+        if not self.get_available_update():
+            return None
+        backup_path = super().update(install_ui_delegate, backup_legacy=backup_legacy)
+        for core in self.get_managed_cores():
+            try:
+                logger.info("Updating the %s core", core)
+                self.install_core(install_ui_delegate, core)
+            except RunnerInstallationError as ex:
+                # Cores come and go; the one that's installed may still do
+                logger.warning("The %s core was not updated: %s", core, ex)
+        get_libretro_cores.cache_clear()
+        return backup_path
 
     def uninstall(self, uninstall_callback: Callable[[], None] | None = None, version: str | None = None) -> None:
         if not version:
             return super().uninstall(uninstall_callback)
 
-        core_so_path = os.path.join(get_default_config_path("cores"), "{}_libretro.so".format(version))
+        core_so_path = os.path.join(get_default_config_path(CORES_FOLDER), version + CORE_SUFFIX)
         if os.path.isfile(core_so_path):
             system.remove_folder(core_so_path, uninstall_callback)
 
