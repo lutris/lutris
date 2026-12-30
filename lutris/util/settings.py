@@ -11,7 +11,9 @@ class SettingsIO:
 
     def __init__(self, config_file: str):
         self.config_file = config_file
-        self.config = configparser.ConfigParser()
+        # Without interpolation a "%" has no special meaning. Values can contain one, like the
+        # name of the selected category or the path of the cache.
+        self.config = configparser.ConfigParser(interpolation=None)
 
         # A notification that fires on each settings change
         self.SETTINGS_CHANGED = NotificationSource()  # called with (setting-key, new-value, section)

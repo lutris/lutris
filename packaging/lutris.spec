@@ -1,7 +1,7 @@
 %global appid net.lutris.Lutris
 
 Name:           lutris
-Version:        0.5.23
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        Video game preservation platform
 
