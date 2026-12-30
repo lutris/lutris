@@ -576,4 +576,5 @@ class EpicGamesStoreService(OnlineService):
             app_id = f"{namespace}%3A{catalog_item_id}%3A{app_name}"
         else:
             app_id = app_name
-        return f"-opengl -SkipBuildPatchPrereq -com.epicgames.launcher://apps/{app_id}?action={action}"
+        # No dash before the link: the new launcher (com.epicgames.eglv2) would ignore it
+        return f"-opengl -SkipBuildPatchPrereq com.epicgames.launcher://apps/{app_id}?action={action}"

@@ -97,3 +97,8 @@ class TestEGSLibraryDetails(TestCase):
         service.session.get.assert_called_once()
         url = requests.Request("GET", "https://example.com", params=service.session.get.call_args.kwargs["params"])
         self.assertIn("id=game&id=dlc", url.prepare().url)
+
+    def test_link_has_no_leading_dash(self):
+        """The new launcher ignores -com.epicgames.launcher://"""
+        args = EpicGamesStoreService.get_launch_arguments("game")
+        self.assertEqual(args.split()[-1], "com.epicgames.launcher://apps/game?action=launch")
