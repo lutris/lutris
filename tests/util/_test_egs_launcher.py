@@ -67,3 +67,17 @@ class TestEGSLauncher(TestCase):
         self.manifests_path.rmdir()
 
         self.assertEqual(list(self.launcher.iter_installed_app_names()), ["game"])
+
+    def test_new_launcher_exe(self):
+        """The path stays below the given prefix path, but uses the real user directory"""
+        prefix = Path(self.launcher.prefix_path)
+        new_exe = Path("drive_c/users/steamuser", EGSLauncher.new_launcher_path)
+        (prefix / new_exe).parent.mkdir(parents=True)
+        (prefix / new_exe).touch()
+        (prefix / "drive_c/users/linked").symlink_to("steamuser")
+        (prefix / "linked-prefix").symlink_to(prefix)
+        launcher = EGSLauncher(str(prefix / "linked-prefix"))
+
+        self.assertEqual(launcher.get_new_launcher_exe(), str(prefix / "linked-prefix" / new_exe))
+        self.write_manifest({"AppName": "game", "MainGameAppName": ""})
+        self.assertIsNone(launcher.get_new_launcher_exe())

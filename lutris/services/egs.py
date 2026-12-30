@@ -11,7 +11,7 @@ from gi.repository import Gio
 
 from lutris import settings
 from lutris.config import LutrisConfig, write_game_config
-from lutris.database.games import add_game, get_game_by_field
+from lutris.database.games import add_game, get_game_by_field, get_games
 from lutris.database.services import ServiceGameCollection
 from lutris.game import Game
 from lutris.gui.widgets.utils import Image, paste_overlay, thumbnail_image
@@ -460,8 +460,24 @@ class EpicGamesStoreService(OnlineService):
         )
         return slug
 
+    @staticmethod
+    def update_config_for_new_launcher(game: Game, new_launcher_exe: str) -> None:
+        """Fix the config of a game that was set up before Epic replaced its launcher in the prefix"""
+        if not game.config:
+            return
+        game_config = game.config.game_level["game"]
+        old_config = dict(game_config)
+        if os.path.basename(game_config.get("exe") or "") == "EpicGamesLauncher.exe":
+            game_config["exe"] = new_launcher_exe
+        if game_config.get("args"):
+            game_config["args"] = game_config["args"].replace("-com.epicgames.launcher://", "com.epicgames.launcher://")
+        if game_config != old_config:
+            logger.info("Updating the config of %s for the new EGS launcher", game.name)
+            # This fires GAME_UPDATED to refresh the path cache; its handlers run on the main thread
+            game.save()
+
     def add_installed_games(self) -> None:
-        """Scan an existing EGS install for games"""
+        """Scan an existing EGS install for games, and update the games set up before Epic replaced its launcher"""
         egs_game = get_game_by_field("epic-games-store", "slug")
         if not egs_game or not egs_game.get("installed"):
             logger.error("EGS is not installed in Lutris")
@@ -479,6 +495,13 @@ class EpicGamesStoreService(OnlineService):
             logger.error("Invalid install of EGS at %s", egs_prefix)
             return
         egs_launcher = EGSLauncher(egs_prefix)
+        new_launcher_exe = egs_launcher.get_new_launcher_exe()
+        if new_launcher_exe:
+            application = Gio.Application.get_default()
+            for db_game in get_games(filters={"directory": egs_directory}):
+                # The UI replaces its game with the saved one, so save the running game if there is one
+                game = application.get_game_by_id(db_game["id"]) if application else Game(db_game["id"])  # type: ignore[attr-defined]
+                self.update_config_for_new_launcher(game, new_launcher_exe)
         installed_slugs = []
         for app_name in egs_launcher.iter_installed_app_names():
             slug = self.install_from_egs(egs_game, app_name)

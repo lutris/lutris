@@ -4,6 +4,7 @@ import glob
 import json
 import os
 from collections.abc import Iterator
+from typing import Optional
 
 from lutris.util.log import logger
 
@@ -12,6 +13,7 @@ class EGSLauncher:
     manifests_paths = "ProgramData/Epic/EpicGamesLauncher/Data/Manifests"
     # The new launcher (com.epicgames.eglv2) is installed per user and removes the manifests above
     installations_path = "AppData/Local/com.epicgames.eglv2/installations.jsonl"
+    new_launcher_path = "AppData/Local/Epic Games/Launcher/EpicGamesLauncher.exe"
 
     def __init__(self, prefix_path):
         self.prefix_path = prefix_path
@@ -23,6 +25,15 @@ class EGSLauncher:
         # still lead to the original one.
         paths = [os.path.join(user_path, path) for user_path in user_paths if not os.path.islink(user_path)]
         return [path for path in paths if os.path.exists(path)]
+
+    def get_new_launcher_exe(self) -> Optional[str]:
+        """Return the path of the new launcher, or None if it hasn't replaced the old one in the prefix"""
+        # The old launcher is in use as long as it has manifests. The executables don't show this: the new
+        # one is installed before it takes over the manifests, and the old one can be left behind.
+        if glob.glob(os.path.join(glob.escape(self.prefix_path), "drive_c", self.manifests_paths, "*.item")):
+            return None
+        paths = self._find_in_user_directories(self.new_launcher_path)
+        return paths[0] if paths else None
 
     def iter_installed_app_names(self) -> Iterator[str]:
         """Yield the app names of the installed base games, for the old and the new launcher; they can repeat"""
