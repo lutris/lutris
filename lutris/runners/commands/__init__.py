@@ -2,12 +2,14 @@
 Exposes registry for task commands
 """
 
-from typing import Any, Callable, TypeAlias
+from typing import Any, Callable, TypeAlias, TypeVar
 
 from lutris.exceptions import LutrisError
 
 RegisteredRunnerTaskDict: TypeAlias = dict[str, Callable[..., Any]]
 REGISTERED_TASK: RegisteredRunnerTaskDict = {}
+
+TaskFunction = TypeVar("TaskFunction", bound=Callable[..., Any])
 
 
 class InvalidRunnerCommandModuleError(LutrisError):
@@ -15,7 +17,7 @@ class InvalidRunnerCommandModuleError(LutrisError):
     `lutris.runners.commands.*` module"""
 
 
-def register_runner_task(func: Callable) -> Callable:
+def register_runner_task(func: TaskFunction) -> TaskFunction:
     """
     Registers a task function associated with a runner to the Registered runner task dict
     The functions must reside inside a module that can be imported as

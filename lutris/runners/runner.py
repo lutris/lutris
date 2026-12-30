@@ -26,11 +26,25 @@ from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError, RunnerInstallationError
 from lutris.util import flatpak, shared_libraries, strings, system
 from lutris.util.extract import ExtractError, extract_archive
+from lutris.util.files import (
+    INSTALL_SECTION,
+    FileChange,
+    compare_file_lists,
+    get_file_list,
+    read_file_list,
+    write_file_list,
+)
 from lutris.util.graphics.gpu import get_gpus
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
 from lutris.util.process import Process
-from lutris.util.steam_runtime import Runtime, is_runtime_available, parse_runtime
+from lutris.util.steam_runtime import (
+    Runtime,
+    get_runtime_command,
+    get_runtime_env,
+    is_runtime_available,
+    parse_runtime,
+)
 
 if TYPE_CHECKING:
     from lutris.api import RunnerVersionDict
@@ -46,6 +60,8 @@ RunnerOptionDict: TypeAlias = dict[str, Any]
 RunDataDict: TypeAlias = dict[str, Any]
 
 LEGACY_BACKUP_SUFFIX = ".backup-"
+# The list of the files of a build, written in its folder when it is installed
+INSTALL_FILE_LIST = ".lutris-files.json"
 LEGACY_BACKUP_TIME_FORMAT = "%Y%m%d-%H%M%S"
 
 
@@ -80,6 +96,8 @@ class Runner:  # pylint: disable=too-many-public-methods
     human_name = ""
     description = ""
     default_runtime = Runtime.HOST
+    # The runtime of the builds installed in versioned folders, when the API has nothing to say about one
+    versioned_build_runtime = Runtime.STEAMRT4
     supports_container_runtime = True
 
     def __init__(self, config: LutrisConfig | None = None):
@@ -156,6 +174,73 @@ class Runner:  # pylint: disable=too-many-public-methods
         if version:
             return self.get_versioned_path(path, version)
         return self.get_legacy_path(path)
+
+    def get_build_dir(self) -> str | None:
+        """Return the folder of the build installed by Lutris that is in use, or None when
+        the runner uses something else (a custom executable, a Flatpak...)."""
+        try:
+            executable = self.get_executable()
+        except MisconfigurationError:
+            return None
+        return os.path.dirname(executable) if system.path_contains(self.directory, executable) else None
+
+    def get_build_dirs(self) -> list[str]:
+        """Return the folders of the builds installed in their own folder"""
+        return [os.path.join(self.directory, version) for version in self.get_installed_versions()]
+
+    def write_install_file_list(self, build_dir: str) -> None:
+        """Record the files of a build that was just installed, so that files added or
+        modified in its folder later can be told apart from it. Builds can come with
+        their file list, which is then the one to go by."""
+        if read_file_list(os.path.join(build_dir, INSTALL_FILE_LIST), INSTALL_SECTION) is not None:
+            return
+        try:
+            write_file_list(
+                os.path.join(build_dir, INSTALL_FILE_LIST), INSTALL_SECTION, build_dir, (INSTALL_FILE_LIST,)
+            )
+        except OSError as ex:
+            logger.warning("Failed to write the file list of %s: %s", build_dir, ex)
+
+    def get_files_changed_since_install(self, build_dir: str) -> list[str]:
+        """Return the files added to a build folder or modified in it since the build was
+        installed. Build folders only hold the build, so there shouldn't be any: these are
+        files the runner should keep elsewhere, and they are lost when the build is deleted."""
+        installed_files = read_file_list(os.path.join(build_dir, INSTALL_FILE_LIST), INSTALL_SECTION)
+        if installed_files is None:
+            return []
+        changes = compare_file_lists(installed_files, get_file_list(build_dir, (INSTALL_FILE_LIST,)))
+        return sorted(changes[FileChange.ADDED] + changes[FileChange.MODIFIED])
+
+    def log_files_changed_since_install(self, build_dir: str) -> None:
+        changed_files = self.get_files_changed_since_install(build_dir)
+        if changed_files:
+            logger.warning(
+                "%s was changed since it was installed, the %s runner keeps files in its build folder: %s",
+                build_dir,
+                self.name,
+                ", ".join(changed_files),
+            )
+
+    def get_legacy_user_files(self) -> dict[str, str]:
+        """Return the user files (configuration, saves, BIOS...) that older versions of Lutris
+        kept in the runner directory, as paths relative to it, mapped to where they belong now.
+
+        The runner directory only holds builds: it is deleted on updates and uninstalls, so
+        runners must keep user files elsewhere."""
+        return {}
+
+    def migrate_legacy_user_files(self) -> None:
+        """Move the user files older versions of Lutris kept in the runner directory to
+        where they belong now; see get_legacy_user_files()."""
+        for name, destination in self.get_legacy_user_files().items():
+            source = os.path.join(self.directory, name)
+            if not os.path.lexists(source):
+                continue
+            logger.info("Moving %s out of the %s runner directory, to %s", name, self.name, destination)
+            try:
+                system.move_without_overwriting(source, destination)
+            except OSError as ex:
+                logger.error("Failed to move %s to %s: %s", source, destination, ex)
 
     def has_legacy_install(self) -> bool:
         """True if a build is installed straight into the runners directory, as was
@@ -597,6 +682,11 @@ class Runner:  # pylint: disable=too-many-public-methods
         command_data = self.get_run_data()
         command: list[str] = command_data.get("command")
         env = (command_data.get("env") or {}).copy()
+        # A build made for a runtime needs it, with or without a game
+        runtime = self.get_runtime()
+        if runtime.is_container:
+            command = get_runtime_command(runtime, command, self.get_library_paths())
+            env.update(get_runtime_env(runtime))
 
         self.prelaunch()
 
@@ -634,10 +724,11 @@ class Runner:  # pylint: disable=too-many-public-methods
         if not version or self.runner_config.get("runner_executable"):
             return self.default_runtime
         version_info = get_runner_version_from_cache(self.name, version)
-        if version_info:
+        # Only the builds made for a runtime have their own folder, so what the API says
+        # about a host build of the same version doesn't apply.
+        if version_info and is_versioned_runner_build(version_info):
             return get_runner_build_runtime(version_info)
-        # Only the builds made for a runtime have their own folder
-        return Runtime.STEAMRT4
+        return self.versioned_build_runtime
 
     def use_runtime(self) -> bool:
         if runtime.RUNTIME_DISABLED:
@@ -772,15 +863,17 @@ class Runner:  # pylint: disable=too-many-public-methods
             else:
                 raise RunnerInstallationError(_("The the '%s' runner can't be downloaded." % self.name))
 
+        build_dir = None
         if is_versioned_runner_build(runner_version_info):
+            build_dir = os.path.join(self.directory, format_runner_version(runner_version_info))
             opts["merge_single"] = True
-            opts["dest"] = os.path.join(self.directory, format_runner_version(runner_version_info))
+            opts["dest"] = build_dir
 
         if "wine" in self.name:
             opts["merge_single"] = True
             opts["dest"] = os.path.join(self.directory, format_runner_version(runner_version_info))
 
-        if self.name == "supermodel":
+        if self.name == "supermodel" and not build_dir:
             opts["merge_single"] = True
             opts["dest"] = os.path.join(settings.RUNNER_DIR, "supermodel")
 
@@ -790,6 +883,8 @@ class Runner:  # pylint: disable=too-many-public-methods
 
         url: str = runner_version_info["url"]
         self.download_and_extract(url, **opts)
+        if build_dir and os.path.isdir(build_dir):
+            self.write_install_file_list(build_dir)
 
     def get_available_update(self) -> RunnerVersionDict | None:
         """Return the default build of the runner if Lutris should replace the installed
@@ -818,6 +913,9 @@ class Runner:  # pylint: disable=too-many-public-methods
             return None
         version = format_runner_version(version_info)
         logger.info("Updating %s to %s", self.name, version)
+        for build_dir in self.get_build_dirs():
+            # The new build doesn't get what the runner kept in the builds it replaces
+            self.log_files_changed_since_install(build_dir)
         self.install(install_ui_delegate, version=str(version_info["version"]))
         if version not in self.get_installed_versions():
             raise RunnerInstallationError(_("Failed to update {} to {}").format(self.human_name, version))
@@ -829,6 +927,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         next to the runner directory as a backup, or sent to the trash.
 
         Returns the path of the backup, if one was made."""
+        self.migrate_legacy_user_files()
         legacy_names = (
             [name for name in os.listdir(self.directory) if name not in self.get_installed_versions()]
             if os.path.isdir(self.directory)
@@ -945,6 +1044,9 @@ class Runner:  # pylint: disable=too-many-public-methods
     def uninstall(self, uninstall_callback: Callable[[], None] | None = None) -> None:
         runner_path = self.directory
         if os.path.isdir(runner_path):
+            self.migrate_legacy_user_files()
+            for build_dir in self.get_build_dirs():
+                self.log_files_changed_since_install(build_dir)
             system.remove_folder(runner_path, completion_function=uninstall_callback)
         elif uninstall_callback:
             uninstall_callback()

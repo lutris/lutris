@@ -48,13 +48,12 @@ from lutris.gui.widgets.game_bar import GameBar
 from lutris.gui.widgets.progress_box import ProgressBox, ProgressInfo
 from lutris.gui.widgets.sidebar import LutrisSidebar, SidebarRow
 from lutris.gui.widgets.stock_icon_image import StockIconImage
-from lutris.gui.widgets.utils import get_widget_children, load_icon_theme, open_uri, set_cursor_by_name
+from lutris.gui.widgets.utils import get_widget_children, keep_square, load_icon_theme, open_uri, set_cursor_by_name
 from lutris.runtime import ComponentUpdater, RunnerUpdater, RuntimeUpdater
 from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
 from lutris.services.base import SERVICE_GAMES_LOADED, SERVICE_LOGIN, SERVICE_LOGOUT
 from lutris.services.lutris import LutrisService, sync_media
-from lutris.style_manager import THEME_CHANGED
 from lutris.util import datapath
 from lutris.util.busy import BUSY_STARTED, BUSY_STOPPED
 from lutris.util.jobs import COMPLETED_IDLE_TASK, AsyncCall, schedule_at_idle
@@ -83,6 +82,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     search_entry: Gtk.SearchEntry = Gtk.Template.Child()
     search_filters_button: Gtk.MenuButton = Gtk.Template.Child()
     search_box: Gtk.Box = Gtk.Template.Child()
+    add_game_button: Gtk.Button = Gtk.Template.Child()
+    viewtype_button: Gtk.Button = Gtk.Template.Child()
+    viewoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
+    mainoptions_menubutton: Gtk.MenuButton = Gtk.Template.Child()
     zoom_adjustment: Gtk.Adjustment = Gtk.Template.Child()
     blank_overlay: Gtk.Box = Gtk.Template.Child()
     viewtype_icon: Gtk.Image = Gtk.Template.Child()
@@ -152,6 +155,15 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             fallback_name="system-search-symbolic",
         )
         self.search_filters_button.set_child(filter_button_image)
+
+        for header_button in (
+            self.add_game_button,
+            self.search_filters_button,
+            self.viewtype_button,
+            self.viewoptions_menubutton,
+            self.mainoptions_menubutton,
+        ):
+            keep_square(header_button)
         self.filter_box_search_name = ""
         self._filter_popover = None
 
@@ -211,7 +223,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         LUTRIS_ACCOUNT_CONNECTED.register(self.on_lutris_account_connected)
         LUTRIS_ACCOUNT_DISCONNECTED.register(self.on_lutris_account_disconnected)
         LOCAL_LIBRARY_UPDATED.register(self.on_local_library_updated)
-        THEME_CHANGED.register(self.on_theme_changed)
 
         # Finally trigger the initialization of the view here
         selected_category = settings.read_setting("selected_category", default="runner:all")
@@ -847,16 +858,41 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.show_overlay(Gtk.Label(label=message, hexpand=True))
 
     def show_splash(self):
-        theme = "dark" if self.application.style_manager.is_dark else "light"
-        side_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/side-%s.svg" % theme))
+        # The hints on the side sit next to the sidebar, with a bar alongside its list of services
+        side_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=100)
+        side_splash.add_css_class("splash-hints")
         side_splash.set_halign(Gtk.Align.START)
         side_splash.set_valign(Gtk.Align.START)
-        side_splash.set_can_shrink(False)
+        add_label = Gtk.Label(label=_("Click the <b>+</b> button to add a game."), use_markup=True, xalign=0.0)
+        add_label.set_margin_start(14)
+        add_label.set_margin_top(6)
+        side_splash.append(add_label)
+        services_box = Gtk.Box(spacing=13)
+        services_box.set_size_request(-1, 156)
+        services_box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        services_box.append(Gtk.Label(label=_("Connect to services."), valign=Gtk.Align.START))
+        side_splash.append(services_box)
 
-        center_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/splash-%s.svg" % theme))
+        logo = Gtk.Image(file=os.path.join(datapath.get(), "media/logo.svg"), pixel_size=66)
+        welcome_label = Gtk.Label(label=_("Welcome to\n<b>Lutris</b>"), use_markup=True, xalign=0.0)
+        welcome_label.add_css_class("splash-title")
+        welcome_box = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        welcome_box.append(logo)
+        welcome_box.append(welcome_label)
+        tagline_label = Gtk.Label(label=_("Play all your games in Linux"))
+        tagline_label.add_css_class("splash-tagline")
+
+        center_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=30)
         center_splash.set_halign(Gtk.Align.CENTER)
         center_splash.set_valign(Gtk.Align.CENTER)
-        center_splash.set_can_shrink(False)
+        center_splash.append(welcome_box)
+        center_splash.append(tagline_label)
+        center_splash.append(
+            Gtk.Label(
+                label=_("Add a game or connect to a service\nto begin using Lutris."),
+                justify=Gtk.Justification.CENTER,
+            )
+        )
 
         splash_overlay = Gtk.Overlay()
         splash_overlay.set_overflow(Gtk.Overflow.HIDDEN)
@@ -872,10 +908,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         if self.blank_overlay.get_visible():
             return any(hasattr(c, "is_splash") for c in get_widget_children(self.blank_overlay))
         return False
-
-    def on_theme_changed(self):
-        if self.is_showing_splash():
-            self.show_splash()
 
     def show_spinner(self):
         # This is inconsistent, but we can't use the blank overlay for the spinner- it

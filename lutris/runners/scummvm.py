@@ -1,5 +1,4 @@
 import os
-import subprocess
 from gettext import gettext as _
 from typing import Any
 
@@ -554,11 +553,8 @@ class scummvm(Runner):
 
     def get_game_list(self) -> list[list[str]]:
         """Return the entire list of games supported by ScummVM."""
-        with subprocess.Popen(
-            self.get_command() + ["--list-games"], stdout=subprocess.PIPE, encoding="utf-8", universal_newlines=True
-        ) as scummvm_process:
-            scumm_output = scummvm_process.communicate()[0]
-            game_list = str.split(scumm_output, "\n")
+        # Allow for a slow first start, for instance as a Flatpak. The list is empty on a timeout.
+        game_list = system.execute(self.get_command() + ["--list-games"], timeout=30).split("\n")
         game_array = []
         game_list_start = False
         for game in game_list:

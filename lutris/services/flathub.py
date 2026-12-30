@@ -57,6 +57,7 @@ class FlathubService(BaseService):
     medias = {"banner": FlathubBanner}
     default_format = "banner"
     api_url = "https://flathub.org/api/v2/collection/category/game"
+    games_per_page = 250
     cache_path = os.path.join(settings.CACHE_DIR, "flathub-library.json")
 
     branch = "stable"
@@ -81,12 +82,22 @@ class FlathubService(BaseService):
             return [flatpak_spawn_abspath, "--host", "flatpak"]
         raise MissingExecutableError(_("No flatpak or flatpak-spawn found"))
 
+    def fetch_games(self):
+        """Return the API info of all the games on Flathub, which are split into pages"""
+        games = []
+        page = total_pages = 1
+        while page <= total_pages:
+            response = requests.get(self.api_url, params={"page": page, "per_page": self.games_per_page}, timeout=5)
+            response.raise_for_status()
+            content = response.json()
+            games += content.get("hits") or []
+            total_pages = content.get("totalPages") or 1
+            page += 1
+        return games
+
     def load(self):
         """Load the available games from Flathub"""
-        response = requests.get(self.api_url, timeout=5)
-        response.raise_for_status()
-        json = response.json()
-        entries = json.get("hits") or []
+        entries = self.fetch_games()
         flathub_games = []
         for game in entries:
             flathub_games.append(FlathubGame.new_from_flathub_game(game))

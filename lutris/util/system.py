@@ -54,7 +54,9 @@ def execute(
         env (dict): Dict of values to add to the current environment
         cwd (str): Working directory
         quiet (bool): Do not display log messages
-        timeout (int): Number of seconds the program is allowed to run, disabled by default
+        timeout (int): Number of seconds the program is allowed to run, disabled by default.
+            After that it is killed, and the output is empty as for any other failure. Set this
+            for programs that only answer a question, since one that hangs would freeze Lutris.
 
     Returns:
         str: stdout output
@@ -80,7 +82,9 @@ def execute_with_error(
         env (dict): Dict of values to add to the current environment
         cwd (str): Working directory
         quiet (bool): Do not display log messages
-        timeout (int): Number of seconds the program is allowed to run, disabled by default
+        timeout (int): Number of seconds the program is allowed to run, disabled by default.
+            After that it is killed, and the output is empty as for any other failure. Set this
+            for programs that only answer a question, since one that hangs would freeze Lutris.
         stderr_file (IO): Binary file to collect stderr in, instead of a pipe; its content is
             still returned. Only required for commands that leave a process behind holding the
             stderr they inherited, since a pipe would not reach EOF until that process exits.
@@ -145,7 +149,13 @@ def _execute(
             cwd=cwd,
             errors="replace",
         ) as command_process:
-            stdout, stderr = command_process.communicate(timeout=timeout)
+            try:
+                stdout, stderr = command_process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # Popen does not stop the process by itself, and leaving the 'with' block waits
+                # for it to exit, however long that takes. So without this, the timeout is useless.
+                command_process.kill()
+                raise
     except (OSError, TypeError) as ex:
         logger.error("Could not run command %s (env: %s): %s", command, env, ex)
         return "", ""
@@ -332,6 +342,8 @@ def get_pid(program: str, multiple: bool = False) -> str | list[str] | None:
     :param bool multiple: If True and multiple instances of the program exist,
         return all of them; if False only return the first one.
     """
+    # This has no timeout on purpose: None would mean that the program is not running, but
+    # SteamRunner.force_stop_game() needs the PID of Steam so that it doesn't kill it.
     pids = execute(["pgrep", program])
     if not pids.strip():
         return None
@@ -355,8 +367,12 @@ def is_process_running(pattern: str, filter_string: str | None = None) -> bool:
     """
     pattern = re.escape(pattern)
     try:
-        result = subprocess.run(["pgrep", "-a", "-f", pattern], capture_output=True, text=True)
+        result = subprocess.run(["pgrep", "-a", "-f", pattern], capture_output=True, text=True, timeout=5)
     except FileNotFoundError:
+        return False
+    except subprocess.TimeoutExpired as ex:
+        # Same answer as without pgrep: we can't tell, so don't claim that it is running
+        logger.error("Unable to look for running processes: %s", ex)
         return False
     if result.returncode != 0:
         return False
@@ -429,6 +445,22 @@ def merge_folders(source: str, destination: str) -> None:
             if not os.path.exists(dst_abspath):
                 os.makedirs(dst_abspath)
             shutil.copy(os.path.join(dirpath, filename), os.path.join(dst_abspath, filename), follow_symlinks=False)
+
+
+def move_without_overwriting(source: str, destination: str) -> None:
+    """Move a file or a folder to 'destination'. Folders are merged into an existing one;
+    a file the destination already has is kept, and the one in 'source' stays where it is."""
+    if os.path.isdir(source) and not os.path.islink(source) and os.path.isdir(destination):
+        for name in os.listdir(source):
+            move_without_overwriting(os.path.join(source, name), os.path.join(destination, name))
+        if not os.listdir(source):
+            os.rmdir(source)
+        return
+    if os.path.lexists(destination):
+        logger.warning("Not moving %s: %s already exists", source, destination)
+        return
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    shutil.move(source, destination)
 
 
 def remove_folder(
@@ -596,7 +628,7 @@ def get_pids_using_file(path: str) -> set[str]:
     if not fuser_path:
         logger.warning("fuser not available, please install psmisc")
         return set()
-    fuser_output = execute([fuser_path, path], quiet=True)
+    fuser_output = execute([fuser_path, path], quiet=True, timeout=10)
     return set(fuser_output.split())
 
 
@@ -687,8 +719,10 @@ def update_desktop_icons() -> None:
     Other desktop manager icon cache commands must be added here if needed
     """
     if can_find_executable("gtk-update-icon-cache"):
-        execute(["gtk-update-icon-cache", "-tf", os.path.join(GLib.get_user_data_dir(), "icons/hicolor")], quiet=True)
-        execute(["gtk-update-icon-cache", "-tf", os.path.join(settings.RUNTIME_DIR, "icons/hicolor")], quiet=True)
+        for data_dir in (GLib.get_user_data_dir(), settings.RUNTIME_DIR):
+            icon_dir = os.path.join(data_dir, "icons/hicolor")
+            # Large icon folders can take a while, and an outdated cache is only a cosmetic problem
+            execute(["gtk-update-icon-cache", "-tf", icon_dir], quiet=True, timeout=30)
 
 
 def get_disk_size(path: str) -> int:
@@ -710,10 +744,11 @@ def get_disk_size(path: str) -> int:
 def get_locale_list() -> list[str]:
     """Return list of available locales"""
     try:
-        with subprocess.Popen(["locale", "-a"], stdout=subprocess.PIPE) as locale_getter:
-            output = locale_getter.communicate()
-        locales = output[0].decode("ASCII").split()  # locale names use only ascii characters
-    except FileNotFoundError:
+        completed = subprocess.run(["locale", "-a"], stdout=subprocess.PIPE, timeout=5)
+        locales = completed.stdout.decode("ASCII").split()  # locale names use only ascii characters
+    except (FileNotFoundError, subprocess.TimeoutExpired) as ex:
+        # Offer at least the locale in use, so that the user can still select it
+        logger.warning("Unable to list the available locales: %s", ex)
         lang = os.environ.get("LANG", "")
         if lang:
             locales = [lang]
@@ -758,9 +793,16 @@ def find_mount_point(path: str) -> str:
 
 
 def set_keyboard_layout(layout: str) -> None:
+    """Set the keyboard layout of the X server, like 'setxkbmap <layout> -print | xkbcomp - $DISPLAY'.
+    The two commands run one after the other, so that each can have its own timeout."""
     setxkbmap_command = ["setxkbmap", "-model", "pc101", layout, "-print"]
     xkbcomp_command = ["xkbcomp", "-", os.environ.get("DISPLAY", ":0")]
-    with subprocess.Popen(xkbcomp_command, stdin=subprocess.PIPE) as xkbcomp:
-        with subprocess.Popen(setxkbmap_command, env=os.environ, stdout=xkbcomp.stdin) as setxkbmap:
-            setxkbmap.communicate()
-            xkbcomp.communicate()
+    keymap = execute(setxkbmap_command, timeout=5)
+    if not keymap:
+        logger.error("Unable to get the '%s' keyboard layout from setxkbmap", layout)
+        return
+    try:
+        # execute() strips the output, so put back the newline that ends the keymap
+        subprocess.run(xkbcomp_command, input=keymap + "\n", text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        logger.error("Unable to set the keyboard layout: %s", ex)

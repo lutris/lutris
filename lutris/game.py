@@ -7,7 +7,6 @@ import re
 import shlex
 import shutil
 import signal
-import subprocess
 import time
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any, cast
@@ -1137,8 +1136,7 @@ class Game:
 
         # The layout is only changed on X11 (see configure_game), so only reset it there
         if self.runner.system_config.get("use_us_layout") and is_display_x11():
-            with subprocess.Popen(["setxkbmap"], env=os.environ) as setxkbmap:
-                setxkbmap.communicate()
+            system.execute(["setxkbmap"], timeout=5)
 
         # Clear Discord Client Status
         if settings.read_setting("discord_rpc") == "True" and self.discord_id:

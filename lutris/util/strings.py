@@ -249,25 +249,33 @@ class PlaytimeParts:
         )
 
     def matches(self, hours: float) -> bool:
+        """True if 'hours' is equal to this playtime when rounded to the smallest unit used,
+        but with allowances for fractional numbers as well."""
+        units = [
+            (self.minutes, 1 / 60),
+            (self.hours, 1),
+            (self.days, 24),
+            (self.weeks, 24 * 7),
+            (self.months, 24 * 30),
+            (self.years, 24 * 365),
+        ]
         total_hours = self.get_total_hours()
-        if self.minutes != 0.0:
-            return math.isclose(total_hours * 60, round(hours * 60, 0))
-        if self.hours != 0.0:
-            return math.isclose(total_hours, round(hours, 0))
-        if self.days != 0.0:
-            return math.isclose(total_hours / 24, round(hours / 24, 0))
-        if self.weeks != 0.0:
-            hours_per_week = 24 * 7
-            return math.isclose(total_hours / hours_per_week, round(hours / hours_per_week, 0))
-        if self.months != 0.0:
-            hours_per_month = 24 * 30
-            return math.isclose(total_hours / hours_per_month, round(hours / hours_per_month, 0))
-        if self.years != 0.0:
-            hours_per_year = 24 * 365
-            return math.isclose(total_hours / hours_per_year, round(hours / hours_per_year, 0))
 
-        # if 0 overall, treat as 0 minutes
-        return math.isclose(total_hours * 60, round(hours * 60, 0))
+        def is_whole(total: float, unit_index: int) -> bool:
+            """True if total is a whole number of the unit indicated."""
+            hours_per_unit = units[unit_index][1]
+            return math.isclose(total / hours_per_unit, round(total / hours_per_unit))
+
+        # if 0 overall, select index 0, minutes, and we'll settle for that.
+        index = next((i for i, (count, _hours) in enumerate(units) if count), 0)
+
+        # A fraction, like in "1.5 hours", can only be compared in a smaller unit than its
+        # nominal unit, so we scan to find it; and settle for minutes if we can find nothing better.
+        while index > 0 and not is_whole(total_hours, index):
+            index -= 1
+
+        unit_hours = units[index][1]
+        return round(total_hours / unit_hours) == round(hours / unit_hours)
 
     def add_part(self, num: float, unit: str) -> bool:
         # This function works out how many hours are meant by some

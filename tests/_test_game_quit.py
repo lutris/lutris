@@ -29,14 +29,14 @@ class TestKeyboardLayoutReset(TestCase):
             self.addCleanup(mock_patch.stop)
 
     def quit_game(self, is_x11):
-        with patch("lutris.game.is_display_x11", return_value=is_x11), patch("lutris.game.subprocess.Popen") as popen:
+        with patch("lutris.game.is_display_x11", return_value=is_x11), patch("lutris.game.system.execute") as execute:
             self.game.on_game_quit()
-        return popen
+        return execute
 
     def test_layout_is_reset_on_x11(self):
-        popen = self.quit_game(is_x11=True)
-        self.assertEqual(popen.call_args.args[0], ["setxkbmap"])
+        execute = self.quit_game(is_x11=True)
+        self.assertEqual(execute.call_args.args[0], ["setxkbmap"])
 
     def test_layout_is_left_alone_elsewhere(self):
-        popen = self.quit_game(is_x11=False)
-        popen.assert_not_called()
+        execute = self.quit_game(is_x11=False)
+        execute.assert_not_called()

@@ -7,7 +7,7 @@ import abc
 import enum
 import os
 import subprocess
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 try:
     from dbus.exceptions import DBusException
@@ -16,14 +16,12 @@ try:
 except ImportError:
     DBUS_AVAILABLE = False
 
-from gi.repository import Gdk, GLib, Gio, Gtk
+from gi.repository import Gdk, GLib, Gio
 
 from lutris.util import cache_single
 from lutris.settings import DEFAULT_RESOLUTION_HEIGHT, DEFAULT_RESOLUTION_WIDTH
 from lutris.util.log import logger
-
-if TYPE_CHECKING:
-    from lutris.gui.application import LutrisApplication
+from lutris.util.suspend_inhibitor import SuspendInhibitor
 
 
 def get_default_dpi() -> int:
@@ -225,11 +223,10 @@ def get_desktop_environment() -> DesktopEnvironment | None:
 
 
 def _get_command_output(command: list[str]) -> bytes | None:
-    """Some rogue function that gives no shit about residing in the correct module"""
+    """Some rogue function that gives no shit about residing in the correct module.
+    Raises TimeoutExpired if the command hangs."""
     try:
-        return subprocess.Popen(  # pylint: disable=consider-using-with
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, close_fds=True
-        ).communicate()[0]
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=5).stdout
     except FileNotFoundError:
         logger.error("Unable to run command, %s not found", command[0])
 
@@ -239,17 +236,20 @@ def _get_command_output(command: list[str]) -> bytes | None:
 def is_compositing_enabled() -> bool:
     """Checks whether compositing is currently disabled or enabled.
     Returns True for enabled, False for disabled or if we didn't recognize
-    the compositor.
+    the compositor, or if it doesn't answer.
     """
 
     desktop_environment = get_desktop_environment()
-    if desktop_environment in _compositor_commands_by_de:
-        command_set = _compositor_commands_by_de[desktop_environment]
-        return _check_compositor_active(command_set)
+    try:
+        if desktop_environment in _compositor_commands_by_de:
+            command_set = _compositor_commands_by_de[desktop_environment]
+            return _check_compositor_active(command_set)
 
-    for command_set in _non_de_compositor_commands:
-        if _check_compositor_active(command_set):
-            return True
+        for command_set in _non_de_compositor_commands:
+            if _check_compositor_active(command_set):
+                return True
+    except subprocess.TimeoutExpired as ex:
+        logger.error("Unable to check if compositing is enabled: %s", ex)
 
     # No compositor detected
     return False
@@ -280,6 +280,8 @@ def _get_compositor_commands() -> tuple[list[str] | None, list[str] | None, bool
     """Returns the commands to enable/disable compositing on the current
     desktop environment as a 3-tuple: start command, stop-command and
     a flag to indicate if we need to run the commands in the background.
+
+    Raises TimeoutExpired if a check hangs, so that "no compositor" is not cached in that case.
     """
     desktop_environment = get_desktop_environment()
     command_set = None
@@ -330,10 +332,15 @@ def disable_compositing() -> None:
     compositing_enabled = is_compositing_enabled()
     if any(_COMPOSITING_DISABLED_STACK):
         compositing_enabled = False
+    stop_compositor = None
+    if compositing_enabled:
+        try:
+            _, stop_compositor, background = _get_compositor_commands()
+        except subprocess.TimeoutExpired as ex:
+            # Compositing stays on, so enable_compositing() must not start a second compositor
+            logger.error("Unable to find out how to disable compositing: %s", ex)
+            compositing_enabled = False
     _COMPOSITING_DISABLED_STACK.append(compositing_enabled)
-    if not compositing_enabled:
-        return
-    _, stop_compositor, background = _get_compositor_commands()
     if stop_compositor:
         _run_command(*stop_compositor, run_in_background=background)
 
@@ -354,36 +361,33 @@ def enable_compositing() -> None:
 
 
 class DBusScreenSaverInhibitor:
-    """Inhibit and uninhibit the suspend using DBus.
+    """Keeps the screen on and the computer awake while a game is running.
 
-    It will use the Gtk.Application's inhibit and uninhibit methods to
-    prevent the computer from going to sleep.
-
-    For enviroments which don't support either org.freedesktop.ScreenSaver or
-    org.gnome.ScreenSaver interfaces one can declare a DBus interface which
-    requires the Inhibit() and UnInhibit() methods to be exposed."""
+    This is separate from SuspendInhibitor on purpose: that one can let the desktop lock while it
+    prevents suspending, which is what downloads need. Games need the screen on as well, and GTK
+    doesn't achieve that on every desktop. For those, one can declare a D-Bus interface which
+    requires the Inhibit() and UnInhibit() methods to be exposed. Without one, or if it fails,
+    this falls back to a SuspendInhibitor that also keeps the screen on."""
 
     def __init__(self) -> None:
         self.proxy: Any = None
-        self._used_gtk_fallback = False
 
     def set_dbus_iface(self, name: str, path: str, interface: str, bus_type: Gio.BusType = Gio.BusType.SESSION) -> None:
-        """Sets a dbus proxy to be used instead of Gtk.Application methods, this
+        """Sets a dbus proxy to be used instead of the SuspendInhibitor, this
         method can raise an exception."""
         self.proxy = Gio.DBusProxy.new_for_bus_sync(
             bus_type, Gio.DBusProxyFlags.NONE, None, name, path, interface, None
         )
 
-    def inhibit(self, game_name: str) -> int | None:
-        """Inhibit suspend.
-        Returns a cookie that must be passed to the corresponding uninhibit() call.
-        If an error occurs, None is returned instead."""
+    def inhibit(self, game_name: str) -> int | SuspendInhibitor:
+        """Inhibit the screensaver and suspend.
+        Returns a cookie that must be passed to the corresponding uninhibit() call: a number
+        from D-Bus, or the SuspendInhibitor if that is used."""
         reason = "Running game: %s" % game_name
-        self._used_gtk_fallback = False
 
         if self.proxy:
             try:
-                cookie = self.proxy.Inhibit("(ss)", "Lutris", reason)
+                cookie: int = self.proxy.Inhibit("(ss)", "Lutris", reason)
                 if cookie:
                     return cookie
                 # D-Bus call succeeded but returned no cookie
@@ -391,40 +395,25 @@ class DBusScreenSaverInhibitor:
             except Exception as ex:
                 logger.warning("Failed to inhibit screensaver via D-Bus, falling back to GTK: %s", ex)
 
-        # GTK fallback
-        app: "LutrisApplication" = Gio.Application.get_default()
+        # One for each game, as several can run at the same time
+        suspend_inhibitor = SuspendInhibitor(reason, keep_screen_on=True)
+        suspend_inhibitor.start()
+        return suspend_inhibitor
 
-        window = app.window
-        flags = Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.IDLE
-        cookie = app.inhibit(window, flags, reason)
-
-        # Gtk.Application.inhibit returns 0 if there was an error.
-        if cookie == 0:
-            return None
-
-        self._used_gtk_fallback = True
-        return cookie
-
-    def uninhibit(self, cookie: int | None) -> None:
-        """Uninhibit suspend.
-        Takes a cookie as returned by inhibit. If cookie is None, no action is taken."""
-        if not cookie:
+    def uninhibit(self, cookie: int | SuspendInhibitor) -> None:
+        """Undo a call of inhibit(). Takes the cookie it returned."""
+        if isinstance(cookie, SuspendInhibitor):
+            cookie.stop()
             return
 
-        if self.proxy and not self._used_gtk_fallback:
-            try:
-                self.proxy.UnInhibit("(u)", cookie)
-                return
-            except Exception as ex:
-                logger.warning("Failed to uninhibit screensaver via D-Bus: %s", ex)
-
-        # GTK fallback
-        app: "LutrisApplication" = Gio.Application.get_default()
-        app.uninhibit(cookie)
+        try:
+            self.proxy.UnInhibit("(u)", cookie)
+        except Exception as ex:
+            logger.warning("Failed to uninhibit screensaver via D-Bus: %s", ex)
 
 
 def _get_suspend_inhibitor() -> DBusScreenSaverInhibitor:
-    """Return the appropriate suspend inhibitor instance.
+    """Return the inhibitor for running games, set up for the current desktop.
     If the required interface isn't available, it will default to GTK's
     implementation."""
     desktop_environment = get_desktop_environment()

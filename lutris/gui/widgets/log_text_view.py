@@ -18,32 +18,53 @@ class LogTextView(Gtk.TextView):
         self.set_cursor_visible(False)
         self.set_monospace(True)
         self.set_left_margin(10)
-        self.scroll_max = 0
         self.set_wrap_mode(wrap_mode)
         self.add_css_class("lutris-logview")
 
         self.mark = self.create_new_mark(self.props.buffer.get_start_iter())
 
-        self._autoscroll_adj_handler = None
+        # We stay scrolled to the bottom as text is added, unless the user scrolls up;
+        # scrolling back down to the bottom resumes this.
+        self._is_at_bottom = True
+        self._autoscroll_adjustment: Gtk.Adjustment | None = None
+        self._autoscroll_handler_ids: list[int] = []
         if autoscroll:
-            self.connect("notify::vadjustment", self._on_vadjustment_changed)
-            adj = self.get_vadjustment()
-            if adj:
-                self._autoscroll_adj_handler = adj.connect("changed", self.autoscroll)
+            # A ScrolledWindow replaces the adjustment the TextView starts with, so we
+            # must follow it to whichever adjustment is current.
+            self.connect("notify::vadjustment", self._on_vadjustment_notify)
+            self._connect_autoscroll_adjustment()
 
-    def _on_vadjustment_changed(self, *_args):
-        adj = self.get_vadjustment()
-        if adj and not self._autoscroll_adj_handler:
-            self._autoscroll_adj_handler = adj.connect("changed", self.autoscroll)
+    def _on_vadjustment_notify(self, *_args: Any) -> None:
+        self._connect_autoscroll_adjustment()
 
-    def autoscroll(self, *args: Any) -> None:  # pylint: disable=unused-argument
-        adj = self.get_vadjustment()
-        if adj:
-            if adj.get_value() == self.scroll_max or self.scroll_max == 0:
-                adj.set_value(adj.get_upper() - adj.get_page_size())
-                self.scroll_max = adj.get_value()
-            else:
-                self.scroll_max = adj.get_upper() - adj.get_page_size()
+    def _connect_autoscroll_adjustment(self) -> None:
+        adjustment = self.get_vadjustment()
+        if adjustment is self._autoscroll_adjustment:
+            return
+
+        if self._autoscroll_adjustment:
+            for handler_id in self._autoscroll_handler_ids:
+                self._autoscroll_adjustment.disconnect(handler_id)
+        self._autoscroll_handler_ids = []
+        self._autoscroll_adjustment = adjustment
+
+        if adjustment:
+            self._autoscroll_handler_ids = [
+                adjustment.connect("changed", self._on_adjustment_changed),
+                adjustment.connect("value-changed", self._on_adjustment_value_changed),
+            ]
+
+    def _on_adjustment_changed(self, adjustment: Gtk.Adjustment) -> None:
+        """Called when the text or the view's size changes; this keeps us at the
+        bottom if we were there before."""
+        if self._is_at_bottom:
+            adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+
+    def _on_adjustment_value_changed(self, adjustment: Gtk.Adjustment) -> None:
+        """Called when the view scrolls, whether the user or we did it; this records
+        whether we are at the bottom, so we know whether to stay there."""
+        bottom = adjustment.get_upper() - adjustment.get_page_size()
+        self._is_at_bottom = adjustment.get_value() >= bottom - 1
 
     def create_new_mark(self, buffer_iter: Gtk.TextIter) -> Gtk.TextMark:
         return self.props.buffer.create_mark(None, buffer_iter, True)

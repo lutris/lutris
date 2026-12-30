@@ -8,6 +8,15 @@
   background-color: rgb(255, 199, 116);
 }
 
+/* Some themes (Breeze among them) leave the header bar's children with no
+   gap between them, so buttons touch the window icon and each other. This
+   is the spacing GTK's own theme uses, so it changes nothing there. */
+headerbar > windowhandle > box,
+headerbar > windowhandle > box > box.start,
+headerbar > windowhandle > box > box.end {
+  border-spacing: 6px;
+}
+
 button.sidebar-btn {
   padding: 2px;
   margin: 0;
@@ -72,6 +81,22 @@ button.sidebar-btn {
 	min-height: 0px;
 	min-width: 0px;
 	border-radius: 0px;
+}
+
+.splash-hints {
+  opacity: 0.7;
+}
+
+.splash-hints separator {
+  background-color: currentColor;
+}
+
+.splash-title {
+  font-size: 2em;
+}
+
+.splash-tagline {
+  font-size: 1.3em;
 }
 
 .smallcheckbox label {
