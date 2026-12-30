@@ -69,6 +69,7 @@ python3 -m pip install --no-compile --break-system-packages --target="$TARGET" \
     evdev \
     lxml \
     pillow \
+    cryptography \
     pypresence \
     PyYAML \
     requests \

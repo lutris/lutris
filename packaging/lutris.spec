@@ -29,6 +29,7 @@ BuildRequires:  gettext
 Requires:       python3-gobject
 Requires:       python3-PyYAML
 Requires:       python3-requests
+Requires:       python3-cryptography
 Requires:       python3-dbus
 Requires:       python3-evdev
 Requires:       python3-distro
