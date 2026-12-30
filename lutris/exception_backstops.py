@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterable
 from functools import wraps
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 from gi.repository import GLib, GObject, Gtk
 
@@ -12,9 +12,14 @@ if TYPE_CHECKING:
     from lutris.game import Game
 
 AnyCallable = Callable[..., Any]
+WatchedParams = ParamSpec("WatchedParams")
+WatchedResult = TypeVar("WatchedResult")
+GameStopResult = TypeVar("GameStopResult")
 
 
-def watch_game_errors(game_stop_result: Any, game: "Game | None" = None) -> Callable[[AnyCallable], AnyCallable]:
+def watch_game_errors(
+    game_stop_result: GameStopResult, game: "Game | None" = None
+) -> Callable[[Callable[WatchedParams, WatchedResult]], Callable[WatchedParams, WatchedResult | GameStopResult]]:
     """Decorator used to catch exceptions and send events instead of propagating them normally.
     If 'game_stop_result' is not None, and the decorated function returns that, this will
     send game-stop and make the game stopped as well. This simplifies handling cancellation.
@@ -26,11 +31,13 @@ def watch_game_errors(game_stop_result: Any, game: "Game | None" = None) -> Call
     """
     captured_game = game
 
-    def inner_decorator(function: AnyCallable) -> AnyCallable:
+    def inner_decorator(
+        function: Callable[WatchedParams, WatchedResult],
+    ) -> Callable[WatchedParams, WatchedResult | GameStopResult]:
         @wraps(function)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
+        def wrapper(*args: WatchedParams.args, **kwargs: WatchedParams.kwargs) -> WatchedResult | GameStopResult:
             """Catch all exceptions and emit an event."""
-            game = captured_game if captured_game else args[0]
+            game: Any = captured_game if captured_game else args[0]
 
             try:
                 result = function(*args, **kwargs)
@@ -44,7 +51,7 @@ def watch_game_errors(game_stop_result: Any, game: "Game | None" = None) -> Call
                 game.signal_error(ex)
                 return game_stop_result
 
-        return cast(AnyCallable, wrapper)
+        return wrapper
 
     return inner_decorator
 

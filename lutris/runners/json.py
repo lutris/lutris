@@ -39,6 +39,15 @@ class JsonRunner(ModelRunner):
         return self.json_path
 
 
+def get_json_runner_path(runner_name: str) -> Path | None:
+    """Return the path of the JSON definition of a runner, for runner classes built on one."""
+    for json_dir in JSON_RUNNER_DIRS:
+        json_path = json_dir / f"{runner_name}.json"
+        if json_path.exists():
+            return json_path
+    return None
+
+
 def load_json_runners_from_dir(json_dir: Path) -> dict[Any, Any]:
     if not json_dir.is_dir():
         return {}

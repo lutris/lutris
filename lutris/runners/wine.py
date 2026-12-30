@@ -180,6 +180,21 @@ def _get_simple_vulkan_support_error(option_key: str, config: LutrisConfig, feat
     return None
 
 
+def _get_32_bit_vulkan_warning(option_key: str, config: LutrisConfig, feature: str) -> str | None:
+    if config.runner_config.get(option_key) and LINUX_SYSTEM.is_32_bit_vulkan_missing():
+        return _(
+            "<b>Warning</b> The 32-bit Vulkan libraries are missing, so 32-bit games may fail to start "
+            "with %(feature)s. Install the 32-bit Vulkan drivers for your system, or turn off %(feature)s "
+            "for those games."
+        ) % {"feature": feature}
+    return None
+
+
+def _get_dxvk_warnings(option_key: str, config: LutrisConfig) -> str | None:
+    warnings = [w for w in (_get_dxvk_warning(), _get_32_bit_vulkan_warning(option_key, config, _("DXVK"))) if w]
+    return "\n\n".join(warnings) or None
+
+
 def _get_dxvk_version_warning(_option_key: str, config: LutrisConfig) -> str | None:
     if os.environ.get("LUTRIS_NO_VKQUERY"):
         return None
@@ -382,7 +397,7 @@ class wine(Runner):
             "label": _("Enable DXVK"),
             "type": "bool",
             "default": True,
-            "warning": _get_dxvk_warning,
+            "warning": _get_dxvk_warnings,
             "error": lambda k, c: _get_simple_vulkan_support_error(k, c, _("DXVK")),
             "active": True,
             "help": _(
@@ -410,6 +425,7 @@ class wine(Runner):
             "label": _("Enable VKD3D"),
             "type": "bool",
             "visible": _is_pre_proton,
+            "warning": lambda k, c: _get_32_bit_vulkan_warning(k, c, _("VKD3D")),
             "error": lambda k, c: _get_simple_vulkan_support_error(k, c, _("VKD3D")),
             "default": True,
             "active": True,
@@ -1541,6 +1557,8 @@ class wine(Runner):
         if using_dxvk:
             # Set this to 1 to enable access to more RAM for 32-bit applications
             launch_info["env"]["WINE_LARGE_ADDRESS_AWARE"] = "1"
+            if LINUX_SYSTEM.is_32_bit_vulkan_missing():
+                logger.warning("The 32-bit Vulkan libraries are missing; 32-bit games may fail to start with DXVK")
 
         if not game_exe or not system.path_exists(game_exe):
             raise MissingGameExecutableError(filename=game_exe)

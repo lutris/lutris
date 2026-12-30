@@ -49,6 +49,12 @@ class GameStore(GObject.Object):
         if old_id != new_id:
             self._items_by_id.pop(old_id, None)
             self._items_by_id[new_id] = item
+        if changed:
+            # The views copy item properties into their widgets only when a
+            # cell is bound; signal a change so the row is re-bound.
+            found, position = self.list_store.find(item)
+            if found:
+                self.list_store.items_changed(position, 1, 1)
         return changed
 
     def add_game(self, db_game) -> None:

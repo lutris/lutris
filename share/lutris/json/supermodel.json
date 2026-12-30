@@ -7,7 +7,6 @@
     "env": {
         "SDL_VIDEODRIVER": "x11"
     },
-    "working_dir": "runner",
     "game_options": [
         {
             "option": "main_file",

@@ -161,9 +161,11 @@ class InstallerFileBox(Gtk.Box):
         box.append(source_box)
 
         aux_info = self.installer_file.auxiliary_info
+        # These labels are short, so they don't wrap; a wrapping label in GTK 4 can be
+        # squeezed down to a single character's width by the expanding widget beside it.
         if aux_info:
-            source_box.append(InstallerLabel(aux_info))
-        source_box.append(InstallerLabel(_("Source:")))
+            source_box.append(Gtk.Label(label=aux_info, margin_end=12))
+        source_box.append(Gtk.Label(label=_("Source:"), margin_end=12))
         combobox = self.get_combobox()
         source_box.append(combobox)
         return box

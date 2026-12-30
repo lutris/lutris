@@ -56,7 +56,7 @@ class LaunchUIDelegate(Delegate):
         """
         return {}  # primary game
 
-    def wait_for_component_updates(self, game: Game, on_ready: Callable[[], None]) -> None:
+    def wait_for_component_updates(self, game: Game, on_ready: Callable[[], object]) -> None:
         """Defer the launch until any in-progress Lutris component downloads
         complete. Launching while runtime/wine components are being installed
         can crash games or corrupt their Wine prefix (see issue #6702).
@@ -185,7 +185,7 @@ class DialogLaunchUIDelegate(LaunchUIDelegate):
 
         return True
 
-    def wait_for_component_updates(self, game: Game, on_ready: Callable[[], None]) -> None:
+    def wait_for_component_updates(self, game: Game, on_ready: Callable[[], object]) -> None:
         from lutris.gui.lutriswindow import LutrisWindow  # noqa: PLC0415
 
         window = cast(LutrisWindow, self)

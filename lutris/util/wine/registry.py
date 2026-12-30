@@ -29,6 +29,13 @@ DATA_TYPES = {
     "dword": REG_DWORD,
 }
 
+# Name of the value that Wine writes as "@", and regedit shows as "(Default)". This isn't a string,
+# since a value can have any name, even "default".
+UNNAMED_VALUE = None
+
+# The quoted name ends at the first unescaped quote followed by "=". Names can contain "=" too.
+VALUE_LINE = re.compile(r"""^"((?:[^"\\]|\\.|"(?!=))*)"=(.*)""")
+
 
 class WindowsFileTime:
     """Utility class to deal with Windows FILETIME structures.
@@ -255,17 +262,15 @@ class WineRegistryKey:
         if line.startswith("#"):
             self.add_meta(line)
         elif line.startswith('"'):
-            try:
-                key, value = re.split(re.compile(r"(?<![^\\]\\\")="), line, maxsplit=1)
-            except ValueError as ex:
+            match = VALUE_LINE.match(line)
+            if not match:
                 logger.error("Unable to parse line %s", line)
-                logger.exception(ex)
                 return
-            key = key[1:-1]
+            key, value = match.groups()
             self.subkeys[key] = value
         elif line.startswith("@"):
-            key, value = line.split("=", 1)
-            self.subkeys["default"] = value
+            _key, value = line.split("=", 1)
+            self.subkeys[UNNAMED_VALUE] = value
 
     def add_to_last(self, line):
         try:
@@ -284,7 +289,7 @@ class WineRegistryKey:
             else:
                 content += "#{}={}\n".format(key, value)
         for key, value in self.subkeys.items():
-            if key == "default":
+            if key == UNNAMED_VALUE:
                 key = "@"
             else:
                 key = '"{}"'.format(key)

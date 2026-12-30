@@ -142,6 +142,19 @@ class DownloadProgress:
                 self._data["updated_at"] = time.time()
                 self._save()
 
+    def split_range(self, start: int, end: int, next_offset: int) -> None:
+        """Record that only the first part of a range has been downloaded, up to but not
+        including next_offset. The rest becomes a range of its own, so only that is left to do."""
+        if not start < next_offset <= end:
+            return
+        with self._lock:
+            total = self._data.get("total_ranges", [])
+            if [start, end] not in total:
+                return
+            index = total.index([start, end])
+            total[index : index + 1] = [[start, next_offset - 1], [next_offset, end]]
+            self.mark_range_complete(start, next_offset - 1)
+
     # ------------------------------------------------------------------
     # Query helpers
     # ------------------------------------------------------------------
