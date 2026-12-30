@@ -33,8 +33,9 @@ class TestImportInstalledEGSGames(TestCase):
             name="Epic Games Store",
             slug="epic-games-store",
             runner="wine",
-            directory=str(self.prefix / "drive_c" / "Epic Games"),
+            directory=str(self.prefix),
             configpath=configpath,
+            installed=1,
         )
 
     def test_empty_parent_base_game_is_imported_once_and_dlc_is_not_imported(self):
@@ -70,6 +71,19 @@ class TestImportInstalledEGSGames(TestCase):
                     f"namespace%3A{game['service_id']}-item%3A{game['service_id']}?action=launch",
                     config["game"]["args"],
                 )
+
+    def test_nothing_is_imported_when_the_launcher_is_uninstalled(self):
+        """Uninstalling the EGS entry keeps its directory, but not its runner and config"""
+        egs_game = games.get_game_by_field("epic-games-store", "slug")
+        games.add_or_update(id=egs_game["id"], installed=0, runner="")
+        EGSGame.new_from_api({"appName": "game", "title": "Game", "namespace": "n", "catalogItemId": "i"}).save()
+        manifest = {"AppName": "game", "MainGameAppName": ""}
+        (self.manifests_path / "game.item").write_text(json.dumps(manifest), encoding="utf-8")
+
+        with patch("lutris.services.egs.sync_media"):
+            EpicGamesStoreService().add_installed_games()
+
+        self.assertEqual(games.get_games(filters={"service": "egs"}), [])
 
 
 class TestEGSLibraryDetails(TestCase):

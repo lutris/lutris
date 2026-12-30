@@ -426,9 +426,8 @@ class EpicGamesStoreService(OnlineService):
             egs_games.append(egs_game)
         return egs_games
 
-    def install_from_egs(self, egs_game: dict[str, Any], manifest: dict[str, Any]) -> Optional[str]:
+    def install_from_egs(self, egs_game: dict[str, Any], app_name: str) -> Optional[str]:
         """Create a new Lutris game based on an existing EGS install"""
-        app_name = manifest["AppName"]
         logger.debug("Installing EGS game %s", app_name)
         service_game = ServiceGameCollection.get_game("egs", app_name)
         if not service_game:
@@ -464,7 +463,7 @@ class EpicGamesStoreService(OnlineService):
     def add_installed_games(self) -> None:
         """Scan an existing EGS install for games"""
         egs_game = get_game_by_field("epic-games-store", "slug")
-        if not egs_game:
+        if not egs_game or not egs_game.get("installed"):
             logger.error("EGS is not installed in Lutris")
             return
 
@@ -473,24 +472,16 @@ class EpicGamesStoreService(OnlineService):
             logger.error("EGS install has no directory; cannot scan for games.")
             return
 
-        # Find the Wine prefix root: look for "drive_c" in the path
-        assert isinstance(egs_directory, str)
-        drive_c_index = egs_directory.find("drive_c")
-        if drive_c_index == -1:
-            logger.error(
-                "Could not determine Wine prefix from EGS directory '%s' (expected 'drive_c' in path).",
-                egs_directory,
-            )
-            return
-        egs_prefix = egs_directory[:drive_c_index].rstrip("/\\")
+        # The directory is the prefix itself, or a path below its drive_c
+        egs_prefix = egs_directory.split("drive_c")[0]
         logger.info("EGS detected in %s", egs_prefix)
         if not system.path_exists(os.path.join(egs_prefix, "drive_c")):
             logger.error("Invalid install of EGS at %s", egs_prefix)
             return
         egs_launcher = EGSLauncher(egs_prefix)
         installed_slugs = []
-        for manifest in egs_launcher.iter_manifests():
-            slug = self.install_from_egs(egs_game, manifest)
+        for app_name in egs_launcher.iter_installed_app_names():
+            slug = self.install_from_egs(egs_game, app_name)
             if slug:
                 installed_slugs.append(slug)
         sync_media(installed_slugs)
