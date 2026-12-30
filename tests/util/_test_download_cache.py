@@ -89,6 +89,12 @@ class TestUpdateCacheLock(TestCase):
         update_cache_lock(self.tmp_file, CacheState.DOWNLOADED)
         assert get_cache_state(self.tmp_file) == CacheState.DOWNLOADED
 
+    def test_update_damaged_lock_does_not_raise(self):
+        lock = Path(self.tmp_file + ".cache_lock")
+        lock.write_text("[]")
+        update_cache_lock(self.tmp_file, CacheState.DOWNLOADED)
+        self.assertEqual(lock.read_text(), "[]")
+
     def test_updates_timestamp(self):
         create_cache_lock(self.tmp_file, CacheState.DOWNLOADING)
         lock_path = self.tmp_file + ".cache_lock"
@@ -193,6 +199,32 @@ class TestIsSafeToDelete(TestCase):
         """Failed installations less than 7 days old should be preserved."""
         create_cache_lock(self.tmp_file, CacheState.FAILED)
         assert is_safe_to_delete(self.tmp_file) is False
+
+    def test_invalid_lock_is_not_safe(self):
+        lock = Path(self.tmp_file + ".cache_lock")
+        for data in (b"{", b"[]", b"null", b'{"state":"unexpected"}', b"\xff"):
+            with self.subTest(data=data):
+                lock.write_bytes(data)
+                self.assertIsNone(get_cache_state(self.tmp_file))
+                self.assertFalse(is_safe_to_delete(self.tmp_file))
+
+    def test_unreadable_existing_lock_is_not_safe(self):
+        create_cache_lock(self.tmp_file)
+        with patch.object(download_cache, "_read_cache_lock", side_effect=PermissionError("unreadable")):
+            self.assertFalse(is_safe_to_delete(self.tmp_file))
+
+    def test_invalid_failed_timestamp_is_not_safe(self):
+        lock = Path(self.tmp_file + ".cache_lock")
+        for updated_at in (None, "yesterday", True, 0, float("nan"), float("inf"), time.time() + 86400):
+            with self.subTest(updated_at=updated_at):
+                lock.write_text(json.dumps({"state": "failed", "updated_at": updated_at}))
+                self.assertFalse(is_safe_to_delete(self.tmp_file))
+        lock.write_text(json.dumps({"state": "failed"}))
+        self.assertFalse(is_safe_to_delete(self.tmp_file))
+
+    def test_dangling_lock_link_is_not_safe(self):
+        Path(self.tmp_file + ".cache_lock").symlink_to(self.tmp_path / "missing")
+        self.assertFalse(is_safe_to_delete(self.tmp_file))
 
     def test_failed_old_is_safe(self):
         """Failed installations older than 7 days can be cleaned."""
@@ -365,6 +397,14 @@ class TestSweepInstallerCache(TestCase):
         self.add_download("failed-long-ago", CacheState.FAILED, days_old=8)
         download_cache.sweep_installer_cache()
         self.assertEqual(os.listdir(self.cache), [])
+
+    def test_damaged_lock_does_not_remove_download(self):
+        download = self.add_download("damaged-lock", CacheState.DOWNLOADING)
+        lock = Path(str(download) + ".cache_lock")
+        lock.write_text("{")  # A writer/process can leave a truncated lock.
+        download_cache.sweep_installer_cache()
+        self.assertEqual(download.read_text(), "installer")
+        self.assertEqual(lock.read_text(), "{")
 
     def test_downloads_in_use_or_kept_for_a_retry_stay(self):
         downloading = self.add_download("downloading", CacheState.DOWNLOADING)

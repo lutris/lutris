@@ -38,6 +38,15 @@ def _lock_path(file_path: str) -> str:
     return file_path + ".cache_lock"
 
 
+def _read_cache_lock(lock_file: str) -> dict[str, object]:
+    """Read lock metadata, rejecting JSON values that are not lock objects."""
+    with open(lock_file, "r", encoding="utf-8") as f:
+        lock_data = json.load(f)
+    if not isinstance(lock_data, dict):
+        raise ValueError("Cache lock is not a JSON object")
+    return lock_data
+
+
 def create_cache_lock(file_path: str, state: CacheState = CacheState.DOWNLOADING) -> None:
     """Create a cache lock file to protect a download from premature deletion.
 
@@ -71,14 +80,13 @@ def update_cache_lock(file_path: str, state: CacheState) -> None:
     lock_file = _lock_path(file_path)
     try:
         lock_data = {}
-        if os.path.exists(lock_file):
-            with open(lock_file, "r", encoding="utf-8") as f:
-                lock_data = json.load(f)
+        if os.path.lexists(lock_file):
+            lock_data = _read_cache_lock(lock_file)
         lock_data["state"] = state.value
         lock_data["updated_at"] = time.time()
         with open(lock_file, "w", encoding="utf-8") as f:
             json.dump(lock_data, f, indent=2)
-    except (OSError, json.JSONDecodeError) as ex:
+    except (OSError, ValueError) as ex:
         logger.warning("Failed to update cache lock for %s: %s", file_path, ex)
 
 
@@ -92,13 +100,12 @@ def get_cache_state(file_path: str) -> CacheState | None:
         The CacheState if a lock exists, None otherwise.
     """
     lock_file = _lock_path(file_path)
-    if not os.path.exists(lock_file):
-        return None
     try:
-        with open(lock_file, "r", encoding="utf-8") as f:
-            lock_data = json.load(f)
+        lock_data = _read_cache_lock(lock_file)
         return CacheState(lock_data.get("state", "downloading"))
-    except (OSError, json.JSONDecodeError, ValueError) as ex:
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as ex:
         logger.warning("Failed to read cache lock for %s: %s", file_path, ex)
         return None
 
@@ -121,7 +128,7 @@ def is_safe_to_delete(file_path: str) -> bool:
     """Check if a cached file is safe to delete.
 
     A file is safe to delete if:
-    - No cache lock exists (legacy behavior, always safe)
+    - No cache lock exists (legacy behavior)
     - The cache lock state is INSTALLED (installation succeeded)
     - The cache lock is older than 7 days and in FAILED state (stale)
 
@@ -130,6 +137,7 @@ def is_safe_to_delete(file_path: str) -> bool:
     - State is DOWNLOADED (download complete, waiting for install)
     - State is INSTALLING (installation in progress)
     - State is FAILED and less than 7 days old (preserve for retry)
+    - The cache lock exists but cannot be read or its state/expiry is invalid
 
     Args:
         file_path: Path to the cached file.
@@ -137,11 +145,17 @@ def is_safe_to_delete(file_path: str) -> bool:
     Returns:
         True if the file can be safely deleted, False otherwise.
     """
-    state = get_cache_state(file_path)
-
-    # No lock = legacy behavior, allow deletion
-    if state is None:
-        return True
+    lock_file = _lock_path(file_path)
+    try:
+        lock_data = _read_cache_lock(lock_file)
+        state = CacheState(lock_data.get("state", "downloading"))
+    except FileNotFoundError:
+        # A missing lock is legacy behavior. A dangling lock link, however,
+        # is existing but unreadable metadata, so keep the download.
+        return not os.path.lexists(lock_file)
+    except (OSError, ValueError) as ex:
+        logger.warning("Cache protection: preserving %s because its lock could not be read: %s", file_path, ex)
+        return False
 
     # Installation succeeded, safe to clean up
     if state == CacheState.INSTALLED:
@@ -156,41 +170,31 @@ def is_safe_to_delete(file_path: str) -> bool:
         )
         return False
 
-    # Downloaded but not yet installed - preserve
-    if state == CacheState.DOWNLOADED:
-        logger.info(
-            "Cache protection: preserving downloaded file %s for installation",
-            os.path.basename(file_path),
-        )
-        return False
-
-    # Failed installation - preserve for 7 days for retry
+    # Failed installation - preserve for 7 days for retry. A broken or
+    # missing timestamp is not proof that the cached file is old enough.
     if state == CacheState.FAILED:
-        lock_file = _lock_path(file_path)
-        try:
-            with open(lock_file, "r", encoding="utf-8") as f:
-                lock_data = json.load(f)
-            updated_at = lock_data.get("updated_at", 0)
-            days_old = (time.time() - updated_at) / 86400
-            if days_old < 7:
-                logger.info(
-                    "Cache protection: preserving failed install file %s (%.1f days old, expires in %.1f days)",
-                    os.path.basename(file_path),
-                    days_old,
-                    7 - days_old,
-                )
-                return False
+        updated_at = lock_data.get("updated_at")
+        now = time.time()
+        if isinstance(updated_at, bool) or not isinstance(updated_at, (int, float)) or not 0 < updated_at <= now:
+            logger.warning("Cache protection: preserving %s because its lock timestamp is invalid", file_path)
+            return False
+        days_old = (now - updated_at) / 86400
+        if days_old < 7:
             logger.info(
-                "Cache protection: allowing cleanup of stale failed file %s (%.1f days old)",
+                "Cache protection: preserving failed install file %s (%.1f days old, expires in %.1f days)",
                 os.path.basename(file_path),
                 days_old,
+                7 - days_old,
             )
-        except (OSError, json.JSONDecodeError):
-            pass
+            return False
+        logger.info(
+            "Cache protection: allowing cleanup of stale failed file %s (%.1f days old)",
+            os.path.basename(file_path),
+            days_old,
+        )
         return True
 
-    # Unknown state - allow deletion
-    return True
+    return False
 
 
 def safe_delete_folder(folder_path: str) -> bool:
