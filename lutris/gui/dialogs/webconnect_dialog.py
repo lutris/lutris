@@ -58,7 +58,7 @@ class WebConnectDialog(ModalDialog):
 
         proxy_uri = os.environ.get("http_proxy") or get_system_proxy(service.login_url)
         if proxy_uri:
-            proxy = WebKit.NetworkProxySettings.new(proxy_uri)
+            proxy = WebKit.NetworkProxySettings.new(proxy_uri, None)
             self.network_session.set_proxy_settings(WebKit.NetworkProxyMode.CUSTOM, proxy)
         cookie_manager = self.network_session.get_cookie_manager()
         cookie_manager.set_persistent_storage(
@@ -122,7 +122,7 @@ class WebConnectDialog(ModalDialog):
             url = widget.get_uri()
             if url in self.service.scripts:
                 script = self.service.scripts[url]
-                widget.run_javascript(script, None, None)
+                widget.evaluate_javascript(script, -1, None, None, None, None, None)
                 return True
             if self.service.is_login_complete(url):
                 if self.service.requires_login_page:
@@ -143,7 +143,7 @@ class WebConnectDialog(ModalDialog):
     def on_webview_popup(self, widget, navigation_action):
         """Handles web popups created by this dialog's webview"""
         uri = navigation_action.get_request().get_uri()
-        view = WebKit.WebView.new_with_related_view(widget)
+        view = WebKit.WebView(related_view=widget)
         WebPopupDialog(view, uri, parent=self)
         return view
 
@@ -175,8 +175,7 @@ class WebPopupDialog(ModalDialog):
     def on_new_webview_popup(self, webview, navigation_action):
         """Handles web popups created by this dialog's webview"""
         uri = navigation_action.get_request().get_uri()
-        view = WebKit.WebView.new_with_related_view(webview)
-        view.load_uri(uri)
+        view = WebKit.WebView(related_view=webview)
         WebPopupDialog(view, uri, parent=self)
         return view
 
