@@ -14,18 +14,16 @@ from lutris.util.strings import get_natural_sort_key
 class EditCategoryGamesDialog(SavableModelessDialog):
     """Games assigned to category dialog."""
 
-    def __init__(self, parent, category):
-        super().__init__(_("Configure %s") % category["name"], parent=parent, border_width=10)
+    def __init__(self, parent, category: categories_db.Category):
+        super().__init__(_("Configure %s") % category.name, parent=parent, border_width=10)
 
-        self.category = category["name"]
-        self.category_id = category["id"]
-        self.category_description = category["description"]
+        self.category = category
         self.available_games = sorted(
             [Game(x["id"]) for x in games_db.get_games()],
             key=lambda g: (g.is_installed, get_natural_sort_key(g.name)),
         )
         self.category_games = {
-            game_id: Game(game_id) for game_id in categories_db.get_game_ids_for_categories([self.category])
+            game_id: Game(game_id) for game_id in categories_db.get_game_ids_for_categories([self.category.name])
         }
         self.checkbox_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 
@@ -37,7 +35,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         name_label = Gtk.Label(label=_("Name"))
         name_label.set_size_request(80, -1)
         self.name_entry = Gtk.Entry()
-        self.name_entry.set_text(self.category)
+        self.name_entry.set_text(self.category.name)
         name_box.append(name_label)
         self.name_entry.set_hexpand(True)
         self.name_entry.set_vexpand(True)
@@ -47,7 +45,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         desc_label = Gtk.Label(label=_("Description"))
         desc_label.set_size_request(80, -1)
         self.description_entry = Gtk.Entry()
-        self.description_entry.set_text(self.category_description)
+        self.description_entry.set_text(self.category.description)
         desc_box.append(desc_label)
         self.description_entry.set_hexpand(True)
         self.description_entry.set_vexpand(True)
@@ -83,7 +81,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
     def on_delete_clicked(self, _button):
         dlg = QuestionDialog(
             {
-                "title": _("Do you want to delete the category '%s'?") % self.category,
+                "title": _("Do you want to delete the category '%s'?") % self.category.name,
                 "question": _(
                     "This will permanently destroy the category, but the games themselves will not be deleted."
                 ),
@@ -92,8 +90,8 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         )
         if dlg.result == Gtk.ResponseType.YES:
             for game in self.category_games.values():
-                game.remove_category(self.category)
-            categories_db.remove_category(self.category_id)
+                game.remove_category(self.category.name)
+            categories_db.remove_category(self.category.id)
             self.destroy()
 
     def _get_game(self, game_id: str) -> Game:
@@ -104,13 +102,12 @@ class EditCategoryGamesDialog(SavableModelessDialog):
 
     def on_save(self, _button: Gtk.Button) -> None:
         """Save game info and destroy widget."""
-        old_name: str = self.category
+        old_name: str = self.category.name
         new_name: str = categories_db.strip_category_name(self.name_entry.get_text())
-        old_desc: str = self.category_description
         new_desc: str = self.description_entry.get_text().strip()
         category_games_ids: set[str] = set(self.category_games.keys())
 
-        # Work out which games hae been added or removed from the category
+        # Work out which games have been added or removed from the category
         unchecked_game_ids: set[str] = set()
         checked_game_ids: set[str] = set()
         updated_games: dict[str, Game] = {}
@@ -130,45 +127,39 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         removed_game_ids = unchecked_game_ids & category_games_ids
 
         # Rename the category if required, and if this is not a merge
-        if new_name:
-            if old_name != new_name:
-                if categories_db.is_reserved_category(new_name):
-                    raise RuntimeError(_("'%s' is a reserved category name.") % new_name)
+        new_category = categories_db.Category(self.category.id, new_name, new_desc)
+        updated_name_exists = new_name in (c.name for c in categories_db.get_categories())
+        if new_name and old_name != new_name:
+            if categories_db.is_reserved_category(new_name):
+                raise RuntimeError(_("'%s' is a reserved category name.") % new_name)
 
-                if new_name in (c["name"] for c in categories_db.get_categories()):
-                    dlg = QuestionDialog(
-                        {
-                            "title": _("Merge the category '%s' into '%s'?") % (old_name, new_name),
-                            "question": _(
-                                "If you rename this category, it will be combined with '%s'. Do you want to merge them?"
-                            )
-                            % new_name,
-                            "parent": self,
-                        }
-                    )
-                    if dlg.result != Gtk.ResponseType.YES:
-                        return
-
-                    # To merge, remove every categry and add them all to the
-                    # other one.
-                    removed_game_ids = category_games_ids
-                    added_game_ids = checked_game_ids
-                else:
-                    categories_db.redefine_category(self.category_id, new_name, description=new_desc)
-                    old_name = new_name
-
-                    updated_games = {
-                        game_id: game
-                        for game_id, game in self.category_games.items()
-                        if game_id not in added_game_ids and game_id not in removed_game_ids
+            if updated_name_exists:
+                dlg = QuestionDialog(
+                    {
+                        "title": _("Merge the category '%s' into '%s'?") % (old_name, new_name),
+                        "question": _(
+                            "If you rename this category, it will be combined with '%s'. Do you want to merge them?"
+                        )
+                        % new_name,
+                        "parent": self,
                     }
-            elif old_desc != new_desc:
-                categories_db.redefine_category(self.category_id, new_name, description=new_desc)
-                updated_games = {
-                    game_id: game
-                    for game_id, game in self.category_games.items()
-                    if game_id not in added_game_ids and game_id not in removed_game_ids
-                }
+                )
+                if dlg.result != Gtk.ResponseType.YES:
+                    return
+
+                # To merge, remove every category and add them all to the other one.
+                removed_game_ids = category_games_ids
+                added_game_ids = checked_game_ids
+
+        if not updated_name_exists and self.category != new_category:
+            categories_db.redefine_category(new_category)
+            old_name = new_name
+
+            updated_games = {
+                game_id: game
+                for game_id, game in self.category_games.items()
+                if game_id not in added_game_ids and game_id not in removed_game_ids
+            }
 
         # Apply category changes and fire GAME_UPDATED as needed after everything
         for game_id in added_game_ids:

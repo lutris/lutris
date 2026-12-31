@@ -243,7 +243,7 @@ class TestImportInstalledSteamGames(TestCase):
         games.update_existing(id=user_id, lastplayed=100, notes="From the user")
         for name in ("Shooters", "Coop"):
             categories.add_game_to_category(import_id, categories.add_category(name, ""))
-        categories.add_game_to_category(user_id, categories.get_category_by_name("Coop")["id"])
+        categories.add_game_to_category(user_id, categories.get_category_by_name("Coop").id)
 
         self.assertEqual(self.sync(), [user_id])
         self.assert_playable(user_id)

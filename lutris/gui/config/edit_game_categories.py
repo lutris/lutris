@@ -24,7 +24,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
         self.category_checkboxes = {}
         self.games = []
         self.categories = sorted(
-            [c["name"] for c in categories_db.get_categories() if not is_reserved_category(c["name"])],
+            [c.name for c in categories_db.get_categories() if not is_reserved_category(c.name)],
             key=lambda c: get_natural_sort_key(c),
         )
 
