@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -16,17 +17,33 @@ class FakeClient:
     def __init__(self):
         self.folders = set()
         self.files = {}
+        self.uploads_left = None
 
     def exists(self, path):
-        return path in self.folders
+        path = os.path.normpath(path)
+        return path in self.folders or path in self.files
 
     def mkdir(self, path):
-        self.folders.add(path)
+        self.folders.add(os.path.normpath(path))
 
-    def upload_file(self, source, destination):
+    def ls(self, path):
+        folders = [folder for folder in self.folders if os.path.dirname(folder) == path]
+        return [{"name": folder, "type": "directory"} for folder in folders]
+
+    def upload_file(self, source, destination, overwrite=False):
+        destination = os.path.normpath(destination)
+        if self.uploads_left == 0:
+            raise ConnectionError(destination)
         if os.path.dirname(destination) not in self.folders:
             raise FileNotFoundError(destination)
+        if self.exists(destination) and not overwrite:
+            raise FileExistsError(destination)
         self.files[destination] = source
+        if self.uploads_left:
+            self.uploads_left -= 1
+
+    def download_file(self, source, destination):
+        shutil.copy(self.files[source], destination)
 
 
 class TestSaveSync(TestCase):
@@ -96,9 +113,9 @@ class TestSaveSync(TestCase):
         self.assertIn("out of sync with local game", output)
         self.assertIn("'configs': {'unsynced': [], 'newer': ['settings.ini']", output)
 
-    def upload_to_client(self):
+    def upload_to_client(self, client=None):
         """Run the actual upload and return the uploaded files by destination"""
-        client = FakeClient()
+        client = client or FakeClient()
         with (
             patch("lutris.util.savesync.settings.read_setting", return_value="lutris"),
             patch("lutris.util.savesync.settings.CACHE_DIR", os.path.dirname(self.game_dir)),
@@ -129,3 +146,28 @@ class TestSaveSync(TestCase):
         self.save_config["configs"] = "config"
         self.write_file("config/settings.ini")
         self.assertEqual({"saveinfo.json", "config/settings.ini"}, set(self.upload_to_client()))
+
+    def test_file_in_two_sections(self):
+        self.save_config.update({"saves": ".", "configs": "settings.ini"})
+        self.write_file("slot1.sav")
+        self.write_file("settings.ini")
+        self.assertEqual({"saveinfo.json", "slot1.sav", "settings.ini"}, set(self.upload_to_client()))
+
+    def test_base_folder_with_trailing_slash(self):
+        self.save_config["basedir"] = self.game_dir + "/"
+        self.write_file("saves/slot1.sav")
+        self.assertEqual({"saveinfo.json", "saves/slot1.sav"}, set(self.upload_to_client()))
+
+    def test_interrupted_upload(self):
+        self.write_file("saves/slot1.sav")
+        self.write_file("saves/slot2.sav")
+        client = FakeClient()
+        client.uploads_left = 1
+        with self.assertRaises(ConnectionError):
+            self.upload_to_client(client)
+        with patch("lutris.util.savesync.settings.CACHE_DIR", os.path.dirname(self.game_dir)):
+            self.assertEqual([], savesync.get_existing_saves(client, "lutris/game"))
+            client.uploads_left = None
+            uploads = self.upload_to_client(client)
+            self.assertEqual({"saveinfo.json", "saves/slot1.sav", "saves/slot2.sav"}, set(uploads))
+            self.assertEqual(1, len(savesync.get_existing_saves(client, "lutris/game")))

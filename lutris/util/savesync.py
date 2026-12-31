@@ -168,8 +168,12 @@ def get_existing_saves(client, game_base_dir):
     for save_folder in base_dir_content:
         if save_folder["type"] != "directory":
             continue
+        remote_save_info = os.path.join(save_folder["name"], "saveinfo.json")
+        if not client.exists(remote_save_info):
+            logger.warning("Ignoring %s, its upload was not completed", save_folder["name"])
+            continue
         local_save_info = os.path.join(settings.CACHE_DIR, "%s.json" % os.path.basename(save_folder["name"]))
-        client.download_file(os.path.join(save_folder["name"], "saveinfo.json"), local_save_info)
+        client.download_file(remote_save_info, local_save_info)
         saves.append(local_save_info)
     return saves
 
@@ -213,18 +217,21 @@ def upload_save(game, sections=None):
     save_info_path = os.path.join(settings.CACHE_DIR, save_info_name)
     with open(save_info_path, "w", encoding="utf-8") as save_info_file:
         json.dump(save_files, save_info_file, indent=2)
-    client.upload_file(save_info_path, os.path.join(save_dest_dir, save_info_name))
+    basedir = save_files["basedir"].rstrip("/")
     for section in sections:
         basepath = save_files[section]["path"]
         if os.path.isfile(basepath):
             basepath = os.path.dirname(basepath)
-        relpath = basepath[len(save_files["basedir"]) + 1 :]
+        relpath = basepath[len(basedir) + 1 :]
         for save_file in save_files[section]["files"]:
             upload_file_source = os.path.join(basepath, save_file["file"])
             upload_file_dest = os.path.join(save_dest_dir, relpath, save_file["file"])
             print(upload_file_source, ">", upload_file_dest)
             create_dirs(client, os.path.dirname(upload_file_dest))
-            client.upload_file(upload_file_source, upload_file_dest)
+            # The file can be there already, from an interrupted upload or another section
+            client.upload_file(upload_file_source, upload_file_dest, overwrite=True)
+    # The check trusts this list, so upload it once all the files are there
+    client.upload_file(save_info_path, os.path.join(save_dest_dir, save_info_name), overwrite=True)
 
 
 def load_save_info(save_info_path):
