@@ -25,7 +25,7 @@ def selective_merge(base_obj: Any, delta_obj: Mapping[Any, Any]) -> Mapping[Any,
 class cache_single(Generic[DecoratedParams, DecoratedResult]):
     """A simple replacement for lru_cache, with no LRU behavior. This caches
     a single result from a function that has no arguments at all. Exceptions
-    are not cached; there's a 'clear_cache()' function on the wrapper like with
+    are not cached; there's a 'cache_clear()' function on the wrapper like with
     lru_cache to explicitly clear the cache, and a 'refresh()' function to
     replace what it holds."""
 
