@@ -5,6 +5,7 @@ Tests the game lifecycle integration hooks for GOG cloud sync.
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -76,6 +77,33 @@ class TestGetGameRunnerInfo(unittest.TestCase):
         self.assertEqual(info["platform"], "windows")
         self.assertEqual(info["wine_prefix"], "/home/user/.wine")
         self.assertEqual(info["wine_user"], "testuser")
+
+    def make_wine_game(self, directory, *game_path):
+        game = MagicMock()
+        game.runner_name = "wine"
+        game.directory = directory
+        game.runner.prefix_path = os.path.join(directory, "pfx")
+        if game_path:
+            os.makedirs(os.path.join(directory, *game_path))
+            open(os.path.join(directory, *game_path, "goggame-1.info"), "w", encoding="utf-8").close()
+        return game
+
+    def test_depot_game_is_in_its_install_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            game = self.make_wine_game(directory, "Some Game")
+            info = _get_game_runner_info(game)
+        self.assertEqual(info["install_path"], os.path.join(directory, "Some Game"))
+
+    def test_offline_installer_game_is_in_the_prefix(self):
+        with tempfile.TemporaryDirectory() as directory:
+            game = self.make_wine_game(directory, "drive_c", "GOG Games", "Some Game")
+            info = _get_game_runner_info(game)
+        self.assertEqual(info["install_path"], os.path.join(directory, "drive_c", "GOG Games", "Some Game"))
+
+    def test_game_directory_is_the_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            info = _get_game_runner_info(self.make_wine_game(directory))
+        self.assertEqual(info["install_path"], directory)
 
     def test_no_runner(self):
         game = MagicMock()
