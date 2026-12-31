@@ -108,7 +108,7 @@ class LibrarySyncer:
     def _ensure_category(self, category):
         """Make sure a given category exists in the database, create it if not"""
         if category not in self.categories.values():
-            add_category(category, no_signal=True)
+            add_category(category, "", no_signal=True)
             self.categories = self._load_categories()
             self.category_ids = self._load_categories(reverse=True)
 

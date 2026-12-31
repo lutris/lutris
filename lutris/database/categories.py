@@ -14,8 +14,9 @@ DbCategoryDict: TypeAlias = dict[str, Any]
 
 
 class Category(NamedTuple):
+    category_id: int
     name: str
-    desc: str
+    description: str
 
 
 def strip_category_name(name: str) -> str:
@@ -35,7 +36,12 @@ def is_reserved_category(name: str) -> bool:
 def get_categories() -> list[dict[str, int | str]]:
     """Get the list of every category in database."""
     # Categories look like [{"id": 1, "name": "My Category"}, ...]
-    return sql.db_select(settings.DB_PATH, "categories")
+    categories = sql.db_select(settings.DB_PATH, "categories")
+    if categories:
+        for category in categories:
+            if category["description"] is None:
+                category["description"] = ""
+    return categories
 
 
 def get_all_games_categories() -> dict[str, list[int]]:
@@ -49,6 +55,8 @@ def get_category_by_name(name: str) -> DbCategoryDict | None:
     """Return a category by name"""
     categories = sql.db_select(settings.DB_PATH, "categories", condition=("name", name))
     if categories:
+        if categories[0]["description"] is None:
+            categories[0]["description"] = ""
         return categories[0]
     return None
 
@@ -57,6 +65,8 @@ def get_category_by_id(category_id: int) -> DbCategoryDict | None:
     """Return a category by name"""
     categories = sql.db_select(settings.DB_PATH, "categories", condition=("id", category_id))
     if categories:
+        if categories[0]["description"] is None:
+            categories[0]["description"] = ""
         return categories[0]
     return None
 
@@ -150,48 +160,50 @@ def get_categories_in_game(game_id: str) -> list[str]:
 
 def get_categories_in_games(game_ids: list[str]) -> dict[str, list[str]]:
     """Get the categories of multiple games in database, returned as a dict mapping game ID to category names."""
-    game_id_to_cat_tables = get_category_tables_in_games(game_ids)
+    game_id_to_cat_tables = get_category_object_in_games(game_ids)
     return {
         game_id: [category_table.name for category_table in category_tables]
         for game_id, category_tables in game_id_to_cat_tables.items()
     }
 
 
-def get_category_tables_in_game(game_id: str) -> list[Category]:
+def get_category_object_in_game(game_id: str) -> list[Category]:
     """Get the categories names + descriptions of a game in database."""
-    return get_category_tables_in_games([game_id]).get(game_id, [])
+    return get_category_object_in_games([game_id]).get(game_id, [])
 
 
-def get_category_tables_in_games(game_ids: list[str]) -> dict[str, list[Category]]:
+def get_category_object_in_games(game_ids: list[str]) -> dict[str, list[Category]]:
     """Get the categories of multiple games in database, returned as a dict mapping game ID to category name + desc."""
     if not game_ids:
         return {}
     placeholders = ", ".join(repeat("?", len(game_ids)))
     query = (
-        "SELECT games.id, categories.name, categories.desc FROM categories "
+        "SELECT games.id, categories.id AS cat_id, categories.name, categories.description FROM categories "
         "JOIN games_categories ON categories.id = games_categories.category_id "
         "JOIN games ON games.id = games_categories.game_id "
         f"WHERE games.id IN ({placeholders})"
     )
     result: dict[str, list[Category]] = defaultdict(list)
     for row in sql.db_query(settings.DB_PATH, query, tuple(game_ids)):
-        result[str(row["id"])].append(Category(name=row["name"], desc=row["desc"]))
+        result[str(row["id"])].append(
+            Category(category_id=row["cat_id"], name=row["name"], description=row["description"] or "")
+        )
     return dict(result)
 
 
-def add_category(category_name: str, no_signal: bool = False, category_desc: str = "") -> int:
+def add_category(category_name: str, category_description: str, no_signal: bool = False) -> int:
     """Add a category to the database"""
-    cat = sql.db_insert(settings.DB_PATH, "categories", {"name": category_name, "desc": category_desc})
+    cat = sql.db_insert(settings.DB_PATH, "categories", {"name": category_name, "description": category_description})
     if not no_signal:
         CATEGORIES_UPDATED.fire()
     return cat
 
 
-def redefine_category(category_id: int, new_name: str, no_signal: bool = False, desc: str = "") -> None:
-    query = "UPDATE categories SET name=?, desc=? WHERE id=?"
+def redefine_category(category_id: int, new_name: str, description: str, no_signal: bool = False) -> None:
+    query = "UPDATE categories SET name=?, description=? WHERE id=?"
 
     with sql.db_cursor(settings.DB_PATH) as cursor:
-        sql.cursor_execute(cursor, query, (new_name, desc, category_id))
+        sql.cursor_execute(cursor, query, (new_name, description, category_id))
     if not no_signal:
         CATEGORIES_UPDATED.fire()
 

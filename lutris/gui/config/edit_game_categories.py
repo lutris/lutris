@@ -106,7 +106,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
                 checkbutton = Gtk.CheckButton(label=category, active=True)
                 self.category_checkboxes[category] = checkbutton
                 self.checkbox_grid.attach_next_to(checkbutton, None, Gtk.PositionType.TOP, 3, 1)
-                categories_db.add_category(category)
+                categories_db.add_category(category, "")
 
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, vexpand=False)
 

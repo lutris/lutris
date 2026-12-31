@@ -199,33 +199,33 @@ class Game:
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
-    def get_category_tables(self) -> list[categories_db.Category]:
+    def get_category_objects(self) -> list[categories_db.Category]:
         """Return the category tables the game is in."""
         if not self.is_db_stored:
             return []
         if self._category_tables_cache_generation != _categories_generation:
-            self._category_tables_cache = categories_db.get_category_tables_in_game(self.id)
+            self._category_tables_cache = categories_db.get_category_object_in_game(self.id)
             self._category_tables_cache_generation = _categories_generation
         return self._category_tables_cache
 
     def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
-            self.add_category(added_category_name, no_signal=True)
+            self.add_category(added_category_name, "", no_signal=True)
 
         for removed_category_name in removed_category_names:
             self.remove_category(removed_category_name, no_signal=True)
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name: str, no_signal: bool = False, category_desc: str = "") -> None:
+    def add_category(self, category_name: str, category_description: str, no_signal: bool = False) -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
 
         category = categories_db.get_category_by_name(category_name)
         if category is None:
-            category_id = categories_db.add_category(category_name, category_desc=category_desc)
+            category_id = categories_db.add_category(category_name, category_description=category_description)
         else:
             category_id = category["id"]
         categories_db.add_game_to_category(self.id, category_id)
@@ -257,7 +257,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_favorite != bool(is_favorite):
             if is_favorite:
-                self.add_category("favorite")
+                self.add_category("favorite", "")
             else:
                 self.remove_category("favorite")
 
@@ -271,7 +271,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_hidden != bool(is_hidden):
             if is_hidden:
-                self.add_category(".hidden")
+                self.add_category(".hidden", "")
             else:
                 self.remove_category(".hidden")
 

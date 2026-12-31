@@ -269,7 +269,7 @@ class CategorySidebarRow(SidebarRow):
             category["name"],
             LutrisSidebar.get_sidebar_icon("folder-symbolic"),
             application=application,
-            tooltip=category["desc"],
+            tooltip=category["description"],
         )
         self.category = category
 
@@ -796,9 +796,9 @@ class LutrisSidebar(Gtk.ListBox):
                 # Update the tooltip for the sidebar label if it has changed
                 category_row = self.category_rows[category["name"]]
                 cat_sidebar_label = category_row.label.get_tooltip_text() or ""
-                if category["desc"] != cat_sidebar_label:
+                if category["description"] != cat_sidebar_label:
                     category_row.category = category
-                    category_row.label.set_tooltip_text(category["desc"])
+                    category_row.label.set_tooltip_text(category["description"])
 
         for saved_search in saved_searches:
             if saved_search.name not in self.saved_search_rows:

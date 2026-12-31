@@ -97,7 +97,7 @@ class GameBar(Gtk.Box):
             hbox.append(self.get_last_played_label())
         if self.game.playtime:
             hbox.append(self.get_playtime_label())
-        visible_categories = [c for c in self.game.get_category_tables() if not is_reserved_category(c.name)]
+        visible_categories = [c for c in self.game.get_category_objects() if not is_reserved_category(c.name)]
         if visible_categories:
             hbox.append(self.get_categories_label(visible_categories))
 
@@ -182,8 +182,13 @@ class GameBar(Gtk.Box):
         # The wrapper box is unaffected and reliably shows the full category list,
         # including any names hidden by ellipsization.
         wrapper = Gtk.Box()
-        # Use the category desc as the tooltip if it exist, otherwise use the name
-        wrapper.set_tooltip_text(", ".join([cat.desc or cat.name for cat in sorted_cats]))
+        tooltip_list = list[str]()
+        for cat in sorted_cats:
+            tooltip = cat.name
+            if cat.description:
+                tooltip += ": " + cat.description
+            tooltip_list.append(tooltip)
+        wrapper.set_tooltip_text(", ".join(tooltip_list))
         wrapper.append(label)
         return wrapper
 

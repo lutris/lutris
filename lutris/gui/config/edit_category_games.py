@@ -19,7 +19,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
 
         self.category = category["name"]
         self.category_id = category["id"]
-        self.category_desc = category["desc"]
+        self.category_description = category["description"]
         self.available_games = sorted(
             [Game(x["id"]) for x in games_db.get_games()],
             key=lambda g: (g.is_installed, get_natural_sort_key(g.name)),
@@ -46,12 +46,12 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         desc_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, vexpand=False)
         desc_label = Gtk.Label(label=_("Description"))
         desc_label.set_size_request(80, -1)
-        self.desc_entry = Gtk.Entry()
-        self.desc_entry.set_text(self.category_desc)
+        self.description_entry = Gtk.Entry()
+        self.description_entry.set_text(self.category_description)
         desc_box.append(desc_label)
-        self.desc_entry.set_hexpand(True)
-        self.desc_entry.set_vexpand(True)
-        desc_box.append(self.desc_entry)
+        self.description_entry.set_hexpand(True)
+        self.description_entry.set_vexpand(True)
+        desc_box.append(self.description_entry)
 
         self.vbox.append(name_box)
         self.vbox.append(desc_box)
@@ -106,8 +106,8 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         """Save game info and destroy widget."""
         old_name: str = self.category
         new_name: str = categories_db.strip_category_name(self.name_entry.get_text())
-        old_desc: str = self.category_desc
-        new_desc: str = self.desc_entry.get_text().strip()
+        old_desc: str = self.category_description
+        new_desc: str = self.description_entry.get_text().strip()
         category_games_ids: set[str] = set(self.category_games.keys())
 
         # Work out which games hae been added or removed from the category
@@ -154,7 +154,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
                     removed_game_ids = category_games_ids
                     added_game_ids = checked_game_ids
                 else:
-                    categories_db.redefine_category(self.category_id, new_name, desc=new_desc)
+                    categories_db.redefine_category(self.category_id, new_name, description=new_desc)
                     old_name = new_name
 
                     updated_games = {
@@ -163,7 +163,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
                         if game_id not in added_game_ids and game_id not in removed_game_ids
                     }
             elif old_desc != new_desc:
-                categories_db.redefine_category(self.category_id, new_name, desc=new_desc)
+                categories_db.redefine_category(self.category_id, new_name, description=new_desc)
                 updated_games = {
                     game_id: game
                     for game_id, game in self.category_games.items()
@@ -173,7 +173,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         # Apply category changes and fire GAME_UPDATED as needed after everything
         for game_id in added_game_ids:
             game = self._get_game(game_id)
-            game.add_category(new_name, no_signal=True, category_desc=new_desc)
+            game.add_category(new_name, "", no_signal=True)
             updated_games[game_id] = game
 
         for game_id in removed_game_ids:
