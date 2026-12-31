@@ -20,7 +20,7 @@ from lutris.runners import InvalidRunnerError, import_runner, import_task
 from lutris.runners.wine import wine
 from lutris.util import extract, linux, selective_merge, system
 from lutris.util.fileio import EvilConfigParser, MultiOrderedDict
-from lutris.util.gog import apply_gog_config, find_gog_config_dir, find_installed_product_ids
+from lutris.util.gog import apply_gog_config, find_gog_config_dir, find_installed_product_ids, get_game_config
 from lutris.util.gogdl import clear_stale_manifest, get_setup_commands, run_gogdl
 from lutris.util.jobs import schedule_repeating_at_idle
 from lutris.util.log import logger
@@ -627,53 +627,14 @@ class CommandsMixin:
             self.merge({"src": support_path, "dst": self.target_path})
 
     def autosetup_gog_game(self, file_id, silent=False):
-        """Automatically guess the best way to install a GOG game by inspecting its contents.
-        This chooses the right runner (DOSBox, Wine) for Windows game files.
-        Linux setup files don't use innosetup, they can be unzipped instead.
-        """
-        file_path = self.game_files[file_id]
-        file_list = extract.get_innoextract_list(file_path)
-        dosbox_found = False
-        windows_override_found = False  # DOS games that also have a Windows executable
-        for filename in file_list:
-            if "dosbox.exe" in filename.casefold():
-                dosbox_found = True
-            if "_some_windows.exe" in filename.casefold():
-                # There's not a good way to handle exceptions without extracting the .info file
-                # before extracting the game. Added for Quake but GlQuake.exe doesn't run on modern wine
-                windows_override_found = True
-        if dosbox_found and not windows_override_found:
-            self._extract_innosetup(file_id)
-            if "DOSBOX" in os.listdir(self.target_path):
-                dosbox_config = {
-                    "working_dir": "$GAMEDIR/DOSBOX",
-                }
-            else:
-                dosbox_config = {}
-            single_conf = None
-            config_file = None
-            for filename in os.listdir(self.target_path):
-                if filename == "dosbox.conf":
-                    dosbox_config["main_file"] = filename
-                elif filename.endswith("_single.conf"):
-                    single_conf = filename
-                elif filename.endswith(".conf"):
-                    config_file = filename
-            if single_conf:
-                dosbox_config["main_file"] = single_conf
-            if config_file:
-                if dosbox_config.get("main_file"):
-                    dosbox_config["config_file"] = config_file
-                else:
-                    dosbox_config["main_file"] = config_file
-            self.installer.script["game"] = dosbox_config
-            self.installer.runner = "dosbox"
-        else:
-            args = "/SP- /NOCANCEL"
-            if silent:
-                args += " /SUPPRESSMSGBOXES /VERYSILENT /NOGUI"
-            self.installer.post_install_hooks.append(apply_gog_config)
-            return self.task({"name": "wineexec", "prefix": "$GAMEDIR", "executable": file_id, "args": args})
+        """Install a GOG game from its offline installer with Wine, as GOG made it;
+        DOS games run in GOG's DOSBox and others in GOG's ScummVM, under Wine. The
+        DOSBox and ScummVM runners are offered only by depot downloads."""
+        args = "/SP- /NOCANCEL"
+        if silent:
+            args += " /SUPPRESSMSGBOXES /VERYSILENT /NOGUI"
+        self.installer.post_install_hooks.append(apply_gog_config)
+        return self.task({"name": "wineexec", "prefix": "$GAMEDIR", "executable": file_id, "args": args})
 
     def _get_dosbox_arguments(self, zoom_bat_path):
         """Return the arguments for the DOSBox executable from a ZOOM Plaform installer"""
@@ -908,8 +869,7 @@ class CommandsMixin:
         self._apply_gogdl_post_install(game_path, platform)
 
         # Updates and repairs don't repeat the setup, as it can overwrite the
-        # player's files with the defaults. The runner is checked only now as
-        # DOSBox games have just been switched away from Wine.
+        # player's files with the defaults.
         if command == "download" and platform == "windows" and self.installer.runner == "wine":
             self._run_gogdl_game_setup(game_id, game_path, dlcs if preserve_manifest else None)
         logger.info("GOG depot download completed for %s", game_id)
@@ -969,17 +929,14 @@ class CommandsMixin:
         if not play_tasks:
             return
 
-        # The ScummVM runner is chosen in the list of installers, for the games that
-        # come with GOG's ScummVM; others run as GOG made them
+        # The ScummVM and DOSBox runners are chosen in the list of installers, for the
+        # games GOG runs with them; the Wine installers keep the games as GOG made them
         if self.installer.runner == "scummvm":
             self._configure_scummvm_from_depot(install_path, gog_config)
             return
-
-        # Detect DOSBox games from playTasks
-        for task in play_tasks:
-            if "dosbox" in task.get("path", "").casefold():
-                self._configure_dosbox_from_depot(install_path, gog_config)
-                return
+        if self.installer.runner == "dosbox":
+            self._configure_dosbox_from_depot(install_path, config_path, gog_config)
+            return
 
         # Normal game — apply config from goggame-*.info
         lutris_config = convert_gog_config_to_lutris(gog_config, config_path)
@@ -1000,8 +957,9 @@ class CommandsMixin:
             for key, value in lutris_config.items():
                 game_config.setdefault(key, value)
 
-    def _configure_dosbox_from_depot(self, install_path, gog_config):
-        """Configure a DOSBox game from depot download using playTasks args.
+    def _configure_dosbox_from_depot(self, install_path, config_path, gog_config):
+        """Configure a DOSBox game from depot download using the args of the
+        playTask that runs DOSBox.
 
         In depot layouts, the -conf paths in goggame-*.info are relative to
         the GOG Galaxy working dir and may not resolve directly. The actual
@@ -1009,12 +967,15 @@ class CommandsMixin:
         conf filenames from the arguments and search the install tree for them.
         """
         game_task = next(
-            (t for t in gog_config.get("playTasks", []) if t.get("category") == "game"),
+            (
+                task
+                for task in gog_config.get("playTasks", [])
+                if task.get("category") == "game" and "dosbox" in task.get("path", "").casefold()
+            ),
             None,
         )
         if not game_task:
-            logger.warning("No game playTask found in goggame info for DOSBox game")
-            return
+            raise ScriptingError(_("GOG gives no way to run this game with DOSBox."))
 
         arguments = game_task.get("arguments", "")
 
@@ -1042,17 +1003,22 @@ class CommandsMixin:
                     conf_files.append(os.path.join(dirpath, conf_name))
                     break
 
-        dosbox_config = {}
+        if not conf_files:
+            raise ScriptingError(_("The DOSBox configuration of this game can't be found."))
 
-        if conf_files:
-            single = next((c for c in conf_files if "_single" in c), None)
-            dosbox_config["main_file"] = single or conf_files[0]
-            remaining = [c for c in conf_files if c != dosbox_config["main_file"]]
-            if remaining:
-                dosbox_config["config_file"] = remaining[0]
+        single = next((c for c in conf_files if "_single" in c), None)
+        dosbox_config = {"main_file": single or conf_files[0]}
+        remaining = [c for c in conf_files if c != dosbox_config["main_file"]]
+        if remaining:
+            dosbox_config["config_file"] = remaining[0]
+
+        # GOG's configurations mount the game's directory relative to the one GOG
+        # runs DOSBox in, which is not where they are
+        working_dir = (get_game_config(game_task, config_path) or {}).get("working_dir")
+        if working_dir and os.path.isdir(working_dir):
+            dosbox_config["working_dir"] = working_dir
 
         self.installer.script["game"] = dosbox_config
-        self.installer.runner = "dosbox"
 
     def _configure_scummvm_from_depot(self, install_path, gog_config):
         """Configure a ScummVM game from depot download using playTasks args."""

@@ -297,7 +297,7 @@ class GOGService(OnlineService):
                 continue  # If the game works on any platform, that'll do.
 
             try:
-                info = self.make_request("https://api.gog.com/v2/games/" + str(product["id"]))
+                info = self.get_store_details(str(product["id"]))
                 supported_os = info["_embedded"]["supportedOperatingSystems"]
             except Exception as ex:
                 logger.exception(
@@ -316,6 +316,20 @@ class GOGService(OnlineService):
                         worksOn["Mac"] = True
         # end hack
         return result
+
+    def get_store_details(self, product_id: str) -> Any:
+        """Return what GOG's store says about a game, which the library leaves out."""
+        return self.make_request("%s/v2/games/%s" % (self.api_url, product_id))
+
+    def uses_dosbox(self, product_id: str) -> bool:
+        """True if GOG runs a game in DOSBox, as its store says; False too if that can't
+        be found out. This covers the games that ship their own copy of DOSBox as well
+        as those with DOSBox as a dependency of their build."""
+        try:
+            return bool(self.get_store_details(product_id).get("isUsingDosBox"))
+        except (HTTPError, ValueError, AttributeError, AuthenticationError):
+            logger.exception("Unable to find out whether GOG game %s uses DOSBox", product_id)
+            return False
 
     def get_game_dlcs(self, product_id: str) -> list[dict]:
         """Return the list of DLC products for a game"""
@@ -672,6 +686,10 @@ class GOGService(OnlineService):
         # GOG's ScummVM games run better with the ScummVM runner than under Wine
         if "wine" in runners and uses_gog_scummvm(db_game["appid"]):
             installers.append(self._generate_depot_installer(slug, "scummvm", db_game))
+
+        # Likewise GOG's DOS games run better with the DOSBox runner than with GOG's DOSBox under Wine
+        if "wine" in runners and self.uses_dosbox(db_game["appid"]):
+            installers.append(self._generate_depot_installer(slug, "dosbox", db_game))
 
         # Depot-based installers (preferred)
         for runner in runners:

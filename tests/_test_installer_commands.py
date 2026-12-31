@@ -498,3 +498,65 @@ class TestScummvmFromDepot(TestCase):
     def test_scummvm_installer_needs_a_scummvm_task(self):
         with self.assertRaises(ScriptingError):
             self.install("scummvm", [LAUNCHER_TASK])
+
+
+DOSBOX_TASK = {
+    "category": "game",
+    "isPrimary": True,
+    "path": "DOSBOX\\dosbox.exe",
+    "arguments": '-conf "..\\dosboxTH.conf" -conf "..\\dosboxTH_single.conf" -noconsole -c "exit"',
+    "workingDir": "DOSBOX",
+    "type": "FileTask",
+}
+
+
+class TestDosboxFromDepot(TestCase):
+    """Only the DOSBox installer of a GOG game turns it into a DOSBox game."""
+
+    def install(self, runner, play_tasks, conf_files=("dosboxTH.conf", "dosboxTH_single.conf")):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "goggame-1.info"), "w", encoding="utf-8") as info_file:
+            json.dump({"playTasks": play_tasks}, info_file)
+        os.makedirs(os.path.join(tmp.name, "DOSBOX"))
+        for conf_file in (os.path.join("DOSBOX", "dosbox.exe"),) + conf_files:
+            with open(os.path.join(tmp.name, conf_file), "w", encoding="utf-8"):
+                pass
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": runner,
+        }
+        interpreter = ScriptInterpreter(installer)
+        interpreter._apply_gogdl_post_install(tmp.name, "windows")
+        return interpreter.installer, tmp.name
+
+    def test_dosbox_installer_uses_the_dosbox_task(self):
+        launcher_task = dict(LAUNCHER_TASK, isPrimary=False)
+        installer, install_path = self.install("dosbox", [launcher_task, DOSBOX_TASK])
+        self.assertEqual(installer.runner, "dosbox")
+        self.assertEqual(
+            installer.script["game"],
+            {
+                "main_file": os.path.join(install_path, "dosboxTH_single.conf"),
+                "config_file": os.path.join(install_path, "dosboxTH.conf"),
+                "working_dir": os.path.join(install_path, "DOSBOX"),
+            },
+        )
+
+    def test_wine_installer_stays_wine(self):
+        installer, install_path = self.install("wine", [DOSBOX_TASK])
+        self.assertEqual(installer.runner, "wine")
+        self.assertNotIn("main_file", installer.script["game"])
+        self.assertEqual(installer.script["game"]["exe"], os.path.join(install_path, "DOSBOX", "dosbox.exe"))
+
+    def test_dosbox_installer_needs_a_dosbox_task(self):
+        with self.assertRaises(ScriptingError):
+            self.install("dosbox", [LAUNCHER_TASK])
+
+    def test_dosbox_installer_needs_the_configuration(self):
+        with self.assertRaises(ScriptingError):
+            self.install("dosbox", [DOSBOX_TASK], conf_files=())
