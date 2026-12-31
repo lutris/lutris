@@ -142,22 +142,27 @@ class GameGridView(Gtk.GridView, GameView):  # type:ignore[misc]
 
             size = self.game_store.service_media.size
             cover.set_expected_size(size[0], size[1])
-            cover.set_data(
-                game_id=item.id,
-                service=self.service,
-                media_paths=item.media_paths or [],
-                platform=item.platform,
-                is_installed=item.installed,
-                show_platform_badges=self._show_badges,
-                show_missing_badge=self._show_badges,
-            )
-            # Re-apply the launching CSS class if this game is mid-bounce and
-            # scrolled back into view.
-            self._apply_launching_to_cover(cover, self.is_launching(item.id))
 
-            label = cover.get_next_sibling()
-            if label is not None:
-                label.set_label(item.name)
+            def update_cover():
+                cover.set_data(
+                    game_id=item.id,
+                    service=self.service,
+                    media_paths=item.media_paths or [],
+                    platform=item.platform,
+                    is_installed=item.installed,
+                    show_platform_badges=self._show_badges,
+                    show_missing_badge=self._show_badges,
+                )
+                # Re-apply the launching CSS class if this game is mid-bounce and
+                # scrolled back into view.
+                self._apply_launching_to_cover(cover, self.is_launching(item.id))
+
+                label = cover.get_next_sibling()
+                if label is not None:
+                    label.set_label(item.name)
+
+            update_cover()
+            self.follow_item(cover, item, update_cover)
 
         def on_unbind(_factory, list_item):
             box = list_item.get_child()
@@ -165,6 +170,7 @@ class GameGridView(Gtk.GridView, GameView):  # type:ignore[misc]
             box._bound_item = None  # type: ignore[attr-defined]
             cover._bound_item = None  # type: ignore[attr-defined]
             self._bound_covers.discard(cover)
+            self.unfollow_item(cover)
             self._apply_launching_to_cover(cover, False)
 
         factory.connect("setup", on_setup)

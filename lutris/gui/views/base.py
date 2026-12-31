@@ -34,6 +34,20 @@ class GameView:
         # can call it via the mixin.
         def set_launching(self, game_id: str, launching: bool) -> None: ...
 
+    @staticmethod
+    def follow_item(cover: Gtk.Widget, item: GObject.Object, update_cover) -> None:
+        """Call update_cover() whenever the item changes, until unfollow_item() is called
+        for the cover; a GameItem that changes is not bound to its cell again."""
+        handler_id = item.connect("notify", lambda *_args: update_cover())
+        cover._followed_item = (item, handler_id)  # type: ignore[attr-defined]
+
+    @staticmethod
+    def unfollow_item(cover: Gtk.Widget) -> None:
+        item, handler_id = getattr(cover, "_followed_item", (None, None))
+        if item and handler_id:
+            item.disconnect(handler_id)
+            cover._followed_item = None  # type: ignore[attr-defined]
+
     def __init__(self):
         self.game_store = None
         self.service = None

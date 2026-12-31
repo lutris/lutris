@@ -232,23 +232,29 @@ class GameListView(Gtk.ColumnView, GameView):  # type:ignore[misc]
             # into the factory, so zoom changes take effect on the next bind.
             size = self.game_store.service_media.size
             cover.set_expected_size(size[0], size[1])
-            # Re-apply the launching CSS class if this game is mid-bounce and
-            # scrolled back into view.
-            self._apply_launching_to_cover(cover, self.is_launching(item.id))
-            cover.set_data(
-                game_id=item.id,
-                service=self.service,
-                media_paths=item.media_paths or [],
-                platform=item.platform,
-                is_installed=item.installed,
-                show_platform_badges=False,
-                show_missing_badge=self._show_badges,
-            )
+
+            def update_cover():
+                # Re-apply the launching CSS class if this game is mid-bounce and
+                # scrolled back into view.
+                self._apply_launching_to_cover(cover, self.is_launching(item.id))
+                cover.set_data(
+                    game_id=item.id,
+                    service=self.service,
+                    media_paths=item.media_paths or [],
+                    platform=item.platform,
+                    is_installed=item.installed,
+                    show_platform_badges=False,
+                    show_missing_badge=self._show_badges,
+                )
+
+            update_cover()
+            self.follow_item(cover, item, update_cover)
 
         def on_unbind(_factory, list_item):
             cover = list_item.get_child()
             cover._bound_item = None  # type: ignore[attr-defined]
             self._bound_covers.discard(cover)
+            self.unfollow_item(cover)
             self._apply_launching_to_cover(cover, False)
 
         factory.connect("setup", on_setup)
