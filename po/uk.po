@@ -2,8 +2,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lutris\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-14 11:38+0000\n"
-"PO-Revision-Date: 2026-12-14 11:42+0000\n"
+"POT-Creation-Date: 2026-12-30 22:13+0100\n"
+"PO-Revision-Date: 2026-12-30 21:15+0000\n"
 "Last-Translator: Andrii Butsvin\n"
 "Language-Team: Ukrainian\n"
 "Language: uk\n"
@@ -15,10 +15,10 @@ msgstr ""
 
 #: share/applications/net.lutris.Lutris.desktop:2
 #: share/metainfo/net.lutris.Lutris.metainfo.xml:13
-#: share/lutris/ui/lutris-window.ui:11 lutris/gui/application.py:98
+#: share/lutris/ui/lutris-window.ui:11 lutris/gui/application.py:99
 #: lutris/gui/config/accounts_box.py:26 lutris/services/lutris.py:50
-#: lutris/sysoptions.py:115 lutris/sysoptions.py:125 lutris/sysoptions.py:137
-#: lutris/sysoptions.py:145 lutris/sysoptions.py:159
+#: lutris/sysoptions.py:113 lutris/sysoptions.py:123 lutris/sysoptions.py:135
+#: lutris/sysoptions.py:143 lutris/sysoptions.py:165 lutris/sysoptions.py:179
 msgid "Lutris"
 msgstr "Lutris"
 
@@ -889,7 +889,7 @@ msgstr "Ігри, яких не знайдено, мають додаткову 
 msgid "Add missing dependency on python3-gi-cairo for Debian packages"
 msgstr "До пакунків Debian додано відсутню залежність python3-gi-cairo"
 
-#: share/lutris/ui/about-dialog.ui:5 share/lutris/ui/lutris-window.ui:389
+#: share/lutris/ui/about-dialog.ui:5 share/lutris/ui/lutris-window.ui:391
 msgid "About Lutris"
 msgstr "Про Lutris"
 
@@ -969,7 +969,7 @@ msgstr "Зберегти журнал"
 msgid "<a href=\"\">Login</a> to Lutris to sync your game library"
 msgstr "<a href=\"\">Увійдіть</a> у Lutris, щоб синхронізувати бібліотеку ігор"
 
-#: share/lutris/ui/lutris-window.ui:93 lutris/gui/lutriswindow.py:1543
+#: share/lutris/ui/lutris-window.ui:93 lutris/gui/lutriswindow.py:1576
 #, python-format
 msgid ""
 "Lutris %s is no longer supported. <a href=\"https://lutris.net/downloads/"
@@ -1010,7 +1010,7 @@ msgstr ""
 "дні.\n"
 "<b>directory:</b><i>game/dir</i>\tЛише ігри за вказаним шляхом."
 
-#: share/lutris/ui/lutris-window.ui:181 lutris/gui/lutriswindow.py:906
+#: share/lutris/ui/lutris-window.ui:181 lutris/gui/lutriswindow.py:917
 msgid "Search games"
 msgstr "Пошук ігор"
 
@@ -1022,19 +1022,23 @@ msgstr "Додати гру"
 msgid "Toggle View"
 msgstr "Перемкнути вигляд"
 
-#: share/lutris/ui/lutris-window.ui:269
+#: share/lutris/ui/lutris-window.ui:229
+msgid "View Options"
+msgstr "Параметри вигляду"
+
+#: share/lutris/ui/lutris-window.ui:271
 msgid "Zoom "
 msgstr "Масштаб "
 
-#: share/lutris/ui/lutris-window.ui:286
+#: share/lutris/ui/lutris-window.ui:288
 msgid "Sort Installed First"
 msgstr "Спершу встановлені"
 
-#: share/lutris/ui/lutris-window.ui:292
+#: share/lutris/ui/lutris-window.ui:294
 msgid "Reverse order"
 msgstr "Зворотний порядок"
 
-#: share/lutris/ui/lutris-window.ui:301
+#: share/lutris/ui/lutris-window.ui:303
 #: lutris/gui/config/edit_category_games.py:36
 #: lutris/gui/config/edit_saved_search.py:50
 #: lutris/gui/config/game_config_box.py:51
@@ -1042,55 +1046,55 @@ msgstr "Зворотний порядок"
 msgid "Name"
 msgstr "Назва"
 
-#: share/lutris/ui/lutris-window.ui:308 lutris/gui/views/list.py:103
+#: share/lutris/ui/lutris-window.ui:310 lutris/gui/views/list.py:103
 msgid "Year"
 msgstr "Рік"
 
-#: share/lutris/ui/lutris-window.ui:316 lutris/gui/views/list.py:124
+#: share/lutris/ui/lutris-window.ui:318 lutris/gui/views/list.py:124
 msgid "Last Played"
 msgstr "Востаннє грали"
 
-#: share/lutris/ui/lutris-window.ui:324 lutris/gui/views/list.py:138
+#: share/lutris/ui/lutris-window.ui:326 lutris/gui/views/list.py:138
 msgid "Installed At"
 msgstr "Дата встановлення"
 
-#: share/lutris/ui/lutris-window.ui:332 lutris/gui/views/list.py:131
+#: share/lutris/ui/lutris-window.ui:334 lutris/gui/views/list.py:131
 msgid "Play Time"
 msgstr "Час у грі"
 
-#: share/lutris/ui/lutris-window.ui:347
+#: share/lutris/ui/lutris-window.ui:349
 msgid "_Installed Games Only"
 msgstr "Лише _встановлені ігри"
 
-#: share/lutris/ui/lutris-window.ui:351
+#: share/lutris/ui/lutris-window.ui:353
 msgid "Show Side _Panel"
 msgstr "Показувати бічну _панель"
 
-#: share/lutris/ui/lutris-window.ui:355
+#: share/lutris/ui/lutris-window.ui:357
 msgid "Show _Hidden Games"
 msgstr "Показувати при_ховані ігри"
 
-#: share/lutris/ui/lutris-window.ui:361
+#: share/lutris/ui/lutris-window.ui:363
 msgid "Preferences"
 msgstr "Налаштування"
 
-#: share/lutris/ui/lutris-window.ui:367 lutris/gui/lutriswindow.py:1275
+#: share/lutris/ui/lutris-window.ui:369 lutris/gui/lutriswindow.py:1307
 msgid "Kill all Wine processes"
 msgstr "Завершити всі процеси Wine"
 
-#: share/lutris/ui/lutris-window.ui:373
+#: share/lutris/ui/lutris-window.ui:375
 msgid "Discord"
 msgstr "Discord"
 
-#: share/lutris/ui/lutris-window.ui:377
+#: share/lutris/ui/lutris-window.ui:379
 msgid "Lutris forums"
 msgstr "Форуми Lutris"
 
-#: share/lutris/ui/lutris-window.ui:381
+#: share/lutris/ui/lutris-window.ui:383
 msgid "Report a bug"
 msgstr "Повідомити про ваду"
 
-#: share/lutris/ui/lutris-window.ui:385
+#: share/lutris/ui/lutris-window.ui:387
 msgid "Make a donation"
 msgstr "Зробити пожертву"
 
@@ -1111,7 +1115,7 @@ msgstr "Вилучити всі ігри з бібліотеки"
 #: lutris/gui/dialogs/__init__.py:294 lutris/gui/dialogs/__init__.py:685
 #: lutris/gui/dialogs/runner_install.py:299 lutris/gui/installerwindow.py:139
 #: lutris/gui/installerwindow.py:1260
-#: lutris/gui/widgets/download_collection_progress_box.py:266
+#: lutris/gui/widgets/download_collection_progress_box.py:268
 #: lutris/gui/widgets/download_progress_box.py:121
 msgid "Cancel"
 msgstr "Скасувати"
@@ -1121,7 +1125,7 @@ msgstr "Скасувати"
 msgid "Remove"
 msgstr "Вилучити"
 
-#: lutris/api.py:54
+#: lutris/api.py:57
 msgid "never"
 msgstr "ніколи"
 
@@ -1144,6 +1148,7 @@ msgstr ""
 "створено."
 
 #: lutris/exceptions.py:39
+#, python-brace-format
 msgid "The directory {} could not be found"
 msgstr "Не вдалося знайти теку {}"
 
@@ -1152,6 +1157,7 @@ msgid "Directory not found"
 msgstr "Теку не знайдено"
 
 #: lutris/exceptions.py:52
+#, python-brace-format
 msgid "The link {} could not be used."
 msgstr "Не вдалося використати посилання {}."
 
@@ -1173,26 +1179,36 @@ msgstr ""
 "Ці бібліотеки {arch} потрібні, але не встановлені у вашій системі:\n"
 "{libs}"
 
-#: lutris/exceptions.py:106 lutris/exceptions.py:120
+#: lutris/exceptions.py:92
+#, python-brace-format
+msgid ""
+"The following libraries could not be downloaded:\n"
+"{libs}"
+msgstr ""
+"Не вдалося завантажити ці бібліотеки:\n"
+"{libs}"
+
+#: lutris/exceptions.py:115 lutris/exceptions.py:129
+#, python-brace-format
 msgid "The file {} could not be found"
 msgstr "Не вдалося знайти файл {}"
 
-#: lutris/exceptions.py:108
+#: lutris/exceptions.py:117
 msgid "Media file not found"
 msgstr "Медіафайл не знайдено"
 
-#: lutris/exceptions.py:122
+#: lutris/exceptions.py:131
 msgid ""
 "This game has no executable set. The install process didn't finish properly."
 msgstr ""
 "Для цієї гри не задано виконуваний файл. Встановлення не завершилося "
 "належним чином."
 
-#: lutris/exceptions.py:137
+#: lutris/exceptions.py:146
 msgid "Your ESYNC limits are not set correctly."
 msgstr "Ваші обмеження ESYNC налаштовано неправильно."
 
-#: lutris/exceptions.py:147
+#: lutris/exceptions.py:156
 msgid ""
 "Your kernel is not patched for fsync. Please get a patched kernel to use "
 "fsync."
@@ -1347,33 +1363,33 @@ msgstr "Дублювати гру?"
 msgid "Select shortcut target"
 msgstr "Виберіть ціль ярлика"
 
-#: lutris/game.py:368 lutris/game.py:574
+#: lutris/game.py:367 lutris/game.py:573
 msgid "Invalid game configuration: Missing runner"
 msgstr "Неприпустимі налаштування гри: не вказано запускач"
 
-#: lutris/game.py:437
+#: lutris/game.py:436
 msgid "No updates found"
 msgstr "Оновлень не знайдено"
 
-#: lutris/game.py:459
+#: lutris/game.py:458
 msgid "No DLC found"
 msgstr "DLC не знайдено"
 
-#: lutris/game.py:493
+#: lutris/game.py:492
 msgid "Uninstall the game before deleting"
 msgstr "Видаліть гру, перш ніж вилучати її"
 
-#: lutris/game.py:572
+#: lutris/game.py:571
 msgid "Tried to launch a game that isn't installed."
 msgstr "Спроба запустити гру, яку не встановлено."
 
-#: lutris/game.py:612
+#: lutris/game.py:611
 msgid "Unable to find Antimicrox, install it or disable the Antimicrox option"
 msgstr ""
 "Не вдалося знайти AntiMicroX; встановіть його або вимкніть параметр "
 "AntiMicroX"
 
-#: lutris/game.py:655
+#: lutris/game.py:654
 #, python-format
 msgid ""
 "The selected terminal application could not be launched:\n"
@@ -1382,11 +1398,11 @@ msgstr ""
 "Не вдалося запустити вибраний термінал:\n"
 "%s"
 
-#: lutris/game.py:1006
+#: lutris/game.py:1015
 msgid "<b>Error lauching the game:</b>\n"
 msgstr "<b>Помилка запуску гри:</b>\n"
 
-#: lutris/game.py:1152
+#: lutris/game.py:1160
 #, python-format
 msgid ""
 "<b>Error: Missing shared library.</b>\n"
@@ -1397,18 +1413,18 @@ msgstr ""
 "\n"
 "%s"
 
-#: lutris/game.py:1158
+#: lutris/game.py:1166
 msgid ""
 "<b>Error: A different Wine version is already using the same Wine prefix.</b>"
 msgstr ""
 "<b>Помилка: інша версія Wine вже використовує цей самий префікс Wine.</b>"
 
-#: lutris/game.py:1175
+#: lutris/game.py:1183
 #, python-format
 msgid "Lutris can't move '%s' to a location inside of itself, '%s'."
 msgstr "Lutris не може перемістити «%s» у місце всередині неї самої, «%s»."
 
-#: lutris/game.py:1198
+#: lutris/game.py:1206
 #, python-format
 msgid "Lutris can't move the game, because '%s' already exists."
 msgstr "Lutris не може перемістити гру, бо «%s» уже існує."
@@ -1477,7 +1493,8 @@ msgid "_Continue"
 msgstr "_Продовжити"
 
 #: lutris/gui/addgameswindow.py:132 lutris/gui/config/storage_box.py:73
-#: lutris/gui/config/widget_generator.py:765
+#: lutris/gui/config/widget_generator.py:770
+#: lutris/gui/dialogs/set_game_location.py:24
 msgid "Select folder"
 msgstr "Виберіть теку"
 
@@ -1641,10 +1658,10 @@ msgstr "За шляхом «%s» файла не існує."
 
 #: lutris/gui/addgameswindow.py:482 lutris/runners/atari800.py:40
 #: lutris/runners/duckstation.py:24 lutris/runners/jzintv.py:21
-#: lutris/runners/libretro.py:217 lutris/runners/mame.py:167
-#: lutris/runners/mednafen.py:42 lutris/runners/mupen64plus.py:21
+#: lutris/runners/libretro.py:264 lutris/runners/mame.py:172
+#: lutris/runners/mednafen.py:41 lutris/runners/mupen64plus.py:38
 #: lutris/runners/o2em.py:42 lutris/runners/openmsx.py:20
-#: lutris/runners/osmose.py:20 lutris/runners/snes9x.py:29
+#: lutris/runners/osmose.py:20 lutris/runners/snes9x.py:30
 #: lutris/runners/vice.py:30 lutris/runners/yuzu.py:23
 msgid "ROM file"
 msgstr "Файл ROM"
@@ -1712,15 +1729,15 @@ msgstr[2] "Успішно імпортовано %d ігор."
 msgid "_Close"
 msgstr "_Закрити"
 
-#: lutris/gui/application.py:111
+#: lutris/gui/application.py:112
 msgid "Do not run Lutris as root."
 msgstr "Не запускайте Lutris від імені root."
 
-#: lutris/gui/application.py:122
+#: lutris/gui/application.py:123
 msgid "Your Linux distribution is too old. Lutris won't function properly."
 msgstr "Ваш дистрибутив Linux застарий. Lutris не працюватиме належним чином."
 
-#: lutris/gui/application.py:128
+#: lutris/gui/application.py:129
 msgid ""
 "Run a game directly by adding the parameter lutris:rungame/game-identifier.\n"
 "If several games share the same identifier you can use the numerical ID "
@@ -1734,63 +1751,63 @@ msgstr ""
 "id.\n"
 "Щоб встановити гру, додайте lutris:install/game-identifier."
 
-#: lutris/gui/application.py:142
+#: lutris/gui/application.py:143
 msgid "Print the version of Lutris and exit"
 msgstr "Показати версію Lutris і вийти"
 
-#: lutris/gui/application.py:150
+#: lutris/gui/application.py:151
 msgid "Show debug messages"
 msgstr "Показувати повідомлення налагодження"
 
-#: lutris/gui/application.py:158
+#: lutris/gui/application.py:159
 msgid "Install a game from a yml file"
 msgstr "Встановити гру з файла yml"
 
-#: lutris/gui/application.py:166
+#: lutris/gui/application.py:167
 msgid "Force updates"
 msgstr "Примусово оновити"
 
-#: lutris/gui/application.py:174
+#: lutris/gui/application.py:175
 msgid "Generate a bash script to run a game without the client"
 msgstr "Створити скрипт bash для запуску гри без клієнта"
 
-#: lutris/gui/application.py:182
+#: lutris/gui/application.py:183
 msgid "Execute a program with the Lutris Runtime"
 msgstr "Виконати програму в середовищі виконання Lutris"
 
-#: lutris/gui/application.py:190
+#: lutris/gui/application.py:191
 msgid "List all games in database"
 msgstr "Показати всі ігри в базі даних"
 
-#: lutris/gui/application.py:198
+#: lutris/gui/application.py:199
 msgid "Only list installed games"
 msgstr "Показувати лише встановлені ігри"
 
-#: lutris/gui/application.py:206
+#: lutris/gui/application.py:207
 msgid "List available Steam games"
 msgstr "Показати доступні ігри Steam"
 
-#: lutris/gui/application.py:214
+#: lutris/gui/application.py:215
 msgid "List all known Steam library folders"
 msgstr "Показати всі відомі теки бібліотек Steam"
 
-#: lutris/gui/application.py:222
+#: lutris/gui/application.py:223
 msgid "List all known runners"
 msgstr "Показати всі відомі запускачі"
 
-#: lutris/gui/application.py:230
+#: lutris/gui/application.py:231
 msgid "List all known Wine versions"
 msgstr "Показати всі відомі версії Wine"
 
-#: lutris/gui/application.py:238
+#: lutris/gui/application.py:239
 msgid "List all games for all services in database"
 msgstr "Показати в базі даних усі ігри всіх сервісів"
 
-#: lutris/gui/application.py:246
+#: lutris/gui/application.py:247
 msgid "List all games for provided service in database"
 msgstr "Показати в базі даних усі ігри вказаного сервісу"
 
-#: lutris/gui/application.py:254
+#: lutris/gui/application.py:255
 msgid ""
 "Install a Runner. For wine/libretro a version/core can be specified. e.g: "
 "wine:wine-staging-wow64"
@@ -1798,7 +1815,7 @@ msgstr ""
 "Встановити запускач. Для wine/libretro можна вказати версію/ядро, наприклад: "
 "wine:wine-staging-wow64"
 
-#: lutris/gui/application.py:262
+#: lutris/gui/application.py:263
 msgid ""
 "Uninstall a Runner. For wine/libretro a version/core can be specified. e.g: "
 "libretro:mgba"
@@ -1806,71 +1823,98 @@ msgstr ""
 "Видалити запускач. Для wine/libretro можна вказати версію/ядро, наприклад: "
 "libretro:mgba"
 
-#: lutris/gui/application.py:270
+#: lutris/gui/application.py:271
+msgid "Output game config data as YAML. Use --json to output as JSON instead."
+msgstr ""
+"Вивести налаштування гри у форматі YAML. Щоб вивести у форматі JSON, додайте "
+"--json."
+
+#: lutris/gui/application.py:279
 msgid "Export a game"
 msgstr "Експортувати гру"
 
-#: lutris/gui/application.py:278 lutris/gui/dialogs/game_import.py:23
+#: lutris/gui/application.py:287 lutris/gui/dialogs/game_import.py:23
 msgid "Import a game"
 msgstr "Імпортувати гру"
 
-#: lutris/gui/application.py:287
+#: lutris/gui/application.py:296
 msgid "Show statistics about a game saves"
 msgstr "Показати статистику збережень гри"
 
-#: lutris/gui/application.py:295
+#: lutris/gui/application.py:304
 msgid "Upload saves"
 msgstr "Вивантажити збереження"
 
-#: lutris/gui/application.py:303
+#: lutris/gui/application.py:312
 msgid "Verify status of save syncing"
 msgstr "Перевірити стан синхронізації збережень"
 
-#: lutris/gui/application.py:312
+#: lutris/gui/application.py:321
 msgid "Destination path for export"
 msgstr "Шлях призначення для експорту"
 
-#: lutris/gui/application.py:320
+#: lutris/gui/application.py:329
 msgid "Display the list of games in JSON format"
 msgstr "Показати список ігор у форматі JSON"
 
-#: lutris/gui/application.py:328
+#: lutris/gui/application.py:337
 msgid "Reinstall game"
 msgstr "Перевстановити гру"
 
-#: lutris/gui/application.py:331
+#: lutris/gui/application.py:340
 msgid "Submit an issue"
 msgstr "Повідомити про проблему"
 
-#: lutris/gui/application.py:337
+#: lutris/gui/application.py:346
+msgid ""
+"Specify launch config to use for lutris:rungame/game-identifier and "
+"lutris:rungameid/numerical-id."
+msgstr ""
+"Вказати конфігурацію запуску для lutris:rungame/ідентифікатор-гри й "
+"lutris:rungameid/числовий-id."
+
+#: lutris/gui/application.py:354
+msgid ""
+"Launch Arguments to forward to game. Arguments are appended after regular "
+"args"
+msgstr ""
+"Аргументи запуску, які буде передано грі. Додаються після звичайних "
+"аргументів"
+
+#: lutris/gui/application.py:362
 msgid "URI to open"
 msgstr "URI для відкриття"
 
-#: lutris/gui/application.py:445
+#: lutris/gui/application.py:470
 msgid "No installer available."
 msgstr "Немає доступного встановлювача."
 
-#: lutris/gui/application.py:653
+#: lutris/gui/application.py:619
+#, python-format
+msgid "Game \"%s\" could not be found"
+msgstr "Не вдалося знайти гру «%s»"
+
+#: lutris/gui/application.py:695
 #, python-format
 msgid "%s is not a valid URI"
 msgstr "%s — неприпустимий URI"
 
-#: lutris/gui/application.py:671
+#: lutris/gui/application.py:719
 #, python-format
 msgid "Failed to download %s"
 msgstr "Не вдалося завантажити %s"
 
-#: lutris/gui/application.py:680
+#: lutris/gui/application.py:728
 #, python-brace-format
 msgid "download {url} to {file} started"
 msgstr "почато завантаження {url} до {file}"
 
-#: lutris/gui/application.py:696
+#: lutris/gui/application.py:744
 #, python-format
 msgid "No such file: %s"
 msgstr "Немає такого файла: %s"
 
-#: lutris/gui/application.py:1077
+#: lutris/gui/application.py:1131
 #, python-format
 msgid ""
 "Runner '%s' does not support version argument, please use '--install-runner "
@@ -1879,17 +1923,17 @@ msgstr ""
 "Запускач «%s» не підтримує аргумент версії, для встановлення використайте «--"
 "install-runner %s»"
 
-#: lutris/gui/application.py:1083
+#: lutris/gui/application.py:1137
 #, python-format
 msgid "'%s%s' is already installed."
 msgstr "«%s%s» уже встановлено."
 
-#: lutris/gui/application.py:1087
+#: lutris/gui/application.py:1141
 #, python-format
 msgid "'%s%s' has been installed"
 msgstr "«%s%s» встановлено"
 
-#: lutris/gui/application.py:1112
+#: lutris/gui/application.py:1166
 #, python-format
 msgid ""
 "Runner '%s' does not support version argument, please use '--uninstall-"
@@ -1898,44 +1942,44 @@ msgstr ""
 "Запускач «%s» не підтримує аргумент версії, для видалення використайте «--"
 "uninstall-runner %s»"
 
-#: lutris/gui/application.py:1117
+#: lutris/gui/application.py:1171
 #, python-format
 msgid "Runner '%s%s' is not installed."
 msgstr "Запускач «%s%s» не встановлено."
 
-#: lutris/gui/application.py:1120
+#: lutris/gui/application.py:1174
 #, python-format
 msgid "Runner '%s%s' cannot be uninstalled."
 msgstr "Запускач «%s%s» не можна видалити."
 
-#: lutris/gui/application.py:1126
+#: lutris/gui/application.py:1180
 #, python-format
 msgid "'%s' has been uninstalled."
 msgstr "«%s» видалено."
 
-#: lutris/gui/application.py:1128 lutris/gui/application.py:1150
+#: lutris/gui/application.py:1182 lutris/gui/application.py:1204
 #, python-format
 msgid "Failed to uninstall '%s%s' due to error: %s"
 msgstr "Не вдалося видалити «%s%s» через помилку: %s"
 
-#: lutris/gui/application.py:1134
+#: lutris/gui/application.py:1188
 #, python-format
 msgid ""
 "Are you sure you want to delete %s and all of the installed runners/cores? "
 "[y/N] "
 msgstr "Справді вилучити %s і всі встановлені запускачі/ядра? [y/N] "
 
-#: lutris/gui/application.py:1139
+#: lutris/gui/application.py:1193
 #, python-format
 msgid "Not removing %s"
 msgstr "%s не вилучено"
 
-#: lutris/gui/application.py:1143
+#: lutris/gui/application.py:1197
 #, python-format
 msgid "'%s%s' has been uninstalled."
 msgstr "«%s%s» видалено."
 
-#: lutris/gui/application.py:1147
+#: lutris/gui/application.py:1201
 #, python-format
 msgid "Runner '%s%s' was not uninstalled due to missing directory: %s"
 msgstr "Запускач «%s%s» не видалено, бо відсутня тека: %s"
@@ -1993,8 +2037,8 @@ msgstr "Не знайдено облікового запису Steam"
 
 #. Gtk.DropDown always selects something, so offer an explicit choice for no value
 #: lutris/gui/config/accounts_box.py:145
-#: lutris/gui/config/widget_generator.py:449 lutris/runners/hatari.py:47
-#: lutris/runners/redream.py:74 lutris/runners/zdoom.py:66
+#: lutris/gui/config/widget_generator.py:454 lutris/runners/hatari.py:47
+#: lutris/runners/zdoom.py:66
 msgid "None"
 msgstr "Немає"
 
@@ -2189,7 +2233,7 @@ msgid "Runner"
 msgstr "Запускач"
 
 #: lutris/gui/config/edit_saved_search.py:208 lutris/gui/views/list.py:117
-#: lutris/runners/dolphin.py:34 lutris/runners/scummvm.py:259
+#: lutris/runners/dolphin.py:34 lutris/runners/scummvm.py:258
 msgid "Platform"
 msgstr "Платформа"
 
@@ -2219,7 +2263,7 @@ msgstr "Виберіть запускач на вкладці «Відомост
 msgid "Search %s options"
 msgstr "Пошук параметрів %s"
 
-#: lutris/gui/config/game_common.py:146 lutris/gui/config/game_common.py:257
+#: lutris/gui/config/game_common.py:146 lutris/gui/config/game_common.py:284
 msgid "Search options"
 msgstr "Пошук параметрів"
 
@@ -2227,28 +2271,46 @@ msgstr "Пошук параметрів"
 msgid "Game info"
 msgstr "Відомості про гру"
 
-#: lutris/gui/config/game_common.py:192 lutris/gui/config/game_common.py:202
-#: lutris/gui/config/game_common.py:208
+#: lutris/gui/config/game_common.py:199
+msgid "Finished moving game"
+msgstr "Гру переміщено"
+
+#: lutris/gui/config/game_common.py:200
+#, python-format
+msgid "%(game)s moved to %(directory)s"
+msgstr "%(game)s переміщено до %(directory)s"
+
+#: lutris/gui/config/game_common.py:203
+msgid "Failed to move game"
+msgstr "Не вдалося перемістити гру"
+
+#: lutris/gui/config/game_common.py:203
+#, python-format
+msgid "Lutris could not move %s"
+msgstr "Lutris не вдалося перемістити %s"
+
+#: lutris/gui/config/game_common.py:219 lutris/gui/config/game_common.py:229
+#: lutris/gui/config/game_common.py:235
 msgid "Game options"
 msgstr "Параметри гри"
 
-#: lutris/gui/config/game_common.py:213 lutris/gui/config/game_common.py:216
+#: lutris/gui/config/game_common.py:240 lutris/gui/config/game_common.py:243
 msgid "Runner options"
 msgstr "Параметри запускача"
 
-#: lutris/gui/config/game_common.py:220
+#: lutris/gui/config/game_common.py:247
 msgid "System options"
 msgstr "Параметри системи"
 
-#: lutris/gui/config/game_common.py:262
+#: lutris/gui/config/game_common.py:289
 msgid "Show advanced options"
 msgstr "Показати розширені параметри"
 
-#: lutris/gui/config/game_common.py:264
+#: lutris/gui/config/game_common.py:291
 msgid "Advanced"
 msgstr "Розширені"
 
-#: lutris/gui/config/game_common.py:321
+#: lutris/gui/config/game_common.py:348
 msgid ""
 "Are you sure you want to change the runner for this game ? This will reset "
 "the full configuration for this game and is not reversible."
@@ -2256,27 +2318,27 @@ msgstr ""
 "Справді змінити запускач для цієї гри? Усі налаштування гри буде скинуто, і "
 "цю дію не можна скасувати."
 
-#: lutris/gui/config/game_common.py:325
+#: lutris/gui/config/game_common.py:352
 msgid "Confirm runner change"
 msgstr "Підтвердьте зміну запускача"
 
-#: lutris/gui/config/game_common.py:377
+#: lutris/gui/config/game_common.py:404
 msgid "Runner not provided"
 msgstr "Запускач не вказано"
 
-#: lutris/gui/config/game_common.py:380
+#: lutris/gui/config/game_common.py:407
 msgid "Please fill in the name"
 msgstr "Укажіть назву"
 
-#: lutris/gui/config/game_common.py:383
+#: lutris/gui/config/game_common.py:410
 msgid "Steam AppID not provided"
 msgstr "Steam AppID не вказано"
 
-#: lutris/gui/config/game_common.py:412
+#: lutris/gui/config/game_common.py:439
 msgid "The following fields have invalid values: "
 msgstr "Ці поля мають неприпустимі значення: "
 
-#: lutris/gui/config/game_common.py:419
+#: lutris/gui/config/game_common.py:446
 msgid "Current configuration is not valid, ignoring save request"
 msgstr "Поточні налаштування неприпустимі, тому їх не збережено"
 
@@ -2294,7 +2356,7 @@ msgstr "Нова конфігурація запуску"
 msgid "The name of the Launch Config"
 msgstr "Назва конфігурації запуску"
 
-#: lutris/gui/config/game_config_box.py:58 lutris/runners/flatpak.py:61
+#: lutris/gui/config/game_config_box.py:58 lutris/runners/flatpak.py:62
 msgid "Command"
 msgstr "Команда"
 
@@ -2306,8 +2368,8 @@ msgstr ""
 "Команда для запуску. Вона розбивається на частини за пробілами. Щоб не "
 "розбивати слова, використовуйте подвійні лапки"
 
-#: lutris/gui/config/game_config_box.py:66 lutris/runners/linux.py:27
-#: lutris/runners/wine.py:297
+#: lutris/gui/config/game_config_box.py:66 lutris/runners/linux.py:29
+#: lutris/runners/wine.py:313
 msgid "Executable"
 msgstr "Виконуваний файл"
 
@@ -2319,10 +2381,11 @@ msgstr ""
 "Виконуваний файл, який передається першим аргументом виконуваному файлу "
 "запускача або параметру `command`, якщо його задано"
 
-#: lutris/gui/config/game_config_box.py:75 lutris/runners/linux.py:33
-#: lutris/runners/mame.py:185 lutris/runners/scummvm.py:66
-#: lutris/runners/steam.py:124 lutris/runners/steam.py:161
-#: lutris/runners/wine.py:304 lutris/runners/zdoom.py:28
+#: lutris/gui/config/game_config_box.py:75 lutris/runners/linux.py:35
+#: lutris/runners/mame.py:190 lutris/runners/mupen64plus.py:44
+#: lutris/runners/scummvm.py:65 lutris/runners/steam.py:125
+#: lutris/runners/steam.py:162 lutris/runners/wine.py:320
+#: lutris/runners/zdoom.py:28
 msgid "Arguments"
 msgstr "Аргументи"
 
@@ -2331,8 +2394,8 @@ msgid "The arguments for the launch config"
 msgstr "Аргументи для конфігурації запуску"
 
 #: lutris/gui/config/game_config_box.py:82 lutris/runners/dosbox.py:54
-#: lutris/runners/flatpak.py:68 lutris/runners/linux.py:39
-#: lutris/runners/wine.py:311
+#: lutris/runners/flatpak.py:69 lutris/runners/linux.py:41
+#: lutris/runners/wine.py:327
 msgid "Working directory"
 msgstr "Робоча тека"
 
@@ -2382,6 +2445,7 @@ msgid "Playtime"
 msgstr "Час у грі"
 
 #: lutris/gui/config/game_info_box.py:170
+#: lutris/gui/config/widget_generator.py:816
 msgid "Notes"
 msgstr "Нотатки"
 
@@ -2404,8 +2468,10 @@ msgid "Directory"
 msgstr "Тека"
 
 #: lutris/gui/config/game_info_box.py:229
-msgid "Move"
-msgstr "Перемістити"
+#: lutris/gui/dialogs/set_game_location.py:37
+#: lutris/gui/dialogs/set_game_location.py:71
+msgid "Set Location"
+msgstr "Задати розташування"
 
 #: lutris/gui/config/game_info_box.py:249
 msgid "The default launch option will be used for this game"
@@ -2519,6 +2585,7 @@ msgstr "Введіть URL"
 #: lutris/gui/dialogs/__init__.py:484 lutris/gui/dialogs/__init__.py:614
 #: lutris/gui/dialogs/__init__.py:778 lutris/gui/dialogs/__init__.py:811
 #: lutris/gui/dialogs/__init__.py:923
+#: lutris/gui/dialogs/set_game_location.py:36
 #: lutris/gui/widgets/download_collection_progress_box.py:89
 #: lutris/gui/widgets/download_progress_box.py:66
 msgid "_Cancel"
@@ -2731,7 +2798,7 @@ msgstr "Шляхи"
 msgid "Game library"
 msgstr "Бібліотека ігор"
 
-#: lutris/gui/config/storage_box.py:41 lutris/sysoptions.py:122
+#: lutris/gui/config/storage_box.py:41 lutris/sysoptions.py:120
 msgid "The default folder where you install your games."
 msgstr "Типова тека, у яку ви встановлюєте ігри."
 
@@ -2772,67 +2839,67 @@ msgstr "Тека містить багато файлів (%s); її скану�
 msgid "Folder is deeply nested; scanning it may be slow"
 msgstr "Тека має глибоку вкладеність; її сканування може бути повільним"
 
-#: lutris/gui/config/sysinfo_box.py:18
+#: lutris/gui/config/sysinfo_box.py:24
 msgid "Vulkan support"
 msgstr "Підтримка Vulkan"
 
-#: lutris/gui/config/sysinfo_box.py:22
+#: lutris/gui/config/sysinfo_box.py:28
 msgid "Esync support"
 msgstr "Підтримка Esync"
 
-#: lutris/gui/config/sysinfo_box.py:26
+#: lutris/gui/config/sysinfo_box.py:32
 msgid "Fsync support"
 msgstr "Підтримка Fsync"
 
-#: lutris/gui/config/sysinfo_box.py:30
+#: lutris/gui/config/sysinfo_box.py:36
 msgid "Wine installed"
 msgstr "Wine встановлено"
 
-#: lutris/gui/config/sysinfo_box.py:33 lutris/sysoptions.py:265
-#: lutris/sysoptions.py:274 lutris/sysoptions.py:285 lutris/sysoptions.py:300
-#: lutris/sysoptions.py:318 lutris/sysoptions.py:334 lutris/sysoptions.py:349
-#: lutris/sysoptions.py:361 lutris/sysoptions.py:371
+#: lutris/gui/config/sysinfo_box.py:39 lutris/sysoptions.py:284
+#: lutris/sysoptions.py:293 lutris/sysoptions.py:304 lutris/sysoptions.py:319
+#: lutris/sysoptions.py:337 lutris/sysoptions.py:353 lutris/sysoptions.py:368
+#: lutris/sysoptions.py:380 lutris/sysoptions.py:390
 msgid "Gamescope"
 msgstr "Gamescope"
 
-#: lutris/gui/config/sysinfo_box.py:34
+#: lutris/gui/config/sysinfo_box.py:40
 msgid "Mangohud"
 msgstr "Mangohud"
 
-#: lutris/gui/config/sysinfo_box.py:35
+#: lutris/gui/config/sysinfo_box.py:41
 msgid "Gamemode"
 msgstr "Gamemode"
 
-#: lutris/gui/config/sysinfo_box.py:36 lutris/gui/installer/file_box.py:100
-#: lutris/runners/steam.py:105 lutris/services/steam.py:75
+#: lutris/gui/config/sysinfo_box.py:42 lutris/gui/installer/file_box.py:100
+#: lutris/runners/steam.py:105 lutris/services/steam.py:77
 msgid "Steam"
 msgstr "Steam"
 
-#: lutris/gui/config/sysinfo_box.py:37
+#: lutris/gui/config/sysinfo_box.py:43
 msgid "In Flatpak"
 msgstr "У Flatpak"
 
-#: lutris/gui/config/sysinfo_box.py:42
+#: lutris/gui/config/sysinfo_box.py:48
 msgid "System information"
 msgstr "Відомості про систему"
 
-#: lutris/gui/config/sysinfo_box.py:53
+#: lutris/gui/config/sysinfo_box.py:59
 msgid "Copy system info to Clipboard"
 msgstr "Копіювати відомості про систему до буфера обміну"
 
-#: lutris/gui/config/sysinfo_box.py:58
+#: lutris/gui/config/sysinfo_box.py:64
 msgid "Lutris logs"
 msgstr "Журнал Lutris"
 
-#: lutris/gui/config/sysinfo_box.py:69
+#: lutris/gui/config/sysinfo_box.py:75
 msgid "Copy logs to Clipboard"
 msgstr "Копіювати журнал до буфера обміну"
 
-#: lutris/gui/config/sysinfo_box.py:137
+#: lutris/gui/config/sysinfo_box.py:146
 msgid "YES"
 msgstr "ТАК"
 
-#: lutris/gui/config/sysinfo_box.py:138
+#: lutris/gui/config/sysinfo_box.py:147
 msgid "NO"
 msgstr "НІ"
 
@@ -2900,72 +2967,80 @@ msgstr "обкладинки"
 msgid "No new media found."
 msgstr "Нових зображень не знайдено."
 
-#: lutris/gui/config/updates_box.py:111
+#: lutris/gui/config/updates_box.py:112
 #, python-format
 msgid "%s has been updated."
 msgstr "%s оновлено."
 
-#: lutris/gui/config/updates_box.py:113
+#: lutris/gui/config/updates_box.py:114
 #, python-format
 msgid "%s have been updated."
 msgstr "%s оновлено."
 
-#: lutris/gui/config/updates_box.py:120
+#: lutris/gui/config/updates_box.py:121
 msgid "<i>Checking for updates...</i>"
 msgstr "<i>Перевірка оновлень…</i>"
 
-#: lutris/gui/config/updates_box.py:126
+#: lutris/gui/config/updates_box.py:127
 msgid "Updates are already being downloaded and installed."
 msgstr "Оновлення вже завантажуються й встановлюються."
 
-#: lutris/gui/config/updates_box.py:128
+#: lutris/gui/config/updates_box.py:129
 msgid "No updates are required at this time."
 msgstr "Наразі оновлення не потрібні."
 
-#: lutris/gui/config/widget_generator.py:222
+#: lutris/gui/config/widget_generator.py:227
 msgid "<b>Default</b>: "
 msgstr "<b>Типово</b>: "
 
-#: lutris/gui/config/widget_generator.py:384 lutris/runners/wine.py:658
+#: lutris/gui/config/widget_generator.py:389 lutris/runners/wine.py:675
 msgid "Enabled"
 msgstr "Увімкнено"
 
-#: lutris/gui/config/widget_generator.py:384 lutris/runners/easyrpg.py:371
-#: lutris/runners/mednafen.py:62 lutris/runners/wine.py:657
+#: lutris/gui/config/widget_generator.py:389 lutris/runners/easyrpg.py:371
+#: lutris/runners/mednafen.py:61 lutris/runners/wine.py:674
 msgid "Disabled"
 msgstr "Вимкнено"
 
-#: lutris/gui/config/widget_generator.py:442
+#: lutris/gui/config/widget_generator.py:447
 #, python-format
 msgid "%s (default)"
 msgstr "%s (типово)"
 
 #. Custom values are entered in the entry, shown only when this is selected
-#: lutris/gui/config/widget_generator.py:460 lutris/runners/shadps4.py:35
+#: lutris/gui/config/widget_generator.py:465 lutris/runners/shadps4.py:35
 msgid "Custom"
 msgstr "Власний варіант"
 
-#: lutris/gui/config/widget_generator.py:527
+#: lutris/gui/config/widget_generator.py:532
 #, python-format
 msgid ""
 "The setting '%s' is no longer available. You should select another choice."
 msgstr "Параметр «%s» більше не доступний. Виберіть інший варіант."
 
-#: lutris/gui/config/widget_generator.py:596 lutris/gui/widgets/common.py:104
+#: lutris/gui/config/widget_generator.py:601 lutris/gui/widgets/common.py:104
 msgid "Select file"
 msgstr "Виберіть файл"
 
-#: lutris/gui/config/widget_generator.py:657
+#: lutris/gui/config/widget_generator.py:662
 msgid "Remove this file"
 msgstr "Вилучити цей файл"
 
-#: lutris/gui/config/widget_generator.py:674
+#: lutris/gui/config/widget_generator.py:679
 msgid "Select files"
 msgstr "Виберіть файли"
 
-#: lutris/gui/config/widget_generator.py:735
+#: lutris/gui/config/widget_generator.py:740
 msgid "Add Files"
 msgstr "Додати файли"
+
+#: lutris/gui/config/widget_generator.py:801
+msgid "Key"
+msgstr "Ключ"
+
+#: lutris/gui/config/widget_generator.py:801
+msgid "Value"
+msgstr "Значення"
 
 #: lutris/gui/dialogs/cache.py:12
 msgid "Download cache configuration"
@@ -3055,7 +3130,7 @@ msgstr "Завантажити хмарні збереження на комп'�
 msgid "The required runner '%s' is not installed."
 msgstr "Потрібний запускач «%s» не встановлено."
 
-#: lutris/gui/dialogs/delegates.py:255
+#: lutris/gui/dialogs/delegates.py:268
 msgid "Select game to launch"
 msgstr "Виберіть гру для запуску"
 
@@ -3063,7 +3138,7 @@ msgstr "Виберіть гру для запуску"
 msgid "Downloading file"
 msgstr "Завантаження файла"
 
-#: lutris/gui/dialogs/download.py:17 lutris/runtime.py:126
+#: lutris/gui/dialogs/download.py:17 lutris/runtime.py:131
 #, python-format
 msgid "Downloading %s"
 msgstr "Завантаження %s"
@@ -3196,6 +3271,7 @@ msgid "Login failed"
 msgstr "Не вдалося увійти"
 
 #: lutris/gui/dialogs/__init__.py:897
+#, python-brace-format
 msgid "Install script for {}"
 msgstr "Скрипт встановлення для {}"
 
@@ -3270,6 +3346,7 @@ msgid "Issue saved in %s"
 msgstr "Повідомлення про проблему збережено в %s"
 
 #: lutris/gui/dialogs/log.py:27
+#, python-brace-format
 msgid "Log for {}"
 msgstr "Журнал для {}"
 
@@ -3328,7 +3405,7 @@ msgstr[1] "Переглянути %d гри"
 msgstr[2] "Переглянути %d ігор"
 
 #: lutris/gui/dialogs/runner_install.py:304
-#: lutris/gui/dialogs/uninstall_dialog.py:285
+#: lutris/gui/dialogs/uninstall_dialog.py:307
 msgid "Uninstall"
 msgstr "Видалити"
 
@@ -3353,17 +3430,41 @@ msgstr "Розпакування…"
 msgid "Failed to retrieve the runner archive"
 msgstr "Не вдалося отримати архів запускача"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:178
+#: lutris/gui/dialogs/set_game_location.py:17
+msgid "Set Game Location"
+msgstr "Задати розташування гри"
+
+#: lutris/gui/dialogs/set_game_location.py:22
+msgid "Game location:"
+msgstr "Розташування гри:"
+
+#: lutris/gui/dialogs/set_game_location.py:40
+msgid "Game is already at location"
+msgstr "Гра вже в цій теці"
+
+#: lutris/gui/dialogs/set_game_location.py:43
+msgid "Move game inside directory"
+msgstr "Перемістити гру в цю теку"
+
+#: lutris/gui/dialogs/set_game_location.py:48
+msgid "Ex. \"/path/to/game\" -> \"/new/folder\" becomes \"/new/folder/game\""
+msgstr "Наприклад, «/path/to/game» -> «/new/folder» стане «/new/folder/game»"
+
+#: lutris/gui/dialogs/set_game_location.py:71
+msgid "Move"
+msgstr "Перемістити"
+
+#: lutris/gui/dialogs/uninstall_dialog.py:200
 msgid "Remove Games"
 msgstr "Вилучити ігри"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:190
+#: lutris/gui/dialogs/uninstall_dialog.py:212
 #, python-format
 msgid "Uninstall %s"
 msgstr "Видалити %s"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:192
-#: lutris/gui/dialogs/uninstall_dialog.py:200
+#: lutris/gui/dialogs/uninstall_dialog.py:214
+#: lutris/gui/dialogs/uninstall_dialog.py:222
 #, python-format
 msgid "Uninstall %d game"
 msgid_plural "Uninstall %d games"
@@ -3371,12 +3472,12 @@ msgstr[0] "Видалити %d гру"
 msgstr[1] "Видалити %d гри"
 msgstr[2] "Видалити %d ігор"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:196
+#: lutris/gui/dialogs/uninstall_dialog.py:218
 #, python-format
 msgid "Remove %s"
 msgstr "Вилучити %s"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:198
+#: lutris/gui/dialogs/uninstall_dialog.py:220
 #, python-format
 msgid "Remove %d game"
 msgid_plural "Remove %d games"
@@ -3384,7 +3485,7 @@ msgstr[0] "Вилучити %d гру"
 msgstr[1] "Вилучити %d гри"
 msgstr[2] "Вилучити %d ігор"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:201
+#: lutris/gui/dialogs/uninstall_dialog.py:223
 #, python-format
 msgid "remove %d game"
 msgid_plural "remove %d games"
@@ -3392,16 +3493,16 @@ msgstr[0] "вилучити %d гру"
 msgstr[1] "вилучити %d гри"
 msgstr[2] "вилучити %d ігор"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:203
+#: lutris/gui/dialogs/uninstall_dialog.py:225
 #, python-format
 msgid "%s and %s"
 msgstr "%s і %s"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:211
+#: lutris/gui/dialogs/uninstall_dialog.py:233
 msgid "After you uninstall these games, you won't be able play them in Lutris."
 msgstr "Після видалення цих ігор ви не зможете грати в них у Lutris."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:214
+#: lutris/gui/dialogs/uninstall_dialog.py:236
 msgid ""
 "Uninstalled games that you remove from the library will no longer appear in "
 "the 'Games' view, but those that remain will retain their playtime data."
@@ -3409,12 +3510,12 @@ msgstr ""
 "Видалені ігри, які ви вилучите з бібліотеки, більше не з'являтимуться в "
 "розділі «Ігри», а ті, що залишаться, збережуть дані про час у грі."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:219
+#: lutris/gui/dialogs/uninstall_dialog.py:241
 msgid ""
 "After you remove these games, they will no longer appear in the 'Games' view."
 msgstr "Після вилучення ці ігри більше не з'являтимуться в розділі «Ігри»."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:224
+#: lutris/gui/dialogs/uninstall_dialog.py:246
 msgid ""
 "Some of the game directories cannot be removed because they are shared with "
 "other games that you are not removing."
@@ -3422,12 +3523,12 @@ msgstr ""
 "Деякі теки ігор не можна вилучити, бо вони спільні з іншими іграми, які ви "
 "не вилучаєте."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:230
+#: lutris/gui/dialogs/uninstall_dialog.py:252
 msgid ""
 "Some of the game directories cannot be removed because they are protected."
 msgstr "Деякі теки ігор не можна вилучити, бо вони захищені."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:327
+#: lutris/gui/dialogs/uninstall_dialog.py:349
 #, python-format
 msgid ""
 "Please confirm.\n"
@@ -3438,7 +3539,7 @@ msgstr ""
 "Усе, що міститься в <b>%s</b>,\n"
 "буде переміщено до смітника."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:331
+#: lutris/gui/dialogs/uninstall_dialog.py:353
 #, python-format
 msgid ""
 "Please confirm.\n"
@@ -3447,11 +3548,11 @@ msgstr ""
 "Підтвердьте.\n"
 "Усі файли ігор (%d) буде переміщено до смітника."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:339
+#: lutris/gui/dialogs/uninstall_dialog.py:361
 msgid "Permanently delete files?"
 msgstr "Остаточно вилучити файли?"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:349
+#: lutris/gui/dialogs/uninstall_dialog.py:371
 msgid ""
 "Uninstall the selected user Flatpak applications? They may also be used "
 "outside Lutris. Personal data will be kept."
@@ -3459,23 +3560,23 @@ msgstr ""
 "Видалити вибрані користувацькі програми Flatpak? Вони можуть "
 "використовуватися й поза Lutris. Особисті дані буде збережено."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:356
+#: lutris/gui/dialogs/uninstall_dialog.py:378
 msgid "Uninstall Flatpak applications?"
 msgstr "Видалити програми Flatpak?"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:369
+#: lutris/gui/dialogs/uninstall_dialog.py:391
 msgid "The game configuration is unavailable."
 msgstr "Налаштування гри недоступні."
 
-#: lutris/gui/dialogs/uninstall_dialog.py:465
+#: lutris/gui/dialogs/uninstall_dialog.py:487
 msgid "Delete Files"
 msgstr "Вилучити файли"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:495
+#: lutris/gui/dialogs/uninstall_dialog.py:517
 msgid "Uninstall Flatpak application"
 msgstr "Видалити програму Flatpak"
 
-#: lutris/gui/dialogs/uninstall_dialog.py:501
+#: lutris/gui/dialogs/uninstall_dialog.py:523
 msgid "Remove from Library"
 msgstr "Вилучити з бібліотеки"
 
@@ -3504,7 +3605,7 @@ msgstr "Виберіть файл"
 msgid "Cache file for future installations"
 msgstr "Зберегти файл у кеші для майбутніх встановлень"
 
-#: lutris/gui/installer/file_box.py:166
+#: lutris/gui/installer/file_box.py:168
 msgid "Source:"
 msgstr "Джерело:"
 
@@ -3584,6 +3685,7 @@ msgid "Missing dependency"
 msgstr "Відсутня залежність"
 
 #: lutris/gui/installerwindow.py:521
+#, python-brace-format
 msgid "Installing {}"
 msgstr "Встановлення {}"
 
@@ -3684,22 +3786,22 @@ msgstr "П_ерервати"
 msgid "Abort and revert the installation"
 msgstr "Перервати й скасувати встановлення"
 
-#: lutris/gui/lutriswindow.py:797
+#: lutris/gui/lutriswindow.py:808
 #, python-format
 msgid "Connect your %s account to access your games"
 msgstr "Під'єднайте обліковий запис %s, щоб отримати доступ до своїх ігор"
 
-#: lutris/gui/lutriswindow.py:804
+#: lutris/gui/lutriswindow.py:815
 #, python-format
 msgid "Add a game matching '%s' to your favorites to see it here."
 msgstr "Додайте гру, що відповідає «%s», до улюблених, щоб побачити її тут."
 
-#: lutris/gui/lutriswindow.py:806
+#: lutris/gui/lutriswindow.py:817
 #, python-format
 msgid "No hidden games matching '%s' found."
 msgstr "Не знайдено прихованих ігор, що відповідають «%s»."
 
-#: lutris/gui/lutriswindow.py:809
+#: lutris/gui/lutriswindow.py:820
 #, python-format
 msgid ""
 "No installed games matching '%s' found. Press Ctrl+I to show uninstalled "
@@ -3708,30 +3810,30 @@ msgstr ""
 "Не знайдено встановлених ігор, що відповідають «%s». Натисніть Ctrl+I, щоб "
 "показати невстановлені ігри."
 
-#: lutris/gui/lutriswindow.py:812
+#: lutris/gui/lutriswindow.py:823
 #, python-format
 msgid "No games matching '%s' found "
 msgstr "Не знайдено ігор, що відповідають «%s» "
 
-#: lutris/gui/lutriswindow.py:815
+#: lutris/gui/lutriswindow.py:826
 msgid "Add games to your favorites to see them here."
 msgstr "Додайте ігри до улюблених, щоб побачити їх тут."
 
-#: lutris/gui/lutriswindow.py:817
+#: lutris/gui/lutriswindow.py:828
 msgid "No games are hidden."
 msgstr "Немає прихованих ігор."
 
-#: lutris/gui/lutriswindow.py:819
+#: lutris/gui/lutriswindow.py:830
 msgid "No installed games found. Press Ctrl+I to show uninstalled games."
 msgstr ""
 "Не знайдено встановлених ігор. Натисніть Ctrl+I, щоб показати невстановлені "
 "ігри."
 
-#: lutris/gui/lutriswindow.py:828
+#: lutris/gui/lutriswindow.py:839
 msgid "No games found"
 msgstr "Ігор не знайдено"
 
-#: lutris/gui/lutriswindow.py:909
+#: lutris/gui/lutriswindow.py:920
 #, python-format
 msgid "Search %d game"
 msgid_plural "Search %d games"
@@ -3739,11 +3841,39 @@ msgstr[0] "Пошук серед %d гри"
 msgstr[1] "Пошук серед %d ігор"
 msgstr[2] "Пошук серед %d ігор"
 
-#: lutris/gui/lutriswindow.py:1140
+#: lutris/gui/lutriswindow.py:962
+msgid "Click the <b>+</b> button to add a game."
+msgstr "Натисніть кнопку <b>+</b>, щоб додати гру."
+
+#: lutris/gui/lutriswindow.py:969
+msgid "Connect to services."
+msgstr "Під'єднайтеся до сервісів."
+
+#: lutris/gui/lutriswindow.py:973
+msgid ""
+"Welcome to\n"
+"<b>Lutris</b>"
+msgstr ""
+"Вітаємо в\n"
+"<b>Lutris</b>"
+
+#: lutris/gui/lutriswindow.py:978
+msgid "Play all your games in Linux"
+msgstr "Грайте в усі свої ігри в Linux"
+
+#: lutris/gui/lutriswindow.py:988
+msgid ""
+"Add a game or connect to a service\n"
+"to begin using Lutris."
+msgstr ""
+"Додайте гру або під'єднайтеся до сервісу,\n"
+"щоб почати користуватися Lutris."
+
+#: lutris/gui/lutriswindow.py:1172
 msgid "Unsupported Lutris Version"
 msgstr "Непідтримувана версія Lutris"
 
-#: lutris/gui/lutriswindow.py:1142
+#: lutris/gui/lutriswindow.py:1174
 msgid ""
 "This version of Lutris will no longer receive support on Github and Discord, "
 "and may not interoperate properly with Lutris.net. Do you want to use it "
@@ -3752,7 +3882,7 @@ msgstr ""
 "Ця версія Lutris більше не отримуватиме підтримки на GitHub і в Discord, а "
 "також може некоректно працювати з Lutris.net. Все одно використовувати її?"
 
-#: lutris/gui/lutriswindow.py:1277
+#: lutris/gui/lutriswindow.py:1309
 msgid ""
 "This will kill <b>all</b> Wine processes on the system, including any not "
 "launched by Lutris.\n"
@@ -3764,7 +3894,32 @@ msgstr ""
 "\n"
 "Ви впевнені, що хочете продовжити?"
 
-#: lutris/gui/lutriswindow.py:1604
+#: lutris/gui/lutriswindow.py:1601
+msgid "Keep a backup of the current installations"
+msgstr "Зберегти резервну копію встановлених запускачів"
+
+#: lutris/gui/lutriswindow.py:1605
+msgid "Update runners?"
+msgstr "Оновити запускачі?"
+
+#: lutris/gui/lutriswindow.py:1607
+#, python-format
+msgid ""
+"New builds are available for these runners:\n"
+"\n"
+"%s\n"
+"\n"
+"They replace the current installations, whose folders may contain your "
+"configuration or saved games."
+msgstr ""
+"Для цих запускачів доступні нові збірки:\n"
+"\n"
+"%s\n"
+"\n"
+"Вони замінять уже встановлені збірки, у теках яких можуть бути ваші "
+"налаштування або збереження ігор."
+
+#: lutris/gui/lutriswindow.py:1671
 msgid ""
 "Your limits are not set correctly. Please increase them as described here: "
 "<a href='https://github.com/lutris/docs/blob/master/HowToEsync.md'>How-to:-"
@@ -3814,21 +3969,26 @@ msgstr "Додати"
 msgid "Remove this row"
 msgstr "Вилучити цей рядок"
 
-#: lutris/gui/widgets/download_collection_progress_box.py:258
+#: lutris/gui/widgets/download_collection_progress_box.py:260
 #: lutris/gui/widgets/download_progress_box.py:114
 msgid "Retry"
 msgstr "Повторити"
 
-#: lutris/gui/widgets/download_collection_progress_box.py:313
+#: lutris/gui/widgets/download_collection_progress_box.py:317
 #: lutris/gui/widgets/download_progress_box.py:141
 msgid "Download interrupted"
 msgstr "Завантаження перервано"
 
-#: lutris/gui/widgets/download_collection_progress_box.py:366
-#: lutris/gui/widgets/download_progress_box.py:149
+#: lutris/gui/widgets/download_collection_progress_box.py:370
+#: lutris/gui/widgets/download_progress_box.py:152
 #, python-brace-format
 msgid "{downloaded} / {size} ({speed:0.2f}MB/s), {time} remaining"
 msgstr "{downloaded} / {size} ({speed:0.2f} МБ/с), залишилося {time}"
+
+#: lutris/gui/widgets/download_collection_progress_box.py:377
+#: lutris/gui/widgets/download_progress_box.py:149
+msgid "Download interrupted, retrying…"
+msgstr "Завантаження перервано, повторна спроба…"
 
 #: lutris/gui/widgets/game_bar.py:158
 #, python-format
@@ -3899,7 +4059,7 @@ msgstr "Керувати версіями"
 msgid "Edit Games"
 msgstr "Редагувати ігри"
 
-#: lutris/gui/widgets/sidebar.py:476
+#: lutris/gui/widgets/sidebar.py:476 lutris/sysoptions.py:169
 msgid "Library"
 msgstr "Бібліотека"
 
@@ -3953,8 +4113,8 @@ msgstr "Указано неприпустимий запускач %s"
 msgid "One of {params} parameter is mandatory for the {cmd} command"
 msgstr "Для команди {cmd} обов'язковий один із параметрів {params}"
 
-#: lutris/installer/commands.py:95 lutris/installer/interpreter.py:183
-#: lutris/installer/interpreter.py:206
+#: lutris/installer/commands.py:95 lutris/installer/interpreter.py:184
+#: lutris/installer/interpreter.py:207
 msgid " or "
 msgstr " або "
 
@@ -3994,7 +4154,7 @@ msgstr "Не вдалося знайти виконуваний файл %s"
 msgid "%s does not exist"
 msgstr "%s не існує"
 
-#: lutris/installer/commands.py:228 lutris/runtime.py:127
+#: lutris/installer/commands.py:228 lutris/runtime.py:132
 #, python-format
 msgid "Extracting %s"
 msgstr "Розпакування %s"
@@ -4133,11 +4293,15 @@ msgstr "Пошкоджені або відсутні файли відновле
 msgid "The game is already up to date."
 msgstr "Гра вже оновлена."
 
-#: lutris/installer/commands.py:1074
+#: lutris/installer/commands.py:949
+msgid "Running GOG game setup..."
+msgstr "Виконується встановлення гри GOG…"
+
+#: lutris/installer/commands.py:1104
 msgid "install_or_extract only works with wine!"
 msgstr "install_or_extract працює лише з wine!"
 
-#: lutris/installer/commands.py:1157
+#: lutris/installer/commands.py:1187
 #, python-brace-format
 msgid ""
 "The {cmd} command was denied access to a path outside the game directory: "
@@ -4210,7 +4374,8 @@ msgstr "Ключ налаштувань гри має бути рядком"
 msgid "Invalid 'game' section"
 msgstr "Неприпустимий розділ «game»"
 
-#: lutris/installer/interpreter.py:107
+#: lutris/installer/interpreter.py:108
+#, python-brace-format
 msgid ""
 "Invalid script: \n"
 "{}"
@@ -4218,40 +4383,45 @@ msgstr ""
 "Неприпустимий скрипт: \n"
 "{}"
 
-#: lutris/installer/interpreter.py:183 lutris/installer/interpreter.py:186
+#: lutris/installer/interpreter.py:184 lutris/installer/interpreter.py:187
 #, python-format
 msgid "This installer requires %s on your system"
 msgstr "Для цього встановлювача у вашій системі потрібно: %s"
 
-#: lutris/installer/interpreter.py:199
+#: lutris/installer/interpreter.py:200
+#, python-brace-format
 msgid "You need to install {} before"
 msgstr "Спершу потрібно встановити {}"
 
-#: lutris/installer/interpreter.py:252
+#: lutris/installer/interpreter.py:253
 msgid "Lutris does not have the necessary permissions to install to path:"
 msgstr "Lutris не має прав, потрібних для встановлення за шляхом:"
 
-#: lutris/installer/interpreter.py:257
+#: lutris/installer/interpreter.py:258
 #, python-format
 msgid "Path %s not found, unable to create game folder. Is the disk mounted?"
 msgstr ""
 "Шлях %s не знайдено, не вдається створити теку гри. Чи змонтовано диск?"
 
-#: lutris/installer/interpreter.py:341
+#: lutris/installer/interpreter.py:342
 msgid "Installer commands are not formatted correctly"
 msgstr "Команди встановлювача відформатовано неправильно"
 
-#: lutris/installer/interpreter.py:363
+#: lutris/installer/interpreter.py:364
 #, python-format
 msgid "Error in the '%(command)s' installer command: %(error)s"
 msgstr "Помилка в команді встановлювача «%(command)s»: %(error)s"
 
-#: lutris/installer/interpreter.py:409
+#: lutris/installer/interpreter.py:387
+msgid "Downloading libraries"
+msgstr "Завантаження бібліотек"
+
+#: lutris/installer/interpreter.py:414
 #, python-format
 msgid "The command \"%s\" does not exist."
 msgstr "Команди «%s» не існує."
 
-#: lutris/installer/interpreter.py:429
+#: lutris/installer/interpreter.py:452
 #, python-format
 msgid ""
 "The executable at path %s can't be found, please check the destination "
@@ -4262,7 +4432,7 @@ msgstr ""
 "призначення.\n"
 "Деякі етапи встановлення могли завершитися невдало."
 
-#: lutris/installer/interpreter.py:439
+#: lutris/installer/interpreter.py:462
 msgid "Installation completed!"
 msgstr "Встановлення завершено!"
 
@@ -4343,7 +4513,7 @@ msgstr "Емулювати Atari 320 XE (Rambo)"
 msgid "Emulate Atari 5200"
 msgstr "Емулювати Atari 5200"
 
-#: lutris/runners/atari800.py:71 lutris/runners/mame.py:172
+#: lutris/runners/atari800.py:71 lutris/runners/mame.py:177
 #: lutris/runners/vice.py:79
 msgid "Machine"
 msgstr "Машина"
@@ -4358,40 +4528,39 @@ msgstr "Машина"
 #: lutris/runners/hatari.py:64 lutris/runners/hatari.py:71
 #: lutris/runners/hatari.py:79 lutris/runners/hatari.py:94
 #: lutris/runners/jzintv.py:41 lutris/runners/jzintv.py:45
-#: lutris/runners/mame.py:225 lutris/runners/mame.py:232
-#: lutris/runners/mame.py:249 lutris/runners/mame.py:263
-#: lutris/runners/mednafen.py:55 lutris/runners/mednafen.py:59
-#: lutris/runners/mednafen.py:73 lutris/runners/o2em.py:73
-#: lutris/runners/o2em.py:80 lutris/runners/pico8.py:38
-#: lutris/runners/pico8.py:45 lutris/runners/redream.py:24
-#: lutris/runners/redream.py:28 lutris/runners/scummvm.py:111
-#: lutris/runners/scummvm.py:118 lutris/runners/scummvm.py:126
-#: lutris/runners/scummvm.py:139 lutris/runners/scummvm.py:162
-#: lutris/runners/scummvm.py:182 lutris/runners/scummvm.py:197
-#: lutris/runners/scummvm.py:221 lutris/runners/scummvm.py:239
-#: lutris/runners/snes9x.py:35 lutris/runners/snes9x.py:39
+#: lutris/runners/mame.py:230 lutris/runners/mame.py:237
+#: lutris/runners/mame.py:254 lutris/runners/mame.py:268
+#: lutris/runners/mednafen.py:54 lutris/runners/mednafen.py:58
+#: lutris/runners/mednafen.py:72 lutris/runners/o2em.py:73
+#: lutris/runners/o2em.py:80 lutris/runners/pico8.py:44
+#: lutris/runners/pico8.py:51 lutris/runners/scummvm.py:110
+#: lutris/runners/scummvm.py:117 lutris/runners/scummvm.py:125
+#: lutris/runners/scummvm.py:138 lutris/runners/scummvm.py:161
+#: lutris/runners/scummvm.py:181 lutris/runners/scummvm.py:196
+#: lutris/runners/scummvm.py:220 lutris/runners/scummvm.py:238
+#: lutris/runners/snes9x.py:36 lutris/runners/snes9x.py:40
 #: lutris/runners/vice.py:44 lutris/runners/vice.py:51
 #: lutris/runners/vice.py:58 lutris/runners/vice.py:65
-#: lutris/runners/wine.py:380 lutris/runners/wine.py:395
-#: lutris/runners/wine.py:408 lutris/runners/wine.py:419
-#: lutris/runners/wine.py:431 lutris/runners/wine.py:443
-#: lutris/runners/wine.py:453 lutris/runners/wine.py:464
-#: lutris/runners/wine.py:475
+#: lutris/runners/wine.py:396 lutris/runners/wine.py:411
+#: lutris/runners/wine.py:424 lutris/runners/wine.py:436
+#: lutris/runners/wine.py:448 lutris/runners/wine.py:460
+#: lutris/runners/wine.py:470 lutris/runners/wine.py:481
+#: lutris/runners/wine.py:492
 msgid "Graphics"
 msgstr "Графіка"
 
 #: lutris/runners/atari800.py:78 lutris/runners/azahar.py:31
 #: lutris/runners/cemu.py:38 lutris/runners/easyrpg.py:296
 #: lutris/runners/hatari.py:65 lutris/runners/jzintv.py:41
-#: lutris/runners/libretro.py:236 lutris/runners/mame.py:226
-#: lutris/runners/mednafen.py:55 lutris/runners/mupen64plus.py:29
+#: lutris/runners/libretro.py:283 lutris/runners/mame.py:231
+#: lutris/runners/mednafen.py:54 lutris/runners/mupen64plus.py:52
 #: lutris/runners/o2em.py:74 lutris/runners/osmose.py:32
-#: lutris/runners/pcsx2.py:30 lutris/runners/pico8.py:39
-#: lutris/runners/redream.py:24 lutris/runners/reicast.py:40
-#: lutris/runners/scummvm.py:112 lutris/runners/shadps4.py:49
-#: lutris/runners/snes9x.py:35 lutris/runners/vice.py:45
-#: lutris/runners/xemu.py:26 lutris/runners/xenia.py:52
-#: lutris/runners/yuzu.py:42 lutris/sysoptions.py:339
+#: lutris/runners/pcsx2.py:30 lutris/runners/pico8.py:45
+#: lutris/runners/reicast.py:40 lutris/runners/scummvm.py:111
+#: lutris/runners/shadps4.py:49 lutris/runners/snes9x.py:36
+#: lutris/runners/vice.py:45 lutris/runners/xemu.py:26
+#: lutris/runners/xenia.py:52 lutris/runners/yuzu.py:42
+#: lutris/sysoptions.py:358
 msgid "Fullscreen"
 msgstr "На весь екран"
 
@@ -4415,9 +4584,9 @@ msgstr "Nintendo 3DS"
 msgid "Nintendo 3DS Emulator"
 msgstr "Емулятор Nintendo 3DS"
 
-#: lutris/runners/azahar.py:24 lutris/runners/mupen64plus.py:22
+#: lutris/runners/azahar.py:24 lutris/runners/mupen64plus.py:39
 #: lutris/runners/o2em.py:43 lutris/runners/openmsx.py:21
-#: lutris/runners/ryujinx.py:26 lutris/runners/snes9x.py:30
+#: lutris/runners/ryujinx.py:26 lutris/runners/snes9x.py:31
 #: lutris/runners/yuzu.py:24
 msgid "The game data, commonly called a ROM image."
 msgstr "Дані гри, зазвичай їх називають образом ROM."
@@ -4616,8 +4785,8 @@ msgstr "Аргументи командного рядка"
 msgid "Command line arguments used when launching DOSBox"
 msgstr "Аргументи командного рядка для запуску DOSBox"
 
-#: lutris/runners/dosbox.py:57 lutris/runners/linux.py:41
-#: lutris/runners/wine.py:313
+#: lutris/runners/dosbox.py:57 lutris/runners/linux.py:43
+#: lutris/runners/wine.py:329
 msgid ""
 "The location where the game is run from.\n"
 "By default, Lutris uses the directory of the executable."
@@ -4649,7 +4818,7 @@ msgstr "DuckStation"
 msgid "PlayStation 1 Emulator"
 msgstr "Емулятор PlayStation 1"
 
-#: lutris/runners/duckstation.py:14 lutris/runners/mednafen.py:31
+#: lutris/runners/duckstation.py:14 lutris/runners/mednafen.py:30
 msgid "Sony PlayStation"
 msgstr "Sony PlayStation"
 
@@ -4662,8 +4831,8 @@ msgid "Runs RPG Maker 2000/2003 games"
 msgstr "Запускає ігри RPG Maker 2000/2003"
 
 #: lutris/runners/easyrpg.py:14 lutris/runners/flatpak.py:22
-#: lutris/runners/linux.py:17 lutris/runners/linux.py:19
-#: lutris/runners/scummvm.py:56 lutris/runners/steam.py:106
+#: lutris/runners/linux.py:18 lutris/runners/linux.py:20
+#: lutris/runners/scummvm.py:55 lutris/runners/steam.py:107
 #: lutris/runners/zdoom.py:15
 msgid "Linux"
 msgstr "Linux"
@@ -4686,11 +4855,11 @@ msgstr ""
 
 #: lutris/runners/easyrpg.py:36 lutris/runners/easyrpg.py:61
 #: lutris/runners/easyrpg.py:220 lutris/runners/easyrpg.py:239
-#: lutris/runners/fsuae.py:112 lutris/runners/mame.py:252
-#: lutris/runners/scummvm.py:186 lutris/runners/scummvm.py:201
-#: lutris/runners/scummvm.py:225 lutris/runners/wine.py:170
-#: lutris/runners/wine.py:332 lutris/runners/wine.py:620
-#: lutris/runners/wine.py:636 lutris/sysoptions.py:34 lutris/sysoptions.py:64
+#: lutris/runners/fsuae.py:112 lutris/runners/mame.py:257
+#: lutris/runners/scummvm.py:185 lutris/runners/scummvm.py:200
+#: lutris/runners/scummvm.py:224 lutris/runners/wine.py:170
+#: lutris/runners/wine.py:348 lutris/runners/wine.py:637
+#: lutris/runners/wine.py:653 lutris/sysoptions.py:34 lutris/sysoptions.py:64
 msgid "Auto"
 msgstr "Автоматично"
 
@@ -4706,8 +4875,7 @@ msgstr "Західноєвропейське"
 msgid "Central/Eastern European"
 msgstr "Центрально-/східноєвропейське"
 
-#: lutris/runners/easyrpg.py:40 lutris/runners/redream.py:50
-#: lutris/sysoptions.py:53
+#: lutris/runners/easyrpg.py:40 lutris/sysoptions.py:53
 msgid "Japanese"
 msgstr "Японська"
 
@@ -4814,7 +4982,7 @@ msgstr ""
 "\n"
 "Можна вказати кілька латок або «none», щоб вимкнути всі латки рушія."
 
-#: lutris/runners/easyrpg.py:92 lutris/runners/scummvm.py:276
+#: lutris/runners/easyrpg.py:92 lutris/runners/scummvm.py:275
 msgid "Language"
 msgstr "Мова"
 
@@ -5027,14 +5195,13 @@ msgstr ""
 
 #: lutris/runners/easyrpg.py:259 lutris/runners/easyrpg.py:267
 #: lutris/runners/easyrpg.py:277 lutris/runners/easyrpg.py:288
-#: lutris/runners/redream.py:72 lutris/runners/scummvm.py:299
-#: lutris/runners/scummvm.py:307 lutris/runners/scummvm.py:314
-#: lutris/runners/scummvm.py:336 lutris/runners/scummvm.py:349
-#: lutris/runners/scummvm.py:370 lutris/runners/scummvm.py:378
-#: lutris/runners/scummvm.py:386 lutris/runners/scummvm.py:394
-#: lutris/runners/scummvm.py:401 lutris/runners/scummvm.py:409
-#: lutris/runners/scummvm.py:418 lutris/runners/scummvm.py:430
-#: lutris/sysoptions.py:409
+#: lutris/runners/scummvm.py:298 lutris/runners/scummvm.py:306
+#: lutris/runners/scummvm.py:313 lutris/runners/scummvm.py:335
+#: lutris/runners/scummvm.py:348 lutris/runners/scummvm.py:369
+#: lutris/runners/scummvm.py:377 lutris/runners/scummvm.py:385
+#: lutris/runners/scummvm.py:393 lutris/runners/scummvm.py:400
+#: lutris/runners/scummvm.py:408 lutris/runners/scummvm.py:417
+#: lutris/runners/scummvm.py:429 lutris/sysoptions.py:428
 msgid "Audio"
 msgstr "Звук"
 
@@ -5054,7 +5221,7 @@ msgstr "Гучність фонової музики"
 msgid "Volume of the background music."
 msgstr "Гучність фонової музики."
 
-#: lutris/runners/easyrpg.py:278 lutris/runners/scummvm.py:379
+#: lutris/runners/easyrpg.py:278 lutris/runners/scummvm.py:378
 msgid "SFX volume"
 msgstr "Гучність звукових ефектів"
 
@@ -5062,7 +5229,7 @@ msgstr "Гучність звукових ефектів"
 msgid "Volume of the sound effects."
 msgstr "Гучність звукових ефектів."
 
-#: lutris/runners/easyrpg.py:289 lutris/runners/scummvm.py:403
+#: lutris/runners/easyrpg.py:289 lutris/runners/scummvm.py:402
 msgid "Soundfont"
 msgstr "SoundFont"
 
@@ -5132,8 +5299,7 @@ msgstr "Цілочисельне"
 msgid "Bilinear"
 msgstr "Білінійне"
 
-#: lutris/runners/easyrpg.py:338 lutris/runners/redream.py:30
-#: lutris/runners/scummvm.py:229
+#: lutris/runners/easyrpg.py:338 lutris/runners/scummvm.py:228
 msgid "Stretch"
 msgstr "Розтягнути"
 
@@ -5167,7 +5333,7 @@ msgstr ""
 "Якщо не вказано, типово 60 FPS.\n"
 "Вкажіть 0, щоб вимкнути обмеження кадрів."
 
-#: lutris/runners/easyrpg.py:368 lutris/runners/wine.py:660
+#: lutris/runners/easyrpg.py:368 lutris/runners/wine.py:677
 msgid "Show FPS"
 msgstr "Показувати FPS"
 
@@ -5238,20 +5404,20 @@ msgstr "Запускає програми Flatpak"
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: lutris/runners/flatpak.py:32 lutris/runners/ryujinx.py:31
-#: lutris/runners/steam.py:112
+#: lutris/runners/flatpak.py:33 lutris/runners/ryujinx.py:31
+#: lutris/runners/steam.py:113
 msgid "Application ID"
 msgstr "ID програми"
 
-#: lutris/runners/flatpak.py:33
+#: lutris/runners/flatpak.py:34
 msgid "The application's unique three-part identifier (tld.domain.app)."
 msgstr "Унікальний ідентифікатор програми з трьох частин (tld.domain.app)."
 
-#: lutris/runners/flatpak.py:38
+#: lutris/runners/flatpak.py:39
 msgid "Architecture"
 msgstr "Архітектура"
 
-#: lutris/runners/flatpak.py:40
+#: lutris/runners/flatpak.py:41
 msgid ""
 "The architecture to run. See flatpak --supported-arches for architectures "
 "supported by the host."
@@ -5259,36 +5425,36 @@ msgstr ""
 "Архітектура для запуску. Підтримувані системою архітектури див. у flatpak --"
 "supported-arches."
 
-#: lutris/runners/flatpak.py:44
+#: lutris/runners/flatpak.py:45
 msgid "Branch"
 msgstr "Гілка"
 
-#: lutris/runners/flatpak.py:44
+#: lutris/runners/flatpak.py:45
 msgid "The branch to use."
 msgstr "Гілка, яку слід використовувати."
 
-#: lutris/runners/flatpak.py:48
+#: lutris/runners/flatpak.py:49
 msgid "Install type"
 msgstr "Тип встановлення"
 
-#: lutris/runners/flatpak.py:49
+#: lutris/runners/flatpak.py:50
 msgid "Can be system or user."
 msgstr "Може бути system або user."
 
-#: lutris/runners/flatpak.py:55
+#: lutris/runners/flatpak.py:56
 msgid "Args"
 msgstr "Аргументи"
 
-#: lutris/runners/flatpak.py:56
+#: lutris/runners/flatpak.py:57
 msgid "Arguments to be passed to the application."
 msgstr "Аргументи, які буде передано програмі."
 
-#: lutris/runners/flatpak.py:62
+#: lutris/runners/flatpak.py:63
 msgid ""
 "The command to run instead of the one listed in the application metadata."
 msgstr "Команда, яку слід запустити замість указаної в метаданих програми."
 
-#: lutris/runners/flatpak.py:70
+#: lutris/runners/flatpak.py:71
 msgid ""
 "The directory to run the command in. Note that this must be a directory "
 "inside the sandbox."
@@ -5296,11 +5462,11 @@ msgstr ""
 "Тека, у якій виконати команду. Зауважте, що це має бути тека всередині "
 "пісочниці."
 
-#: lutris/runners/flatpak.py:76 lutris/sysoptions.py:476
+#: lutris/runners/flatpak.py:77 lutris/sysoptions.py:495
 msgid "Environment variables"
 msgstr "Змінні середовища"
 
-#: lutris/runners/flatpak.py:78
+#: lutris/runners/flatpak.py:79
 msgid ""
 "Set an environment variable in the application. This overrides to the "
 "Context section from the application metadata."
@@ -5308,11 +5474,11 @@ msgstr ""
 "Задати змінну середовища в програмі. Це перевизначає розділ Context у "
 "метаданих програми."
 
-#: lutris/runners/flatpak.py:91
+#: lutris/runners/flatpak.py:92
 msgid "The Flatpak executable could not be found."
 msgstr "Не вдалося знайти виконуваний файл Flatpak."
 
-#: lutris/runners/flatpak.py:97
+#: lutris/runners/flatpak.py:98
 msgid ""
 "Flatpak installation is not handled by Lutris.\n"
 "Install Flatpak with the package provided by your distribution."
@@ -5320,19 +5486,19 @@ msgstr ""
 "Lutris не встановлює Flatpak.\n"
 "Встановіть Flatpak із пакунка вашого дистрибутива."
 
-#: lutris/runners/flatpak.py:127
+#: lutris/runners/flatpak.py:128
 msgid "Only user Flatpak applications can be uninstalled from Lutris."
 msgstr "З Lutris можна видаляти лише користувацькі програми Flatpak."
 
-#: lutris/runners/flatpak.py:148
+#: lutris/runners/flatpak.py:149
 msgid "Flatpak game directories must not be '/' or contain ':'."
 msgstr "Теки ігор Flatpak не можуть бути «/» або містити «:»."
 
-#: lutris/runners/flatpak.py:159
+#: lutris/runners/flatpak.py:160
 msgid "No application specified."
 msgstr "Програму не вказано."
 
-#: lutris/runners/flatpak.py:163
+#: lutris/runners/flatpak.py:164
 msgid ""
 "Application ID is not specified in correct format.Must be something like: "
 "tld.domain.app"
@@ -5340,7 +5506,7 @@ msgstr ""
 "ID програми вказано в неправильному форматі. Має бути щось на кшталт: "
 "tld.domain.app"
 
-#: lutris/runners/flatpak.py:167
+#: lutris/runners/flatpak.py:168
 msgid "Application ID field must not contain options or arguments."
 msgstr "Поле ID програми не може містити параметрів або аргументів."
 
@@ -5622,8 +5788,8 @@ msgstr ""
 "Перевизначити обсяг відеопам'яті на відеокарті. Значення 0 МБ насправді "
 "неприпустиме, але існує з міркувань інтерфейсу."
 
-#: lutris/runners/fsuae.py:277 lutris/sysoptions.py:383
-#: lutris/sysoptions.py:391 lutris/sysoptions.py:400
+#: lutris/runners/fsuae.py:277 lutris/sysoptions.py:402
+#: lutris/sysoptions.py:410 lutris/sysoptions.py:419
 msgid "CPU"
 msgstr "Процесор"
 
@@ -5726,7 +5892,7 @@ msgstr "Hatari"
 msgid "Atari ST computers emulator"
 msgstr "Емулятор комп'ютерів Atari ST"
 
-#: lutris/runners/hatari.py:16 lutris/runners/scummvm.py:212
+#: lutris/runners/hatari.py:16 lutris/runners/scummvm.py:211
 msgid "Atari ST"
 msgstr "Atari ST"
 
@@ -5753,7 +5919,7 @@ msgid "Keyboard"
 msgstr "Клавіатура"
 
 #: lutris/runners/hatari.py:47 lutris/runners/o2em.py:36
-#: lutris/runners/scummvm.py:269
+#: lutris/runners/scummvm.py:268
 msgid "Joystick"
 msgstr "Джойстик"
 
@@ -5867,76 +6033,76 @@ msgstr ""
 "Виберіть теку з файлами BIOS для Intellivision (exec.bin і grom.bin).\n"
 "Ці файли містять код оригінального обладнання, потрібний для емуляції."
 
-#: lutris/runners/jzintv.py:46
+#: lutris/runners/jzintv.py:46 lutris/runners/mupen64plus.py:61
 msgid "Resolution"
 msgstr "Роздільність"
 
-#: lutris/runners/libretro.py:208
+#: lutris/runners/libretro.py:255
 msgid "Libretro"
 msgstr "Libretro"
 
-#: lutris/runners/libretro.py:209
+#: lutris/runners/libretro.py:256
 msgid "Multi-system emulator"
 msgstr "Багатосистемний емулятор"
 
-#: lutris/runners/libretro.py:221
+#: lutris/runners/libretro.py:268
 msgid "Core"
 msgstr "Ядро"
 
-#: lutris/runners/libretro.py:230 lutris/runners/zdoom.py:76
+#: lutris/runners/libretro.py:277 lutris/runners/zdoom.py:76
 msgid "Config file"
 msgstr "Файл налаштувань"
 
-#: lutris/runners/libretro.py:242
+#: lutris/runners/libretro.py:289
 msgid "Verbose logging"
 msgstr "Докладний журнал"
 
-#: lutris/runners/libretro.py:310
+#: lutris/runners/libretro.py:357
 msgid "The installer does not specify the libretro 'core' version."
 msgstr "Встановлювач не вказує версію «core» для libretro."
 
-#: lutris/runners/libretro.py:428
+#: lutris/runners/libretro.py:482
 msgid ""
 "The emulator files BIOS location must be configured in the Preferences "
 "dialog."
 msgstr ""
 "Розташування файлів BIOS для емуляторів потрібно задати в налаштуваннях."
 
-#: lutris/runners/libretro.py:475
+#: lutris/runners/libretro.py:529
 msgid "No core has been selected for this game"
 msgstr "Для цієї гри не вибрано ядро"
 
-#: lutris/runners/libretro.py:481
+#: lutris/runners/libretro.py:535
 msgid "No game file specified"
 msgstr "Не вказано файл гри"
 
-#: lutris/runners/linux.py:18
+#: lutris/runners/linux.py:19
 msgid "Runs native games"
 msgstr "Запускає нативні ігри"
 
-#: lutris/runners/linux.py:28
+#: lutris/runners/linux.py:30
 msgid "The game's main executable file"
 msgstr "Основний виконуваний файл гри"
 
-#: lutris/runners/linux.py:34 lutris/runners/mame.py:186
-#: lutris/runners/scummvm.py:67
+#: lutris/runners/linux.py:36 lutris/runners/mame.py:191
+#: lutris/runners/mupen64plus.py:45 lutris/runners/scummvm.py:66
 msgid "Command line arguments used when launching the game"
 msgstr "Аргументи командного рядка для запуску гри"
 
-#: lutris/runners/linux.py:47
+#: lutris/runners/linux.py:49
 msgid "Preload library"
 msgstr "Попередньо завантажувана бібліотека"
 
-#: lutris/runners/linux.py:49
+#: lutris/runners/linux.py:51
 msgid "A library to load before running the game's executable."
 msgstr ""
 "Бібліотека, яку слід завантажити перед запуском виконуваного файла гри."
 
-#: lutris/runners/linux.py:54
+#: lutris/runners/linux.py:56
 msgid "Add directory to LD_LIBRARY_PATH"
 msgstr "Додати теку до LD_LIBRARY_PATH"
 
-#: lutris/runners/linux.py:57
+#: lutris/runners/linux.py:59
 msgid ""
 "A directory where libraries should be searched for first, before the "
 "standard set of directories; this is useful when debugging a new library or "
@@ -5946,253 +6112,253 @@ msgstr ""
 "тек; це корисно для налагодження нової бібліотеки або використання "
 "нестандартної бібліотеки для особливих цілей."
 
-#: lutris/runners/linux.py:146
+#: lutris/runners/linux.py:150
 msgid ""
 "The runner could not find a command or exe to use for this configuration."
 msgstr "Запускач не знайшов команди або exe для цих налаштувань."
 
-#: lutris/runners/linux.py:169
+#: lutris/runners/linux.py:175
 #, python-format
 msgid "The file %s is not executable"
 msgstr "Файл %s не є виконуваним"
 
-#: lutris/runners/mame.py:22
+#: lutris/runners/mame.py:34
 msgid "Floppy disk"
 msgstr "Дискета"
 
-#: lutris/runners/mame.py:23
+#: lutris/runners/mame.py:35
 msgid "Floppy drive 1"
 msgstr "Дисковод 1"
 
-#: lutris/runners/mame.py:24
+#: lutris/runners/mame.py:36
 msgid "Floppy drive 2"
 msgstr "Дисковод 2"
 
-#: lutris/runners/mame.py:25
+#: lutris/runners/mame.py:37
 msgid "Floppy drive 3"
 msgstr "Дисковод 3"
 
-#: lutris/runners/mame.py:26
+#: lutris/runners/mame.py:38
 msgid "Floppy drive 4"
 msgstr "Дисковод 4"
 
-#: lutris/runners/mame.py:27
+#: lutris/runners/mame.py:39
 msgid "Cassette (tape)"
 msgstr "Касета (стрічка)"
 
-#: lutris/runners/mame.py:28
+#: lutris/runners/mame.py:40
 msgid "Cassette 1 (tape)"
 msgstr "Касета 1 (стрічка)"
 
-#: lutris/runners/mame.py:29
+#: lutris/runners/mame.py:41
 msgid "Cassette 2 (tape)"
 msgstr "Касета 2 (стрічка)"
 
-#: lutris/runners/mame.py:30
+#: lutris/runners/mame.py:42
 msgid "Cartridge"
 msgstr "Картридж"
 
-#: lutris/runners/mame.py:31
+#: lutris/runners/mame.py:43
 msgid "Cartridge 1"
 msgstr "Картридж 1"
 
-#: lutris/runners/mame.py:32
+#: lutris/runners/mame.py:44
 msgid "Cartridge 2"
 msgstr "Картридж 2"
 
-#: lutris/runners/mame.py:33
+#: lutris/runners/mame.py:45
 msgid "Cartridge 3"
 msgstr "Картридж 3"
 
-#: lutris/runners/mame.py:34
+#: lutris/runners/mame.py:46
 msgid "Cartridge 4"
 msgstr "Картридж 4"
 
-#: lutris/runners/mame.py:35
+#: lutris/runners/mame.py:47
 msgid "Snapshot"
 msgstr "Знімок стану"
 
-#: lutris/runners/mame.py:36
+#: lutris/runners/mame.py:48
 msgid "Hard Disk"
 msgstr "Жорсткий диск"
 
-#: lutris/runners/mame.py:37
+#: lutris/runners/mame.py:49
 msgid "Hard Disk 1"
 msgstr "Жорсткий диск 1"
 
-#: lutris/runners/mame.py:38
+#: lutris/runners/mame.py:50
 msgid "Hard Disk 2"
 msgstr "Жорсткий диск 2"
 
-#: lutris/runners/mame.py:39
+#: lutris/runners/mame.py:51
 msgid "CD-ROM"
 msgstr "CD-ROM"
 
-#: lutris/runners/mame.py:40
+#: lutris/runners/mame.py:52
 msgid "CD-ROM 1"
 msgstr "CD-ROM 1"
 
-#: lutris/runners/mame.py:41
+#: lutris/runners/mame.py:53
 msgid "CD-ROM 2"
 msgstr "CD-ROM 2"
 
-#: lutris/runners/mame.py:42
+#: lutris/runners/mame.py:54
 msgid "Snapshot (dump)"
 msgstr "Знімок стану (дамп)"
 
-#: lutris/runners/mame.py:43
+#: lutris/runners/mame.py:55
 msgid "Quickload"
 msgstr "Швидке завантаження"
 
-#: lutris/runners/mame.py:44
+#: lutris/runners/mame.py:56
 msgid "Memory Card"
 msgstr "Картка пам'яті"
 
-#: lutris/runners/mame.py:45
+#: lutris/runners/mame.py:57
 msgid "Cylinder"
 msgstr "Циліндр"
 
-#: lutris/runners/mame.py:46
+#: lutris/runners/mame.py:58
 msgid "Punch Tape 1"
 msgstr "Перфострічка 1"
 
-#: lutris/runners/mame.py:47
+#: lutris/runners/mame.py:59
 msgid "Punch Tape 2"
 msgstr "Перфострічка 2"
 
-#: lutris/runners/mame.py:48
+#: lutris/runners/mame.py:60
 msgid "Print Out"
 msgstr "Друк"
 
-#: lutris/runners/mame.py:49
+#: lutris/runners/mame.py:61
 msgid "romimage1"
 msgstr "romimage1"
 
-#: lutris/runners/mame.py:50
+#: lutris/runners/mame.py:62
 msgid "romimage2"
 msgstr "romimage2"
 
-#: lutris/runners/mame.py:51
+#: lutris/runners/mame.py:63
 msgid "romimage3"
 msgstr "romimage3"
 
-#: lutris/runners/mame.py:52
+#: lutris/runners/mame.py:64
 msgid "romimage4"
 msgstr "romimage4"
 
-#: lutris/runners/mame.py:53
+#: lutris/runners/mame.py:65
 msgid "romimage5"
 msgstr "romimage5"
 
-#: lutris/runners/mame.py:54
+#: lutris/runners/mame.py:66
 msgid "midiin"
 msgstr "midiin"
 
-#: lutris/runners/mame.py:55
+#: lutris/runners/mame.py:67
 msgid "midiout"
 msgstr "midiout"
 
-#: lutris/runners/mame.py:56
+#: lutris/runners/mame.py:68
 msgid "bitbanger"
 msgstr "bitbanger"
 
-#: lutris/runners/mame.py:57
+#: lutris/runners/mame.py:69
 msgid "microtape1"
 msgstr "microtape1"
 
-#: lutris/runners/mame.py:58
+#: lutris/runners/mame.py:70
 msgid "microtape2"
 msgstr "microtape2"
 
-#: lutris/runners/mame.py:59
+#: lutris/runners/mame.py:71
 msgid "magtape1"
 msgstr "magtape1"
 
-#: lutris/runners/mame.py:60
+#: lutris/runners/mame.py:72
 msgid "magtape2"
 msgstr "magtape2"
 
-#: lutris/runners/mame.py:61
+#: lutris/runners/mame.py:73
 msgid "magtape3"
 msgstr "magtape3"
 
-#: lutris/runners/mame.py:62
+#: lutris/runners/mame.py:74
 msgid "magtape4"
 msgstr "magtape4"
 
-#: lutris/runners/mame.py:66
+#: lutris/runners/mame.py:78
 msgid "Scroll Lock"
 msgstr "Scroll Lock"
 
-#: lutris/runners/mame.py:67
+#: lutris/runners/mame.py:79
 msgid "Num Lock"
 msgstr "Num Lock"
 
-#: lutris/runners/mame.py:68
+#: lutris/runners/mame.py:80
 msgid "Caps Lock"
 msgstr "Caps Lock"
 
-#: lutris/runners/mame.py:69
+#: lutris/runners/mame.py:81
 msgid "Menu"
 msgstr "Menu"
 
-#: lutris/runners/mame.py:70
+#: lutris/runners/mame.py:82
 msgid "Right Control"
 msgstr "Правий Control"
 
-#: lutris/runners/mame.py:71
+#: lutris/runners/mame.py:83
 msgid "Left Control"
 msgstr "Лівий Control"
 
-#: lutris/runners/mame.py:72
+#: lutris/runners/mame.py:84
 msgid "Right Alt"
 msgstr "Правий Alt"
 
-#: lutris/runners/mame.py:73
+#: lutris/runners/mame.py:85
 msgid "Left Alt"
 msgstr "Лівий Alt"
 
-#: lutris/runners/mame.py:74
+#: lutris/runners/mame.py:86
 msgid "Right Super"
 msgstr "Правий Super"
 
-#: lutris/runners/mame.py:75
+#: lutris/runners/mame.py:87
 msgid "Left Super"
 msgstr "Лівий Super"
 
-#: lutris/runners/mame.py:148 lutris/services/mame.py:13
+#: lutris/runners/mame.py:153 lutris/services/mame.py:13
 msgid "MAME"
 msgstr "MAME"
 
-#: lutris/runners/mame.py:149
+#: lutris/runners/mame.py:154
 msgid "Arcade game emulator"
 msgstr "Емулятор аркадних ігор"
 
-#: lutris/runners/mame.py:174 lutris/runners/mednafen.py:51
+#: lutris/runners/mame.py:179 lutris/runners/mednafen.py:50
 msgid "The emulated machine."
 msgstr "Емульована машина."
 
-#: lutris/runners/mame.py:179
+#: lutris/runners/mame.py:184
 msgid "Storage type"
 msgstr "Тип носія"
 
-#: lutris/runners/mame.py:191
+#: lutris/runners/mame.py:196
 msgid "Slot System"
 msgstr "Система слотів"
 
-#: lutris/runners/mame.py:192
+#: lutris/runners/mame.py:197
 msgid "For slot devices that are needed for ROM loads"
 msgstr "Для пристроїв у слотах, потрібних для завантаження ROM"
 
-#: lutris/runners/mame.py:197 lutris/runners/mame.py:204
+#: lutris/runners/mame.py:202 lutris/runners/mame.py:209
 msgid "Autoboot"
 msgstr "Автозавантаження"
 
-#: lutris/runners/mame.py:198
+#: lutris/runners/mame.py:203
 msgid "Autoboot command"
 msgstr "Команда автозавантаження"
 
-#: lutris/runners/mame.py:199
+#: lutris/runners/mame.py:204
 msgid ""
 "Autotype this command when the system has started, an enter keypress is "
 "automatically added."
@@ -6200,15 +6366,15 @@ msgstr ""
 "Автоматично ввести цю команду після запуску системи; натискання Enter "
 "додається автоматично."
 
-#: lutris/runners/mame.py:205
+#: lutris/runners/mame.py:210
 msgid "Delay before entering autoboot command"
 msgstr "Затримка перед введенням команди автозавантаження"
 
-#: lutris/runners/mame.py:215
+#: lutris/runners/mame.py:220
 msgid "ROM/BIOS path"
 msgstr "Шлях до ROM/BIOS"
 
-#: lutris/runners/mame.py:217
+#: lutris/runners/mame.py:222
 msgid ""
 "Choose the folder containing ROMs and BIOS files.\n"
 "These files contain code from the original hardware necessary to the "
@@ -6217,41 +6383,41 @@ msgstr ""
 "Виберіть теку з файлами ROM і BIOS.\n"
 "Ці файли містять код оригінального обладнання, потрібний для емуляції."
 
-#: lutris/runners/mame.py:233
+#: lutris/runners/mame.py:238
 msgid "CRT effect"
 msgstr "Ефект ЕПТ-монітора"
 
-#: lutris/runners/mame.py:234
+#: lutris/runners/mame.py:239
 msgid "Applies a CRT effect to the screen. Requires OpenGL renderer."
 msgstr "Додає до екрана ефект ЕПТ-монітора. Потрібен рендерер OpenGL."
 
-#: lutris/runners/mame.py:240 lutris/runners/scummvm.py:464
-#: lutris/runners/scummvm.py:472
+#: lutris/runners/mame.py:245 lutris/runners/scummvm.py:463
+#: lutris/runners/scummvm.py:471
 msgid "Debugging"
 msgstr "Налагодження"
 
-#: lutris/runners/mame.py:241
+#: lutris/runners/mame.py:246
 msgid "Verbose"
 msgstr "Докладний вивід"
 
-#: lutris/runners/mame.py:242
+#: lutris/runners/mame.py:247
 msgid "Display additional diagnostic information."
 msgstr "Показувати додаткові діагностичні відомості."
 
-#: lutris/runners/mame.py:250
+#: lutris/runners/mame.py:255
 msgid "Video backend"
 msgstr "Відеодрайвер"
 
-#: lutris/runners/mame.py:256 lutris/runners/scummvm.py:187
+#: lutris/runners/mame.py:261 lutris/runners/scummvm.py:186
 #: lutris/runners/vice.py:67
 msgid "Software"
 msgstr "Програмний"
 
-#: lutris/runners/mame.py:264
+#: lutris/runners/mame.py:269
 msgid "Wait for VSync"
 msgstr "Чекати на VSync"
 
-#: lutris/runners/mame.py:265
+#: lutris/runners/mame.py:270
 msgid ""
 "Enable waiting for the start of vblank before flipping screens; reduces "
 "tearing effects."
@@ -6259,11 +6425,11 @@ msgstr ""
 "Чекати на початок кадрового гасіння (vblank) перед зміною кадру; зменшує "
 "розриви зображення."
 
-#: lutris/runners/mame.py:272
+#: lutris/runners/mame.py:277
 msgid "Menu mode key"
 msgstr "Клавіша режиму меню"
 
-#: lutris/runners/mame.py:276
+#: lutris/runners/mame.py:281
 msgid ""
 "Key to switch between Full Keyboard Mode and Partial Keyboard Mode (default: "
 "Scroll Lock)"
@@ -6271,83 +6437,83 @@ msgstr ""
 "Клавіша для перемикання між повним і частковим режимом клавіатури (типово: "
 "Scroll Lock)"
 
-#: lutris/runners/mame.py:340
+#: lutris/runners/mame.py:345
 msgid "Nintendo Game & Watch"
 msgstr "Nintendo Game & Watch"
 
-#: lutris/runners/mame.py:341
+#: lutris/runners/mame.py:346
 msgid "Arcade"
 msgstr "Аркада"
 
-#: lutris/runners/mame.py:419
+#: lutris/runners/mame.py:440
 msgid "The ROM path is not set. Please set it in the options."
 msgstr "Шлях до ROM не задано. Задайте його в параметрах."
 
-#: lutris/runners/mednafen.py:18
+#: lutris/runners/mednafen.py:17
 msgid "Mednafen"
 msgstr "Mednafen"
 
-#: lutris/runners/mednafen.py:19
+#: lutris/runners/mednafen.py:18
 msgid "Multi-system emulator: NES, PC Engine, PSX…"
 msgstr "Багатосистемний емулятор: NES, PC Engine, PSX…"
 
-#: lutris/runners/mednafen.py:21
+#: lutris/runners/mednafen.py:20
 msgid "Nintendo Game Boy (Color)"
 msgstr "Nintendo Game Boy (Color)"
 
-#: lutris/runners/mednafen.py:22
+#: lutris/runners/mednafen.py:21
 msgid "Nintendo Game Boy Advance"
 msgstr "Nintendo Game Boy Advance"
 
-#: lutris/runners/mednafen.py:23
+#: lutris/runners/mednafen.py:22
 msgid "Sega Game Gear"
 msgstr "Sega Game Gear"
 
-#: lutris/runners/mednafen.py:24
+#: lutris/runners/mednafen.py:23
 msgid "Sega Genesis/Mega Drive"
 msgstr "Sega Genesis/Mega Drive"
 
-#: lutris/runners/mednafen.py:25
+#: lutris/runners/mednafen.py:24
 msgid "Atari Lynx"
 msgstr "Atari Lynx"
 
-#: lutris/runners/mednafen.py:26 lutris/runners/osmose.py:14
+#: lutris/runners/mednafen.py:25 lutris/runners/osmose.py:14
 msgid "Sega Master System"
 msgstr "Sega Master System"
 
-#: lutris/runners/mednafen.py:27
+#: lutris/runners/mednafen.py:26
 msgid "SNK Neo Geo Pocket (Color)"
 msgstr "SNK Neo Geo Pocket (Color)"
 
-#: lutris/runners/mednafen.py:28
+#: lutris/runners/mednafen.py:27
 msgid "Nintendo NES"
 msgstr "Nintendo NES"
 
-#: lutris/runners/mednafen.py:29
+#: lutris/runners/mednafen.py:28
 msgid "NEC PC Engine TurboGrafx-16"
 msgstr "NEC PC Engine TurboGrafx-16"
 
-#: lutris/runners/mednafen.py:30
+#: lutris/runners/mednafen.py:29
 msgid "NEC PC-FX"
 msgstr "NEC PC-FX"
 
-#: lutris/runners/mednafen.py:32
+#: lutris/runners/mednafen.py:31
 msgid "Sega Saturn"
 msgstr "Sega Saturn"
 
-#: lutris/runners/mednafen.py:33 lutris/runners/snes9x.py:20
+#: lutris/runners/mednafen.py:32 lutris/runners/snes9x.py:20
 msgid "Nintendo SNES"
 msgstr "Nintendo SNES"
 
-#: lutris/runners/mednafen.py:34
+#: lutris/runners/mednafen.py:33
 msgid "Bandai WonderSwan"
 msgstr "Bandai WonderSwan"
 
-#: lutris/runners/mednafen.py:35
+#: lutris/runners/mednafen.py:34
 msgid "Nintendo Virtual Boy"
 msgstr "Nintendo Virtual Boy"
 
-#: lutris/runners/mednafen.py:43
+#: lutris/runners/mednafen.py:42
 msgid ""
 "The game data, commonly called a ROM image. \n"
 "Mednafen supports GZIP and ZIP compressed ROMs."
@@ -6355,65 +6521,220 @@ msgstr ""
 "Дані гри, зазвичай їх називають образом ROM. \n"
 "Mednafen підтримує ROM, стиснені GZIP і ZIP."
 
-#: lutris/runners/mednafen.py:48
+#: lutris/runners/mednafen.py:47
 msgid "Machine type"
 msgstr "Тип машини"
 
-#: lutris/runners/mednafen.py:60
+#: lutris/runners/mednafen.py:59
 msgid "Aspect ratio"
 msgstr "Співвідношення сторін"
 
-#: lutris/runners/mednafen.py:63
+#: lutris/runners/mednafen.py:62
 msgid "Stretched"
 msgstr "Розтягнуте"
 
-#: lutris/runners/mednafen.py:64 lutris/runners/vice.py:59
+#: lutris/runners/mednafen.py:63 lutris/runners/vice.py:59
 msgid "Preserve aspect ratio"
 msgstr "Зберігати співвідношення сторін"
 
-#: lutris/runners/mednafen.py:65
+#: lutris/runners/mednafen.py:64
 msgid "Integer scale"
 msgstr "Цілочисельний масштаб"
 
-#: lutris/runners/mednafen.py:66
+#: lutris/runners/mednafen.py:65
 msgid "Multiple of 2 scale"
 msgstr "Масштаб, кратний 2"
 
-#: lutris/runners/mednafen.py:74
+#: lutris/runners/mednafen.py:73
 msgid "Video scaler"
 msgstr "Відеомасштабувальник"
 
-#: lutris/runners/mednafen.py:98
+#: lutris/runners/mednafen.py:97
 msgid "Sound device"
 msgstr "Звуковий пристрій"
 
-#: lutris/runners/mednafen.py:100
+#: lutris/runners/mednafen.py:99
 msgid "Mednafen default"
 msgstr "Типовий для Mednafen"
 
-#: lutris/runners/mednafen.py:101
+#: lutris/runners/mednafen.py:100
 msgid "ALSA default"
 msgstr "Типовий для ALSA"
 
-#: lutris/runners/mednafen.py:111
+#: lutris/runners/mednafen.py:110
 msgid "Use default Mednafen controller configuration"
 msgstr "Використовувати типові налаштування контролера Mednafen"
 
-#: lutris/runners/mupen64plus.py:13
+#: lutris/runners/model.py:148
+msgid "Invalid runner Model 'platforms' must be a list or a dict"
+msgstr ""
+"Неприпустима модель запускача: «platforms» має бути списком або словником"
+
+#: lutris/runners/model_validator.py:73
+#, python-brace-format
+msgid "Runner Validation has failed with errors: {}"
+msgstr "Перевірка запускача виявила помилки: {}"
+
+#: lutris/runners/model_validator.py:85
+msgid "Runner name cannot be empty"
+msgstr "Назва запускача не може бути порожньою"
+
+#: lutris/runners/model_validator.py:95
+#, python-format
+msgid ""
+"Runner name '%s' contains invalid character '%s'.\n"
+"It must only contain characters from the set of [0-9], [a-z] or [_, -]"
+msgstr ""
+"Назва запускача «%s» містить неприпустимий символ «%s».\n"
+"Вона може містити лише символи з наборів [0-9], [a-z] або [_, -]"
+
+#: lutris/runners/model_validator.py:144 lutris/runners/model_validator.py:235
+#: lutris/runners/model_validator.py:402
+#, python-format
+msgid "Field `%s` must exist"
+msgstr "Поле `%s` має існувати"
+
+#: lutris/runners/model_validator.py:151 lutris/runners/model_validator.py:177
+#, python-format
+msgid "Field `%s` must be non-empty"
+msgstr "Поле `%s` не може бути порожнім"
+
+#: lutris/runners/model_validator.py:156 lutris/runners/model_validator.py:185
+#, python-format
+msgid "Error `%s` not convertible to string: %s"
+msgstr "Помилка: `%s` не можна перетворити на рядок (%s)"
+
+#: lutris/runners/model_validator.py:203
+#, python-format
+msgid "Error `%s` not convertible to bool: %s"
+msgstr "Помилка: `%s` не можна перетворити на логічне значення (%s)"
+
+#: lutris/runners/model_validator.py:243
+#, python-format
+msgid "`%s` dict must contain at least one string element"
+msgstr "Словник `%s` має містити принаймні один рядковий елемент"
+
+#: lutris/runners/model_validator.py:252
+#, python-format
+msgid "`%s` dict string entry cannot be empty"
+msgstr "Рядковий елемент словника `%s` не може бути порожнім"
+
+#: lutris/runners/model_validator.py:259
+#, python-format
+msgid "`%s` list must contain at least one string element"
+msgstr "Список `%s` має містити принаймні один рядковий елемент"
+
+#: lutris/runners/model_validator.py:268
+#, python-format
+msgid "`%s` list string entry cannot be empty"
+msgstr "Рядковий елемент списку `%s` не може бути порожнім"
+
+#: lutris/runners/model_validator.py:274
+#, python-format
+msgid "`%s` key must be either a key-value dict or a list of strings"
+msgstr "Ключ `%s` має бути словником «ключ — значення» або списком рядків"
+
+#: lutris/runners/model_validator.py:312
+#, python-format
+msgid "Option is missing required key '%s'"
+msgstr "У параметрі бракує обов'язкового ключа «%s»"
+
+#: lutris/runners/model_validator.py:325
+#, python-format
+msgid "'type' key must be set to one of the following: %s"
+msgstr "Ключ «type» повинен мати одне з цих значень: %s"
+
+#: lutris/runners/model_validator.py:335
+#, python-format
+msgid ""
+"'choices' key is required for widget type %s with a least one element.\n"
+"Ex. The choices can be a dictionary `{\"key1\": \"val1\", \"key2\": \"val2\"}"
+"`, a list of strings `[\"val1\", \"val2\"]` or a list of string pairs "
+"`[[\"key1\", \"val1\"], [\"key2\", \"val2\"]]`"
+msgstr ""
+"Для віджета типу %s потрібен ключ «choices» принаймні з одним елементом.\n"
+"Наприклад, це може бути словник `{\"key1\": \"val1\", \"key2\": \"val2\"}`, "
+"список рядків `[\"val1\", \"val2\"]` або список пар рядків `[[\"key1\", "
+"\"val1\"], [\"key2\", \"val2\"]]`"
+
+#: lutris/runners/model_validator.py:349
+#, python-format
+msgid "'%s' key is required for widget type '%s'"
+msgstr "Ключ «%s» обов'язковий для віджета типу «%s»"
+
+#: lutris/runners/model_validator.py:377
+#, python-format
+msgid "`type` key set to label must have non-empty `%s` key"
+msgstr "Якщо ключ `type` має значення label, ключ `%s` не може бути порожнім"
+
+#: lutris/runners/model_validator.py:410 lutris/runners/model_validator.py:439
+#: lutris/runners/model_validator.py:457
+#, python-format
+msgid "`%s` must be a list"
+msgstr "`%s` має бути списком"
+
+#: lutris/runners/model_validator.py:414
+#, python-format
+msgid "`%s` list must contain at least one element"
+msgstr "Список `%s` має містити принаймні один елемент"
+
+#: lutris/runners/model_validator.py:420
+#, python-format
+msgid "`%s` require exactly one 'option' for the entry point field: %s"
+msgstr "`%s` має містити рівно один «option» для поля точки входу: %s"
+
+#: lutris/runners/model_validator.py:466
+#, python-format
+msgid ""
+"`%s` element:%d must contain an 'option' in order to override system option"
+msgstr ""
+"`%s`, елемент %d: щоб перевизначити системний параметр, потрібен ключ "
+"«option»"
+
+#: lutris/runners/model_validator.py:486
+#, python-format
+msgid "`%s` must be a dictionary"
+msgstr "`%s` має бути словником"
+
+#: lutris/runners/mupen64plus.py:26 lutris/runners/mupen64plus.py:67
+msgid "As set in Mupen64Plus"
+msgstr "Як задано в Mupen64Plus"
+
+#: lutris/runners/mupen64plus.py:30
 msgid "Mupen64Plus"
 msgstr "Mupen64Plus"
 
-#: lutris/runners/mupen64plus.py:14
+#: lutris/runners/mupen64plus.py:31
 msgid "Nintendo 64 emulator"
 msgstr "Емулятор Nintendo 64"
 
-#: lutris/runners/mupen64plus.py:15
+#: lutris/runners/mupen64plus.py:32
 msgid "Nintendo 64"
 msgstr "Nintendo 64"
 
-#: lutris/runners/mupen64plus.py:32
+#: lutris/runners/mupen64plus.py:55
 msgid "Hide OSD"
 msgstr "Сховати екранну інформацію (OSD)"
+
+#: lutris/runners/mupen64plus.py:68
+msgid "Rice"
+msgstr "Rice"
+
+#: lutris/runners/mupen64plus.py:69
+msgid "Glide64mk2"
+msgstr "Glide64mk2"
+
+#: lutris/runners/mupen64plus.py:72
+msgid "Video plugin"
+msgstr "Відеоплагін"
+
+#: lutris/runners/mupen64plus.py:73
+msgid ""
+"The plugin that renders the graphics. Games can look better with one or the "
+"other."
+msgstr ""
+"Плагін, що відповідає за рендеринг графіки. Одні ігри краще виглядають з "
+"одним плагіном, інші — з іншим."
 
 #: lutris/runners/o2em.py:13
 msgid "O2EM"
@@ -6439,7 +6760,7 @@ msgstr "Phillips Videopac+"
 msgid "Brandt Jopac"
 msgstr "Brandt Jopac"
 
-#: lutris/runners/o2em.py:33 lutris/runners/wine.py:601
+#: lutris/runners/o2em.py:33 lutris/runners/wine.py:618
 msgid "Disable"
 msgstr "Вимкнути"
 
@@ -6515,173 +6836,69 @@ msgstr "Повне завантаження"
 msgid "No GUI"
 msgstr "Без графічного інтерфейсу"
 
-#: lutris/runners/pico8.py:21
+#: lutris/runners/pico8.py:27
 msgid "Runs PICO-8 fantasy console cartridges"
 msgstr "Запускає картриджі фентезійної консолі PICO-8"
 
-#: lutris/runners/pico8.py:23 lutris/runners/pico8.py:24
+#: lutris/runners/pico8.py:29 lutris/runners/pico8.py:30
 msgid "PICO-8"
 msgstr "PICO-8"
 
-#: lutris/runners/pico8.py:29
+#: lutris/runners/pico8.py:35
 msgid "Cartridge file/URL/ID"
 msgstr "Файл/URL/ID картриджа"
 
-#: lutris/runners/pico8.py:30
+#: lutris/runners/pico8.py:36
 msgid "You can put a .p8.png file path, URL, or BBS cartridge ID here."
 msgstr "Тут можна вказати шлях до файла .p8.png, URL або ID картриджа з BBS."
 
-#: lutris/runners/pico8.py:41
+#: lutris/runners/pico8.py:47
 msgid "Launch in fullscreen."
 msgstr "Запускати на весь екран."
 
-#: lutris/runners/pico8.py:46 lutris/runners/web.py:47
+#: lutris/runners/pico8.py:52 lutris/runners/web.py:47
 msgid "Window size"
 msgstr "Розмір вікна"
 
-#: lutris/runners/pico8.py:49
+#: lutris/runners/pico8.py:55
 msgid "The initial size of the game window."
 msgstr "Початковий розмір вікна гри."
 
-#: lutris/runners/pico8.py:54
+#: lutris/runners/pico8.py:60
 msgid "Start in splore mode"
 msgstr "Запускати в режимі splore"
 
-#: lutris/runners/pico8.py:60
+#: lutris/runners/pico8.py:66
 msgid "Extra arguments"
 msgstr "Додаткові аргументи"
 
-#: lutris/runners/pico8.py:62
+#: lutris/runners/pico8.py:68
 msgid "Extra arguments to the executable"
 msgstr "Додаткові аргументи для виконуваного файла"
 
-#: lutris/runners/pico8.py:68
+#: lutris/runners/pico8.py:74
 msgid "Engine (web only)"
 msgstr "Рушій (лише для вебу)"
 
-#: lutris/runners/pico8.py:70
+#: lutris/runners/pico8.py:76
 msgid "Name of engine (will be downloaded) or local file path"
 msgstr "Назва рушія (його буде завантажено) або шлях до локального файла"
-
-#: lutris/runners/redream.py:10
-msgid "Redream"
-msgstr "Redream"
-
-#: lutris/runners/redream.py:11 lutris/runners/reicast.py:17
-msgid "Sega Dreamcast emulator"
-msgstr "Емулятор Sega Dreamcast"
-
-#: lutris/runners/redream.py:12 lutris/runners/reicast.py:18
-msgid "Sega Dreamcast"
-msgstr "Sega Dreamcast"
-
-#: lutris/runners/redream.py:19 lutris/runners/reicast.py:28
-msgid "Disc image file"
-msgstr "Файл образу диска"
-
-#: lutris/runners/redream.py:20
-msgid ""
-"Game data file\n"
-"Supported formats: GDI, CDI, CHD"
-msgstr ""
-"Файл даних гри\n"
-"Підтримувані формати: GDI, CDI, CHD"
-
-#: lutris/runners/redream.py:29
-msgid "Aspect Ratio"
-msgstr "Співвідношення сторін"
-
-#: lutris/runners/redream.py:30
-msgid "4:3"
-msgstr "4:3"
-
-#: lutris/runners/redream.py:36
-msgid "Region"
-msgstr "Регіон"
-
-#: lutris/runners/redream.py:37
-msgid "USA"
-msgstr "США"
-
-#: lutris/runners/redream.py:37
-msgid "Europe"
-msgstr "Європа"
-
-#: lutris/runners/redream.py:37
-msgid "Japan"
-msgstr "Японія"
-
-#: lutris/runners/redream.py:43
-msgid "System Language"
-msgstr "Мова системи"
-
-#: lutris/runners/redream.py:45 lutris/sysoptions.py:46
-msgid "English"
-msgstr "Англійська"
-
-#: lutris/runners/redream.py:46 lutris/sysoptions.py:50
-msgid "German"
-msgstr "Німецька"
-
-#: lutris/runners/redream.py:47 lutris/sysoptions.py:48
-msgid "French"
-msgstr "Французька"
-
-#: lutris/runners/redream.py:48 lutris/sysoptions.py:58
-msgid "Spanish"
-msgstr "Іспанська"
-
-#: lutris/runners/redream.py:49 lutris/sysoptions.py:52
-msgid "Italian"
-msgstr "Італійська"
-
-#: lutris/runners/redream.py:59
-msgid "NTSC"
-msgstr "NTSC"
-
-#: lutris/runners/redream.py:60
-msgid "PAL"
-msgstr "PAL"
-
-#: lutris/runners/redream.py:61
-msgid "PAL-M (Brazil)"
-msgstr "PAL-M (Бразилія)"
-
-#: lutris/runners/redream.py:62
-msgid "PAL-N (Argentina, Paraguay, Uruguay)"
-msgstr "PAL-N (Аргентина, Парагвай, Уругвай)"
-
-#: lutris/runners/redream.py:69
-msgid "Time Sync"
-msgstr "Синхронізація часу"
-
-#: lutris/runners/redream.py:71
-msgid "Audio and video"
-msgstr "Звук і відео"
-
-#: lutris/runners/redream.py:73
-msgid "Video"
-msgstr "Відео"
-
-#: lutris/runners/redream.py:82
-msgid "Internal Video Resolution Scale"
-msgstr "Масштаб внутрішньої роздільності відео"
-
-#: lutris/runners/redream.py:95
-msgid "Only available in premium version."
-msgstr "Доступно лише в преміум-версії."
-
-#: lutris/runners/redream.py:102
-msgid "Do you want to select a premium license file?"
-msgstr "Вибрати файл преміум-ліцензії?"
-
-#: lutris/runners/redream.py:103 lutris/runners/redream.py:104
-msgid "Use premium version?"
-msgstr "Використовувати преміум-версію?"
 
 #: lutris/runners/reicast.py:16
 msgid "Reicast"
 msgstr "Reicast"
+
+#: lutris/runners/reicast.py:17
+msgid "Sega Dreamcast emulator"
+msgstr "Емулятор Sega Dreamcast"
+
+#: lutris/runners/reicast.py:18
+msgid "Sega Dreamcast"
+msgstr "Sega Dreamcast"
+
+#: lutris/runners/reicast.py:28
+msgid "Disc image file"
+msgstr "Файл образу диска"
 
 #: lutris/runners/reicast.py:29
 msgid ""
@@ -6728,17 +6945,17 @@ msgstr "Sony PlayStation 3"
 msgid "Path to EBOOT.BIN"
 msgstr "Шлях до EBOOT.BIN"
 
-#: lutris/runners/runner.py:222
+#: lutris/runners/runner.py:372
 msgid "Custom executable for the runner"
 msgstr "Власний виконуваний файл запускача"
 
-#: lutris/runners/runner.py:244 lutris/runners/runner.py:253
-#: lutris/runners/vice.py:100 lutris/util/system.py:324
+#: lutris/runners/runner.py:394 lutris/runners/runner.py:403
+#: lutris/runners/vice.py:100 lutris/util/system.py:334
 #, python-format
 msgid "The executable '%s' could not be found."
 msgstr "Не вдалося знайти виконуваний файл «%s»."
 
-#: lutris/runners/runner.py:608
+#: lutris/runners/runner.py:772
 msgid ""
 "The required runner is not installed.\n"
 "Do you wish to install it now?"
@@ -6746,34 +6963,42 @@ msgstr ""
 "Потрібний запускач не встановлено.\n"
 "Встановити його зараз?"
 
-#: lutris/runners/runner.py:609
+#: lutris/runners/runner.py:773
 msgid "Required runner unavailable"
 msgstr "Потрібний запускач недоступний"
 
-#: lutris/runners/runner.py:685
+#: lutris/runners/runner.py:849
 #, python-format
 msgid "%s installation is not handled by Lutris."
 msgstr "Lutris не встановлює %s."
 
-#: lutris/runners/runner.py:692
+#: lutris/runners/runner.py:856
+#, python-brace-format
 msgid "Failed to retrieve {} ({}) information"
 msgstr "Не вдалося отримати відомості про {} ({})"
 
-#: lutris/runners/runner.py:697
+#: lutris/runners/runner.py:861
 #, python-format
 msgid "The '%s' version of the '%s' runner can't be downloaded."
 msgstr "Версію «%s» запускача «%s» не можна завантажити."
 
-#: lutris/runners/runner.py:700
+#: lutris/runners/runner.py:864
 #, python-format
 msgid "The the '%s' runner can't be downloaded."
 msgstr "Запускач «%s» не можна завантажити."
 
-#: lutris/runners/runner.py:737
+#: lutris/runners/runner.py:921
+#, python-brace-format
+msgid "Failed to update {} to {}"
+msgstr "Не вдалося оновити {} до {}"
+
+#: lutris/runners/runner.py:969
+#, python-brace-format
 msgid "Failed to extract {}"
 msgstr "Не вдалося розпакувати {}"
 
-#: lutris/runners/runner.py:742
+#: lutris/runners/runner.py:974
+#, python-brace-format
 msgid "Failed to extract {}: {}"
 msgstr "Не вдалося розпакувати {}: {}"
 
@@ -6813,42 +7038,42 @@ msgstr "Ключі ігор (title keys)"
 msgid "File containing the title keys."
 msgstr "Файл із ключами ігор (title keys)."
 
-#: lutris/runners/scummvm.py:32
+#: lutris/runners/scummvm.py:31
 msgid "<b>Warning</b> Scalers may not work with OpenGL rendering."
 msgstr ""
 "<b>Увага!</b> Масштабувальники можуть не працювати з рендерингом OpenGL."
 
-#: lutris/runners/scummvm.py:45
+#: lutris/runners/scummvm.py:44
 #, python-format
 msgid "<b>Warning</b> The '%s' scaler does not work with a scale factor of %s."
 msgstr ""
 "<b>Увага!</b> Масштабувальник «%s» не працює з коефіцієнтом масштабу %s."
 
-#: lutris/runners/scummvm.py:54
+#: lutris/runners/scummvm.py:53
 msgid "Engine for point-and-click games."
 msgstr "Рушій для ігор жанру point-and-click."
 
-#: lutris/runners/scummvm.py:55 lutris/services/scummvm.py:29
+#: lutris/runners/scummvm.py:54 lutris/services/scummvm.py:29
 msgid "ScummVM"
 msgstr "ScummVM"
 
-#: lutris/runners/scummvm.py:61
+#: lutris/runners/scummvm.py:60
 msgid "Game identifier"
 msgstr "Ідентифікатор гри"
 
-#: lutris/runners/scummvm.py:62
+#: lutris/runners/scummvm.py:61
 msgid "Game files location"
 msgstr "Розташування файлів гри"
 
-#: lutris/runners/scummvm.py:119
+#: lutris/runners/scummvm.py:118
 msgid "Enable subtitles"
 msgstr "Увімкнути субтитри"
 
-#: lutris/runners/scummvm.py:127
+#: lutris/runners/scummvm.py:126
 msgid "Aspect ratio correction"
 msgstr "Корекція співвідношення сторін"
 
-#: lutris/runners/scummvm.py:131
+#: lutris/runners/scummvm.py:130
 msgid ""
 "Most games supported by ScummVM were made for VGA display modes using "
 "rectangular pixels. Activating this option for these games will preserve the "
@@ -6858,22 +7083,22 @@ msgstr ""
 "прямокутними пікселями. Якщо ввімкнути цей параметр, для них збережеться "
 "співвідношення сторін 4:3, для якого їх створювали."
 
-#: lutris/runners/scummvm.py:140
+#: lutris/runners/scummvm.py:139
 msgid "Graphic scaler"
 msgstr "Графічний масштабувальник"
 
-#: lutris/runners/scummvm.py:157
+#: lutris/runners/scummvm.py:156
 msgid ""
 "The algorithm used to scale up the game's base resolution, resulting in "
 "different visual styles. "
 msgstr ""
 "Алгоритм збільшення базової роздільності гри, що дає різні візуальні стилі. "
 
-#: lutris/runners/scummvm.py:163
+#: lutris/runners/scummvm.py:162
 msgid "Scale factor"
 msgstr "Коефіцієнт масштабу"
 
-#: lutris/runners/scummvm.py:174
+#: lutris/runners/scummvm.py:173
 msgid ""
 "Changes the resolution of the game. For example, a 2x scale will take a "
 "320x200 resolution game and scale it up to 640x400. "
@@ -6881,110 +7106,110 @@ msgstr ""
 "Змінює роздільність гри. Наприклад, масштаб 2x збільшить гру з роздільністю "
 "320x200 до 640x400. "
 
-#: lutris/runners/scummvm.py:183
+#: lutris/runners/scummvm.py:182
 msgid "Renderer"
 msgstr "Рендерер"
 
-#: lutris/runners/scummvm.py:188
+#: lutris/runners/scummvm.py:187
 msgid "OpenGL"
 msgstr "OpenGL"
 
-#: lutris/runners/scummvm.py:189
+#: lutris/runners/scummvm.py:188
 msgid "OpenGL (with shaders)"
 msgstr "OpenGL (із шейдерами)"
 
-#: lutris/runners/scummvm.py:193
+#: lutris/runners/scummvm.py:192
 msgid "Changes the rendering method used for 3D games."
 msgstr "Змінює метод рендерингу для 3D-ігор."
 
-#: lutris/runners/scummvm.py:198
+#: lutris/runners/scummvm.py:197
 msgid "Render mode"
 msgstr "Режим рендерингу"
 
-#: lutris/runners/scummvm.py:202
+#: lutris/runners/scummvm.py:201
 msgid "Hercules (Green)"
 msgstr "Hercules (зелений)"
 
-#: lutris/runners/scummvm.py:203
+#: lutris/runners/scummvm.py:202
 msgid "Hercules (Amber)"
 msgstr "Hercules (бурштиновий)"
 
-#: lutris/runners/scummvm.py:204
+#: lutris/runners/scummvm.py:203
 msgid "CGA"
 msgstr "CGA"
 
-#: lutris/runners/scummvm.py:205
+#: lutris/runners/scummvm.py:204
 msgid "EGA"
 msgstr "EGA"
 
-#: lutris/runners/scummvm.py:206
+#: lutris/runners/scummvm.py:205
 msgid "VGA"
 msgstr "VGA"
 
-#: lutris/runners/scummvm.py:207
+#: lutris/runners/scummvm.py:206
 msgid "Amiga"
 msgstr "Amiga"
 
-#: lutris/runners/scummvm.py:208
+#: lutris/runners/scummvm.py:207
 msgid "FM Towns"
 msgstr "FM Towns"
 
-#: lutris/runners/scummvm.py:209
+#: lutris/runners/scummvm.py:208
 msgid "PC-9821"
 msgstr "PC-9821"
 
-#: lutris/runners/scummvm.py:210
+#: lutris/runners/scummvm.py:209
 msgid "PC-9801"
 msgstr "PC-9801"
 
-#: lutris/runners/scummvm.py:211
+#: lutris/runners/scummvm.py:210
 msgid "Apple IIgs"
 msgstr "Apple IIgs"
 
-#: lutris/runners/scummvm.py:213
+#: lutris/runners/scummvm.py:212
 msgid "Macintosh"
 msgstr "Macintosh"
 
-#: lutris/runners/scummvm.py:217
+#: lutris/runners/scummvm.py:216
 msgid ""
 "Changes the graphics hardware the game will target, if the game supports "
 "this."
 msgstr ""
 "Змінює графічне обладнання, на яке орієнтується гра, якщо гра це підтримує."
 
-#: lutris/runners/scummvm.py:222
+#: lutris/runners/scummvm.py:221
 msgid "Stretch mode"
 msgstr "Режим розтягування"
 
-#: lutris/runners/scummvm.py:226
+#: lutris/runners/scummvm.py:225
 msgid "Center"
 msgstr "По центру"
 
-#: lutris/runners/scummvm.py:227
+#: lutris/runners/scummvm.py:226
 msgid "Pixel Perfect"
 msgstr "Піксель у піксель"
 
-#: lutris/runners/scummvm.py:228
+#: lutris/runners/scummvm.py:227
 msgid "Even Pixels"
 msgstr "Рівні пікселі"
 
-#: lutris/runners/scummvm.py:230
+#: lutris/runners/scummvm.py:229
 msgid "Fit"
 msgstr "Вмістити"
 
-#: lutris/runners/scummvm.py:231
+#: lutris/runners/scummvm.py:230
 msgid "Fit (force aspect ratio)"
 msgstr "Вмістити (примусове співвідношення сторін)"
 
-#: lutris/runners/scummvm.py:235
+#: lutris/runners/scummvm.py:234
 msgid "Changes how the game is placed when the window is resized."
 msgstr "Змінює, як розміщується гра, коли змінюється розмір вікна."
 
-#: lutris/runners/scummvm.py:240
+#: lutris/runners/scummvm.py:239
 msgid "Filtering"
 msgstr "Фільтрування"
 
-#: lutris/runners/scummvm.py:243
+#: lutris/runners/scummvm.py:242
 msgid ""
 "Uses bilinear interpolation instead of nearest neighbor resampling for the "
 "aspect ratio correction and stretch mode."
@@ -6992,15 +7217,15 @@ msgstr ""
 "Використовує білінійну інтерполяцію замість методу найближчого сусіда для "
 "корекції співвідношення сторін і режиму розтягування."
 
-#: lutris/runners/scummvm.py:251
+#: lutris/runners/scummvm.py:250
 msgid "Data directory"
 msgstr "Тека даних"
 
-#: lutris/runners/scummvm.py:253
+#: lutris/runners/scummvm.py:252
 msgid "Defaults to share/scummvm if unspecified."
 msgstr "Якщо не вказано, типово share/scummvm."
 
-#: lutris/runners/scummvm.py:261
+#: lutris/runners/scummvm.py:260
 msgid ""
 "Specifes platform of game. Allowed values: 2gs, 3do, acorn, amiga, atari, "
 "c64, fmtowns, nes, mac, pc pc98, pce, segacd, wii, windows"
@@ -7008,20 +7233,20 @@ msgstr ""
 "Задає платформу гри. Дозволені значення: 2gs, 3do, acorn, amiga, atari, c64, "
 "fmtowns, nes, mac, pc pc98, pce, segacd, wii, windows"
 
-#: lutris/runners/scummvm.py:270
+#: lutris/runners/scummvm.py:269
 msgid "Enables joystick input (default: 0 = first joystick)"
 msgstr "Вмикає введення з джойстика (типово: 0 = перший джойстик)"
 
-#: lutris/runners/scummvm.py:277
+#: lutris/runners/scummvm.py:276
 msgid ""
 "Selects language (en, de, fr, it, pt, es, jp, zh, kr, se, gb, hb, ru, cz)"
 msgstr "Вибирає мову (en, de, fr, it, pt, es, jp, zh, kr, se, gb, hb, ru, cz)"
 
-#: lutris/runners/scummvm.py:283
+#: lutris/runners/scummvm.py:282
 msgid "Engine speed"
 msgstr "Швидкість рушія"
 
-#: lutris/runners/scummvm.py:285
+#: lutris/runners/scummvm.py:284
 msgid ""
 "Sets frames per second limit (0 - 100) for Grim Fandango or Escape from "
 "Monkey Island (default: 60)."
@@ -7029,51 +7254,51 @@ msgstr ""
 "Задає обмеження кадрів за секунду (0 - 100) для Grim Fandango або Escape "
 "from Monkey Island (типово: 60)."
 
-#: lutris/runners/scummvm.py:292
+#: lutris/runners/scummvm.py:291
 msgid "Talk speed"
 msgstr "Швидкість мовлення"
 
-#: lutris/runners/scummvm.py:293
+#: lutris/runners/scummvm.py:292
 msgid "Sets talk speed for games (default: 60)"
 msgstr "Задає швидкість мовлення в іграх (типово: 60)"
 
-#: lutris/runners/scummvm.py:300
+#: lutris/runners/scummvm.py:299
 msgid "Music tempo"
 msgstr "Темп музики"
 
-#: lutris/runners/scummvm.py:301
+#: lutris/runners/scummvm.py:300
 msgid "Sets music tempo (in percent, 50-200) for SCUMM games (default: 100)"
 msgstr "Задає темп музики (у відсотках, 50-200) для ігор SCUMM (типово: 100)"
 
-#: lutris/runners/scummvm.py:308
+#: lutris/runners/scummvm.py:307
 msgid "Digital iMuse tempo"
 msgstr "Темп Digital iMuse"
 
-#: lutris/runners/scummvm.py:309
+#: lutris/runners/scummvm.py:308
 msgid "Sets internal Digital iMuse tempo (10 - 100) per second (default: 10)"
 msgstr "Задає внутрішній темп Digital iMuse (10 - 100) за секунду (типово: 10)"
 
-#: lutris/runners/scummvm.py:315
+#: lutris/runners/scummvm.py:314
 msgid "Music driver"
 msgstr "Музичний драйвер"
 
-#: lutris/runners/scummvm.py:331
+#: lutris/runners/scummvm.py:330
 msgid "Specifies the device ScummVM uses to output audio."
 msgstr "Задає пристрій, через який ScummVM виводить звук."
 
-#: lutris/runners/scummvm.py:337
+#: lutris/runners/scummvm.py:336
 msgid "Output rate"
 msgstr "Частота виведення"
 
-#: lutris/runners/scummvm.py:344
+#: lutris/runners/scummvm.py:343
 msgid "Selects output sample rate in Hz."
 msgstr "Вибирає частоту дискретизації виведення в Гц."
 
-#: lutris/runners/scummvm.py:350
+#: lutris/runners/scummvm.py:349
 msgid "OPL driver"
 msgstr "Драйвер OPL"
 
-#: lutris/runners/scummvm.py:363
+#: lutris/runners/scummvm.py:362
 msgid ""
 "Chooses which emulator is used by ScummVM when the AdLib emulator is chosen "
 "as the Preferred device."
@@ -7081,51 +7306,51 @@ msgstr ""
 "Вибирає, який емулятор використовує ScummVM, коли як бажаний пристрій "
 "вибрано емулятор AdLib."
 
-#: lutris/runners/scummvm.py:371
+#: lutris/runners/scummvm.py:370
 msgid "Music volume"
 msgstr "Гучність музики"
 
-#: lutris/runners/scummvm.py:372
+#: lutris/runners/scummvm.py:371
 msgid "Sets the music volume, 0-255 (default: 192)"
 msgstr "Задає гучність музики, 0-255 (типово: 192)"
 
-#: lutris/runners/scummvm.py:380
+#: lutris/runners/scummvm.py:379
 msgid "Sets the sfx volume, 0-255 (default: 192)"
 msgstr "Задає гучність звукових ефектів, 0-255 (типово: 192)"
 
-#: lutris/runners/scummvm.py:387
+#: lutris/runners/scummvm.py:386
 msgid "Speech volume"
 msgstr "Гучність мовлення"
 
-#: lutris/runners/scummvm.py:388
+#: lutris/runners/scummvm.py:387
 msgid "Sets the speech volume, 0-255 (default: 192)"
 msgstr "Задає гучність мовлення, 0-255 (типово: 192)"
 
-#: lutris/runners/scummvm.py:395
+#: lutris/runners/scummvm.py:394
 msgid "MIDI gain"
 msgstr "Підсилення MIDI"
 
-#: lutris/runners/scummvm.py:396
+#: lutris/runners/scummvm.py:395
 msgid "Sets the gain for MIDI playback. 0-1000 (default: 100)"
 msgstr "Задає підсилення для відтворення MIDI. 0-1000 (типово: 100)"
 
-#: lutris/runners/scummvm.py:404
+#: lutris/runners/scummvm.py:403
 msgid "Specifies the path to a soundfont file."
 msgstr "Задає шлях до файла SoundFont."
 
-#: lutris/runners/scummvm.py:410
+#: lutris/runners/scummvm.py:409
 msgid "Mixed AdLib/MIDI mode"
 msgstr "Змішаний режим AdLib/MIDI"
 
-#: lutris/runners/scummvm.py:413
+#: lutris/runners/scummvm.py:412
 msgid "Combines MIDI music with AdLib sound effects."
 msgstr "Поєднує музику MIDI зі звуковими ефектами AdLib."
 
-#: lutris/runners/scummvm.py:419
+#: lutris/runners/scummvm.py:418
 msgid "True Roland MT-32"
 msgstr "Справжній Roland MT-32"
 
-#: lutris/runners/scummvm.py:423
+#: lutris/runners/scummvm.py:422
 msgid ""
 "Tells ScummVM that the MIDI device is an actual Roland MT-32, LAPC-I, CM-64, "
 "CM-32L, CM-500 or other MT-32 device."
@@ -7133,11 +7358,11 @@ msgstr ""
 "Повідомляє ScummVM, що пристрій MIDI — справжній Roland MT-32, LAPC-I, "
 "CM-64, CM-32L, CM-500 або інший пристрій MT-32."
 
-#: lutris/runners/scummvm.py:431
+#: lutris/runners/scummvm.py:430
 msgid "Enable Roland GS"
 msgstr "Увімкнути Roland GS"
 
-#: lutris/runners/scummvm.py:435
+#: lutris/runners/scummvm.py:434
 msgid ""
 "Tells ScummVM that the MIDI device is a GS device that has an MT-32 map, "
 "such as an SC-55, SC-88 or SC-8820."
@@ -7145,43 +7370,43 @@ msgstr ""
 "Повідомляє ScummVM, що пристрій MIDI — пристрій GS із відображенням MT-32, "
 "наприклад SC-55, SC-88 або SC-8820."
 
-#: lutris/runners/scummvm.py:443
+#: lutris/runners/scummvm.py:442
 msgid "Use alternate intro"
 msgstr "Використовувати альтернативне вступне відео"
 
-#: lutris/runners/scummvm.py:444
+#: lutris/runners/scummvm.py:443
 msgid "Uses alternative intro for CD versions"
 msgstr "Використовує альтернативне вступне відео для CD-версій"
 
-#: lutris/runners/scummvm.py:450
+#: lutris/runners/scummvm.py:449
 msgid "Copy protection"
 msgstr "Захист від копіювання"
 
-#: lutris/runners/scummvm.py:451
+#: lutris/runners/scummvm.py:450
 msgid "Enables copy protection"
 msgstr "Вмикає захист від копіювання"
 
-#: lutris/runners/scummvm.py:457
+#: lutris/runners/scummvm.py:456
 msgid "Demo mode"
 msgstr "Демонстраційний режим"
 
-#: lutris/runners/scummvm.py:458
+#: lutris/runners/scummvm.py:457
 msgid "Starts demo mode of Maniac Mansion or The 7th Guest"
 msgstr "Запускає демонстраційний режим Maniac Mansion або The 7th Guest"
 
-#: lutris/runners/scummvm.py:465
+#: lutris/runners/scummvm.py:464
 msgid "Debug level"
 msgstr "Рівень налагодження"
 
-#: lutris/runners/scummvm.py:466
+#: lutris/runners/scummvm.py:465
 msgid "Sets debug verbosity level"
 msgstr "Задає рівень докладності налагодження"
 
-#: lutris/runners/scummvm.py:473
+#: lutris/runners/scummvm.py:472
 msgid "Debug flags"
 msgstr "Прапорці налагодження"
 
-#: lutris/runners/scummvm.py:474
+#: lutris/runners/scummvm.py:473
 msgid "Enables engine specific debug flags"
 msgstr "Вмикає прапорці налагодження, специфічні для рушія"
 
@@ -7235,11 +7460,11 @@ msgstr "Емулятор Super Nintendo"
 msgid "Snes9x"
 msgstr "Snes9x"
 
-#: lutris/runners/snes9x.py:40
+#: lutris/runners/snes9x.py:41
 msgid "Maintain aspect ratio (4:3)"
 msgstr "Зберігати співвідношення сторін (4:3)"
 
-#: lutris/runners/snes9x.py:43
+#: lutris/runners/snes9x.py:44
 msgid ""
 "Super Nintendo games were made for 4:3 screens with rectangular pixels, but "
 "modern screens have square pixels, which results in a vertically squeezed "
@@ -7250,7 +7475,7 @@ msgstr ""
 "стиснуте по вертикалі. Цей параметр виправляє це, показуючи прямокутні "
 "пікселі."
 
-#: lutris/runners/snes9x.py:53
+#: lutris/runners/snes9x.py:54
 msgid "Sound driver"
 msgstr "Звуковий драйвер"
 
@@ -7258,7 +7483,7 @@ msgstr "Звуковий драйвер"
 msgid "Runs Steam for Linux games"
 msgstr "Запускає ігри Steam для Linux"
 
-#: lutris/runners/steam.py:115
+#: lutris/runners/steam.py:116
 msgid ""
 "The application ID can be retrieved from the game's page at "
 "steampowered.com. Example: 235320 is the app ID for <i>Original War</i> "
@@ -7269,7 +7494,7 @@ msgstr ""
 "235320 — це ID для <i>Original War</i> у: \n"
 "http://store.steampowered.com/app/<b>235320</b>/"
 
-#: lutris/runners/steam.py:126
+#: lutris/runners/steam.py:127
 msgid ""
 "Command line arguments used when launching the game.\n"
 "Ignored when Steam Big Picture mode is enabled."
@@ -7277,30 +7502,30 @@ msgstr ""
 "Аргументи командного рядка для запуску гри.\n"
 "Ігноруються, коли ввімкнено режим Steam Big Picture."
 
-#: lutris/runners/steam.py:131
+#: lutris/runners/steam.py:132
 msgid "DRM free mode (Do not launch Steam)"
 msgstr "Режим без DRM (не запускати Steam)"
 
-#: lutris/runners/steam.py:135
+#: lutris/runners/steam.py:136
 msgid ""
 "Run the game directly without Steam, requires the game binary path to be set"
 msgstr ""
 "Запускати гру напряму без Steam; потрібно задати шлях до виконуваного файла "
 "гри"
 
-#: lutris/runners/steam.py:140
+#: lutris/runners/steam.py:141
 msgid "Game binary path"
 msgstr "Шлях до виконуваного файла гри"
 
-#: lutris/runners/steam.py:142
+#: lutris/runners/steam.py:143
 msgid "Path to the game executable (Required by DRM free mode)"
 msgstr "Шлях до виконуваного файла гри (потрібен для режиму без DRM)"
 
-#: lutris/runners/steam.py:148
+#: lutris/runners/steam.py:149
 msgid "Start Steam in Big Picture mode"
 msgstr "Запускати Steam у режимі Big Picture"
 
-#: lutris/runners/steam.py:152
+#: lutris/runners/steam.py:153
 msgid ""
 "Launches Steam in Big Picture mode.\n"
 "Only works if Steam is not running or already running in Big Picture mode.\n"
@@ -7310,15 +7535,15 @@ msgstr ""
 "Працює, лише якщо Steam не запущено або вже запущено в режимі Big Picture.\n"
 "Корисно для гри з Steam Controller."
 
-#: lutris/runners/steam.py:163
+#: lutris/runners/steam.py:164
 msgid "Extra command line arguments used when launching Steam"
 msgstr "Додаткові аргументи командного рядка для запуску Steam"
 
-#: lutris/runners/steam.py:168
+#: lutris/runners/steam.py:169
 msgid "Launch grace period (seconds)"
 msgstr "Час очікування запуску (секунди)"
 
-#: lutris/runners/steam.py:171
+#: lutris/runners/steam.py:172
 #, python-format
 msgid ""
 "How long Lutris keeps monitoring after the Steam launcher exits while "
@@ -7331,11 +7556,11 @@ msgstr ""
 "встановлення потрібних компонентів під час першого запуску. Залиште "
 "порожнім, щоб використати типове значення (%s с)."
 
-#: lutris/runners/steam.py:322
+#: lutris/runners/steam.py:323
 msgid "Steam for Linux installation is not handled by Lutris."
 msgstr "Lutris не встановлює Steam для Linux."
 
-#: lutris/runners/steam.py:324
+#: lutris/runners/steam.py:325
 msgid ""
 "Steam for Linux installation is not handled by Lutris.\n"
 "Please go to <a href='http://steampowered.com'>http://steampowered.com</a> "
@@ -7345,7 +7570,7 @@ msgstr ""
 "Перейдіть на <a href='http://steampowered.com'>http://steampowered.com</a> "
 "або встановіть Steam із пакунка вашого дистрибутива."
 
-#: lutris/runners/steam.py:338
+#: lutris/runners/steam.py:339
 msgid "Could not find Steam path, is Steam installed?"
 msgstr "Не вдалося знайти шлях до Steam. Чи встановлено Steam?"
 
@@ -7411,7 +7636,7 @@ msgstr "Увімкнути емуляцію звуку дисководів"
 msgid "No rom provided"
 msgstr "Не вказано ROM"
 
-#: lutris/runners/vita3k.py:13 lutris/runners/vita3k.py:47
+#: lutris/runners/vita3k.py:12 lutris/runners/vita3k.py:36
 msgid "The Vita App has no Title ID set"
 msgstr "Для програми Vita не задано Title ID"
 
@@ -7595,7 +7820,7 @@ msgstr ""
 "Файла %s не існує, \n"
 "перевірте налаштування гри."
 
-#: lutris/runners/wine.py:115 lutris/runners/wine.py:912
+#: lutris/runners/wine.py:115 lutris/runners/wine.py:929
 msgid "Proton is not compatible with 32-bit prefixes."
 msgstr "Proton несумісний із 32-бітними префіксами."
 
@@ -7642,7 +7867,22 @@ msgstr ""
 "<b>Помилка</b> Vulkan не встановлено або ваша система його не підтримує, %s "
 "недоступний."
 
-#: lutris/runners/wine.py:195
+#: lutris/runners/wine.py:186
+#, python-format
+msgid ""
+"<b>Warning</b> The 32-bit Vulkan libraries are missing, so 32-bit games may "
+"fail to start with %(feature)s. Install the 32-bit Vulkan drivers for your "
+"system, or turn off %(feature)s for those games."
+msgstr ""
+"<b>Увага!</b> Бракує 32-бітних бібліотек Vulkan, тому 32-бітні ігри можуть "
+"не запускатися з %(feature)s. Встановіть 32-бітні драйвери Vulkan для своєї "
+"системи або вимкніть %(feature)s для цих ігор."
+
+#: lutris/runners/wine.py:194 lutris/runners/wine.py:401
+msgid "DXVK"
+msgstr "DXVK"
+
+#: lutris/runners/wine.py:210
 #, python-format
 msgid ""
 "<b>Warning</b> Lutris has detected that Vulkan API version %s is installed, "
@@ -7651,7 +7891,7 @@ msgstr ""
 "<b>Увага!</b> Lutris виявив, що встановлено Vulkan API версії %s, але для "
 "найновішої версії DXVK потрібна %s."
 
-#: lutris/runners/wine.py:203
+#: lutris/runners/wine.py:218
 #, python-format
 msgid ""
 "<b>Warning</b> Lutris has detected that the best device available ('%s') "
@@ -7660,7 +7900,7 @@ msgstr ""
 "<b>Увага!</b> Lutris виявив, що найкращий доступний пристрій («%s») "
 "підтримує Vulkan API %s, але для найновішої версії DXVK потрібна %s."
 
-#: lutris/runners/wine.py:219
+#: lutris/runners/wine.py:234
 msgid ""
 "<b>Warning</b> Your limits are not set correctly. Please increase them as "
 "described here:\n"
@@ -7672,79 +7912,83 @@ msgstr ""
 "<a href='https://github.com/lutris/docs/blob/master/HowToEsync.md'>How-to-"
 "Esync (https://github.com/lutris/docs/blob/master/HowToEsync.md)</a>"
 
-#: lutris/runners/wine.py:230
+#: lutris/runners/wine.py:245
 msgid "<b>Warning</b> Your kernel is not patched for fsync."
 msgstr "<b>Увага!</b> Ваше ядро не має латки для fsync."
 
-#: lutris/runners/wine.py:235
+#: lutris/runners/wine.py:250
 msgid "Wine virtual desktop is no longer supported"
 msgstr "Віртуальна стільниця Wine більше не підтримується"
 
-#: lutris/runners/wine.py:241
+#: lutris/runners/wine.py:256
 msgid "Virtual desktops cannot be enabled in Proton or GE Wine versions."
 msgstr "Віртуальні стільниці не можна ввімкнути у версіях Proton або GE Wine."
 
-#: lutris/runners/wine.py:254
+#: lutris/runners/wine.py:269
 msgid "You cannot use winewayland driver when using an X11-based session"
 msgstr "Драйвер winewayland не можна використовувати в сеансі X11"
 
-#: lutris/runners/wine.py:258
+#: lutris/runners/wine.py:273
 msgid "Your Proton version does not support winewayland graphics driver"
 msgstr "Ваша версія Proton не підтримує графічний драйвер winewayland"
 
-#: lutris/runners/wine.py:260
+#: lutris/runners/wine.py:275
 msgid "Your Wine version does not support winewayland graphics driver"
 msgstr "Ваша версія Wine не підтримує графічний драйвер winewayland"
 
-#: lutris/runners/wine.py:266
+#: lutris/runners/wine.py:281
 msgid "Custom (select executable below)"
 msgstr "Власна (виберіть виконуваний файл нижче)"
 
-#: lutris/runners/wine.py:268
+#: lutris/runners/wine.py:283
+#, python-brace-format
 msgid "WineHQ Devel ({})"
 msgstr "WineHQ Devel ({})"
 
-#: lutris/runners/wine.py:269
+#: lutris/runners/wine.py:284
+#, python-brace-format
 msgid "WineHQ Staging ({})"
 msgstr "WineHQ Staging ({})"
 
-#: lutris/runners/wine.py:270
+#: lutris/runners/wine.py:285
+#, python-brace-format
 msgid "Wine Development ({})"
 msgstr "Wine Development ({})"
 
-#: lutris/runners/wine.py:271
+#: lutris/runners/wine.py:286
+#, python-brace-format
 msgid "System ({})"
 msgstr "Системна ({})"
 
-#: lutris/runners/wine.py:276
+#: lutris/runners/wine.py:291
 msgid "GE-Proton (Latest)"
 msgstr "GE-Proton (найновіша)"
 
-#: lutris/runners/wine.py:287
+#: lutris/runners/wine.py:302
 msgid "Runs Windows games"
 msgstr "Запускає ігри для Windows"
 
-#: lutris/runners/wine.py:288
+#: lutris/runners/wine.py:303
 msgid "Wine"
 msgstr "Wine"
 
-#: lutris/runners/wine.py:289
+#: lutris/runners/wine.py:305
 msgid "Windows"
 msgstr "Windows"
 
-#: lutris/runners/wine.py:298
+#: lutris/runners/wine.py:314
 msgid "The game's main EXE file"
 msgstr "Основний файл EXE гри"
 
-#: lutris/runners/wine.py:305
+#: lutris/runners/wine.py:321
 msgid "Windows command line arguments used when launching the game"
 msgstr "Аргументи командного рядка Windows для запуску гри"
 
-#: lutris/runners/wine.py:319 lutris/runners/xenia.py:35
+#: lutris/runners/wine.py:335 lutris/runners/xenia.py:35
 msgid "Wine prefix"
 msgstr "Префікс Wine"
 
-#: lutris/runners/wine.py:322
+#: lutris/runners/wine.py:338
 msgid ""
 "The prefix used by Wine.\n"
 "It's a directory containing a set of files and folders making up a confined "
@@ -7753,27 +7997,27 @@ msgstr ""
 "Префікс, який використовує Wine.\n"
 "Це тека з набором файлів і тек, що утворюють відокремлене середовище Windows."
 
-#: lutris/runners/wine.py:330 lutris/runners/xenia.py:41
+#: lutris/runners/wine.py:346 lutris/runners/xenia.py:41
 msgid "Prefix architecture"
 msgstr "Архітектура префікса"
 
-#: lutris/runners/wine.py:332
+#: lutris/runners/wine.py:348
 msgid "32-bit"
 msgstr "32-біт"
 
-#: lutris/runners/wine.py:332 lutris/runners/xenia.py:42
+#: lutris/runners/wine.py:348 lutris/runners/xenia.py:42
 msgid "64-bit"
 msgstr "64-біт"
 
-#: lutris/runners/wine.py:334
+#: lutris/runners/wine.py:350
 msgid "The architecture of the Windows environment"
 msgstr "Архітектура середовища Windows"
 
-#: lutris/runners/wine.py:339
+#: lutris/runners/wine.py:355
 msgid "Integrate system files in the prefix"
 msgstr "Інтегрувати системні файли в префікс"
 
-#: lutris/runners/wine.py:343
+#: lutris/runners/wine.py:359
 msgid ""
 "Place 'Documents', 'Pictures', and similar files in your home folder, "
 "instead of keeping them in the game's prefix. This includes some saved games."
@@ -7781,11 +8025,11 @@ msgstr ""
 "Зберігати «Документи», «Зображення» та подібні теки у вашій домашній теці, а "
 "не в префіксі гри. Це стосується й деяких збережень ігор."
 
-#: lutris/runners/wine.py:352
+#: lutris/runners/wine.py:368
 msgid "Wine version"
 msgstr "Версія Wine"
 
-#: lutris/runners/wine.py:358
+#: lutris/runners/wine.py:374
 msgid ""
 "The version of Wine used to launch the game.\n"
 "Using the last version is generally recommended, but some games work better "
@@ -7795,11 +8039,11 @@ msgstr ""
 "Зазвичай рекомендовано найновішу версію, але деякі ігри краще працюють на "
 "старіших."
 
-#: lutris/runners/wine.py:365
+#: lutris/runners/wine.py:381
 msgid "Custom Wine executable"
 msgstr "Власний виконуваний файл Wine"
 
-#: lutris/runners/wine.py:368
+#: lutris/runners/wine.py:384
 msgid ""
 "The Wine executable to be used if you have selected \"Custom\" as the Wine "
 "version."
@@ -7807,23 +8051,19 @@ msgstr ""
 "Виконуваний файл Wine, який буде використано, якщо як версію Wine вибрано "
 "«Власна»."
 
-#: lutris/runners/wine.py:372
+#: lutris/runners/wine.py:388
 msgid "Use system winetricks"
 msgstr "Використовувати системний winetricks"
 
-#: lutris/runners/wine.py:376
+#: lutris/runners/wine.py:392
 msgid "Switch on to use /usr/bin/winetricks for winetricks."
 msgstr "Увімкніть, щоб використовувати /usr/bin/winetricks як winetricks."
 
-#: lutris/runners/wine.py:381
+#: lutris/runners/wine.py:397
 msgid "Enable DXVK"
 msgstr "Увімкнути DXVK"
 
-#: lutris/runners/wine.py:385
-msgid "DXVK"
-msgstr "DXVK"
-
-#: lutris/runners/wine.py:388
+#: lutris/runners/wine.py:404
 msgid ""
 "Use DXVK to increase compatibility and performance in Direct3D 11, 10 and 9 "
 "applications by translating their calls to Vulkan."
@@ -7831,19 +8071,19 @@ msgstr ""
 "Використовувати DXVK для кращої сумісності й продуктивності програм Direct3D "
 "11, 10 і 9, перекладаючи їхні виклики у Vulkan."
 
-#: lutris/runners/wine.py:396
+#: lutris/runners/wine.py:412
 msgid "DXVK version"
 msgstr "Версія DXVK"
 
-#: lutris/runners/wine.py:409
+#: lutris/runners/wine.py:425
 msgid "Enable VKD3D"
 msgstr "Увімкнути VKD3D"
 
-#: lutris/runners/wine.py:412
+#: lutris/runners/wine.py:428 lutris/runners/wine.py:429
 msgid "VKD3D"
 msgstr "VKD3D"
 
-#: lutris/runners/wine.py:415
+#: lutris/runners/wine.py:432
 msgid ""
 "Use VKD3D to enable support for Direct3D 12 applications by translating "
 "their calls to Vulkan."
@@ -7851,15 +8091,15 @@ msgstr ""
 "Використовувати VKD3D для підтримки програм Direct3D 12, перекладаючи їхні "
 "виклики у Vulkan."
 
-#: lutris/runners/wine.py:420
+#: lutris/runners/wine.py:437
 msgid "VKD3D version"
 msgstr "Версія VKD3D"
 
-#: lutris/runners/wine.py:432
+#: lutris/runners/wine.py:449
 msgid "Enable D3D Extras"
 msgstr "Увімкнути D3D Extras"
 
-#: lutris/runners/wine.py:437
+#: lutris/runners/wine.py:454
 msgid ""
 "Replace Wine's D3DX and D3DCOMPILER libraries with alternative ones. Needed "
 "for proper functionality of DXVK with some games."
@@ -7867,32 +8107,32 @@ msgstr ""
 "Замінити бібліотеки D3DX і D3DCOMPILER з Wine на альтернативні. Потрібно для "
 "правильної роботи DXVK у деяких іграх."
 
-#: lutris/runners/wine.py:444
+#: lutris/runners/wine.py:461
 msgid "D3D Extras version"
 msgstr "Версія D3D Extras"
 
-#: lutris/runners/wine.py:454
+#: lutris/runners/wine.py:471
 msgid "Enable DXVK-NVAPI / DLSS"
 msgstr "Увімкнути DXVK-NVAPI / DLSS"
 
-#: lutris/runners/wine.py:456
+#: lutris/runners/wine.py:473
 msgid "DXVK-NVAPI / DLSS"
 msgstr "DXVK-NVAPI / DLSS"
 
-#: lutris/runners/wine.py:460
+#: lutris/runners/wine.py:477
 msgid "Enable emulation of Nvidia's NVAPI and add DLSS support, if available."
 msgstr ""
 "Увімкнути емуляцію NVAPI від Nvidia і додати підтримку DLSS, якщо доступно."
 
-#: lutris/runners/wine.py:465
+#: lutris/runners/wine.py:482
 msgid "DXVK NVAPI version"
 msgstr "Версія DXVK NVAPI"
 
-#: lutris/runners/wine.py:476 lutris/sysoptions.py:277
+#: lutris/runners/wine.py:493 lutris/sysoptions.py:296
 msgid "Enable HDR (Experimental)"
 msgstr "Увімкнути HDR (експериментально)"
 
-#: lutris/runners/wine.py:482
+#: lutris/runners/wine.py:499
 msgid ""
 "Enable Proton's support for High Dynamic Range graphics. Requires Wayland "
 "selected as Graphics backend."
@@ -7900,11 +8140,11 @@ msgstr ""
 "Увімкнути підтримку графіки з розширеним динамічним діапазоном (HDR) у "
 "Proton. Потрібно вибрати Wayland як графічний драйвер."
 
-#: lutris/runners/wine.py:488
+#: lutris/runners/wine.py:505
 msgid "Enable Esync"
 msgstr "Увімкнути Esync"
 
-#: lutris/runners/wine.py:494
+#: lutris/runners/wine.py:511
 msgid ""
 "Enable eventfd-based synchronization (esync). This will increase performance "
 "in applications that take advantage of multi-core processors."
@@ -7912,11 +8152,11 @@ msgstr ""
 "Увімкнути синхронізацію на основі eventfd (esync). Це підвищить "
 "продуктивність програм, які використовують багатоядерні процесори."
 
-#: lutris/runners/wine.py:501
+#: lutris/runners/wine.py:518
 msgid "Enable Fsync"
 msgstr "Увімкнути Fsync"
 
-#: lutris/runners/wine.py:507
+#: lutris/runners/wine.py:524
 msgid ""
 "Enable futex-based synchronization (fsync). This will increase performance "
 "in applications that take advantage of multi-core processors. Requires "
@@ -7926,11 +8166,11 @@ msgstr ""
 "програм, які використовують багатоядерні процесори. Потрібне ядро 5.16 або "
 "новіше."
 
-#: lutris/runners/wine.py:515
+#: lutris/runners/wine.py:532
 msgid "Enable AMD FidelityFX Super Resolution (FSR)"
 msgstr "Увімкнути AMD FidelityFX Super Resolution (FSR)"
 
-#: lutris/runners/wine.py:519
+#: lutris/runners/wine.py:536
 msgid ""
 "Use FSR to upscale the game window to native resolution.\n"
 "Requires Lutris Wine FShack >= 6.13 and setting the game to a lower "
@@ -7943,11 +8183,11 @@ msgstr ""
 "Не працює з іграми у вікні без рамки або з іграми, що мають власне "
 "масштабування."
 
-#: lutris/runners/wine.py:526
+#: lutris/runners/wine.py:543
 msgid "Enable BattlEye Anti-Cheat"
 msgstr "Увімкнути BattlEye Anti-Cheat"
 
-#: lutris/runners/wine.py:530
+#: lutris/runners/wine.py:547
 msgid ""
 "Enable support for BattlEye Anti-Cheat in supported games\n"
 "Requires Lutris Wine 6.21-2 and newer or any other compatible Wine build.\n"
@@ -7956,11 +8196,11 @@ msgstr ""
 "Потрібен Lutris Wine 6.21-2 або новіший чи будь-яка інша сумісна збірка "
 "Wine.\n"
 
-#: lutris/runners/wine.py:536
+#: lutris/runners/wine.py:553
 msgid "Enable Easy Anti-Cheat"
 msgstr "Увімкнути Easy Anti-Cheat"
 
-#: lutris/runners/wine.py:540
+#: lutris/runners/wine.py:557
 msgid ""
 "Enable support for Easy Anti-Cheat in supported games\n"
 "Requires Lutris Wine 7.2 and newer or any other compatible Wine build.\n"
@@ -7968,15 +8208,15 @@ msgstr ""
 "Увімкнути підтримку Easy Anti-Cheat у сумісних іграх\n"
 "Потрібен Lutris Wine 7.2 або новіший чи будь-яка інша сумісна збірка Wine.\n"
 
-#: lutris/runners/wine.py:546 lutris/runners/wine.py:561
+#: lutris/runners/wine.py:563 lutris/runners/wine.py:578
 msgid "Virtual Desktop"
 msgstr "Віртуальна стільниця"
 
-#: lutris/runners/wine.py:547
+#: lutris/runners/wine.py:564
 msgid "Windowed (virtual desktop)"
 msgstr "У вікні (віртуальна стільниця)"
 
-#: lutris/runners/wine.py:554
+#: lutris/runners/wine.py:571
 msgid ""
 "Run the whole Windows desktop in a window.\n"
 "Otherwise, run it fullscreen.\n"
@@ -7986,11 +8226,11 @@ msgstr ""
 "Інакше — на весь екран.\n"
 "Це відповідає параметру Wine «Віртуальна стільниця»."
 
-#: lutris/runners/wine.py:562
+#: lutris/runners/wine.py:579
 msgid "Virtual desktop resolution"
 msgstr "Роздільність віртуальної стільниці"
 
-#: lutris/runners/wine.py:570
+#: lutris/runners/wine.py:587
 msgid ""
 "The size of the virtual desktop in pixels.\n"
 "<b>Auto:</b> the same as the screen's current resolution"
@@ -7998,16 +8238,16 @@ msgstr ""
 "Розмір віртуальної стільниці в пікселях.\n"
 "<b>Автоматично:</b> така сама, як поточна роздільність екрана"
 
-#: lutris/runners/wine.py:575 lutris/runners/wine.py:587
-#: lutris/runners/wine.py:588
+#: lutris/runners/wine.py:592 lutris/runners/wine.py:604
+#: lutris/runners/wine.py:605
 msgid "DPI"
 msgstr "DPI"
 
-#: lutris/runners/wine.py:576
+#: lutris/runners/wine.py:593
 msgid "Enable DPI Scaling"
 msgstr "Увімкнути масштабування DPI"
 
-#: lutris/runners/wine.py:581
+#: lutris/runners/wine.py:598
 msgid ""
 "Enables the Windows application's DPI scaling.\n"
 "Otherwise, the Screen Resolution option in 'Wine configuration' controls "
@@ -8016,23 +8256,23 @@ msgstr ""
 "Вмикає масштабування DPI у програмі Windows.\n"
 "Інакше цим керує параметр роздільності екрана в «Налаштуваннях Wine»."
 
-#: lutris/runners/wine.py:593
+#: lutris/runners/wine.py:610
 msgid "The DPI to be used if 'Enable DPI Scaling' is turned on."
 msgstr "Значення DPI, якщо ввімкнено «Увімкнути масштабування DPI»."
 
-#: lutris/runners/wine.py:597
+#: lutris/runners/wine.py:614
 msgid "Mouse Warp Override"
 msgstr "Перевизначення переміщення вказівника миші"
 
-#: lutris/runners/wine.py:600
+#: lutris/runners/wine.py:617
 msgid "Enable"
 msgstr "Увімкнути"
 
-#: lutris/runners/wine.py:602
+#: lutris/runners/wine.py:619
 msgid "Force"
 msgstr "Примусово"
 
-#: lutris/runners/wine.py:607
+#: lutris/runners/wine.py:624
 msgid ""
 "Override the default mouse pointer warping behavior\n"
 "<b>Enable</b>: (Wine default) warp the pointer when the mouse is exclusively "
@@ -8046,11 +8286,11 @@ msgstr ""
 "<b>Вимкнути</b>: ніколи не переміщувати вказівник \n"
 "<b>Примусово</b>: завжди переміщувати вказівник"
 
-#: lutris/runners/wine.py:616
+#: lutris/runners/wine.py:633
 msgid "Audio driver"
 msgstr "Звуковий драйвер"
 
-#: lutris/runners/wine.py:627
+#: lutris/runners/wine.py:644
 msgid ""
 "Which audio backend to use.\n"
 "By default, Wine automatically picks the right one for your system."
@@ -8058,11 +8298,11 @@ msgstr ""
 "Який звуковий драйвер використовувати.\n"
 "Типово Wine автоматично вибирає відповідний для вашої системи."
 
-#: lutris/runners/wine.py:632
+#: lutris/runners/wine.py:649
 msgid "Graphics driver"
 msgstr "Графічний драйвер"
 
-#: lutris/runners/wine.py:643
+#: lutris/runners/wine.py:660
 msgid ""
 "Which graphics backend to use.\n"
 "By default, Wine automatically picks the right one for your system."
@@ -8070,40 +8310,40 @@ msgstr ""
 "Який графічний драйвер використовувати.\n"
 "Типово Wine автоматично вибирає відповідний для вашої системи."
 
-#: lutris/runners/wine.py:649
+#: lutris/runners/wine.py:666
 msgid "DLL overrides"
 msgstr "Перевизначення DLL"
 
-#: lutris/runners/wine.py:650
+#: lutris/runners/wine.py:667
 msgid "Sets WINEDLLOVERRIDES when launching the game."
 msgstr "Задає WINEDLLOVERRIDES під час запуску гри."
 
-#: lutris/runners/wine.py:654
+#: lutris/runners/wine.py:671
 msgid "Output debugging info"
 msgstr "Виводити дані налагодження"
 
-#: lutris/runners/wine.py:659
+#: lutris/runners/wine.py:676
 msgid "Inherit from environment"
 msgstr "Успадкувати із середовища"
 
-#: lutris/runners/wine.py:661
+#: lutris/runners/wine.py:678
 msgid "Full (CAUTION: Will cause MASSIVE slowdown)"
 msgstr "Повністю (УВАГА: ДУЖЕ сповільнить роботу)"
 
-#: lutris/runners/wine.py:664
+#: lutris/runners/wine.py:681
 msgid "Output debugging information in the game log (might affect performance)"
 msgstr ""
 "Виводити дані налагодження в журнал гри (може вплинути на продуктивність)"
 
-#: lutris/runners/wine.py:668
+#: lutris/runners/wine.py:685
 msgid "Show crash dialogs"
 msgstr "Показувати вікна аварійного завершення"
 
-#: lutris/runners/wine.py:676
+#: lutris/runners/wine.py:693
 msgid "Autoconfigure joypads"
 msgstr "Автоматично налаштовувати джойстики"
 
-#: lutris/runners/wine.py:679
+#: lutris/runners/wine.py:696
 msgid ""
 "Automatically disables one of Wine's detected joypad to avoid having 2 "
 "controllers detected"
@@ -8111,44 +8351,44 @@ msgstr ""
 "Автоматично вимикає один із виявлених Wine джойстиків, щоб не було виявлено "
 "2 контролери"
 
-#: lutris/runners/wine.py:714
+#: lutris/runners/wine.py:731
 msgid "Run EXE inside Wine prefix"
 msgstr "Запустити EXE у префіксі Wine"
 
-#: lutris/runners/wine.py:715
+#: lutris/runners/wine.py:732
 msgid "Open Bash terminal"
 msgstr "Відкрити термінал Bash"
 
-#: lutris/runners/wine.py:716
+#: lutris/runners/wine.py:733
 msgid "Open Wine console"
 msgstr "Відкрити консоль Wine"
 
-#: lutris/runners/wine.py:718
+#: lutris/runners/wine.py:735
 msgid "Wine configuration"
 msgstr "Налаштування Wine"
 
-#: lutris/runners/wine.py:719
+#: lutris/runners/wine.py:736
 msgid "Wine registry"
 msgstr "Реєстр Wine"
 
-#: lutris/runners/wine.py:720
+#: lutris/runners/wine.py:737
 msgid "Wine Control Panel"
 msgstr "Панель керування Wine"
 
-#: lutris/runners/wine.py:721
+#: lutris/runners/wine.py:738
 msgid "Wine Task Manager"
 msgstr "Диспетчер завдань Wine"
 
-#: lutris/runners/wine.py:723
+#: lutris/runners/wine.py:740
 msgid "Winetricks"
 msgstr "Winetricks"
 
-#: lutris/runners/wine.py:878 lutris/runners/wine.py:884
+#: lutris/runners/wine.py:895 lutris/runners/wine.py:901
 #, python-format
 msgid "The Wine executable at '%s' is missing."
 msgstr "Виконуваного файла Wine за шляхом «%s» немає."
 
-#: lutris/runners/wine.py:889
+#: lutris/runners/wine.py:906
 #, python-format
 msgid ""
 "Wine version '%s' is not installed. Lutris won't switch this game's Wine "
@@ -8157,40 +8397,40 @@ msgstr ""
 "Версію Wine «%s» не встановлено. Lutris не перемкне префікс Wine цієї гри на "
 "Proton автоматично; виберіть для цієї гри іншу версію Wine."
 
-#: lutris/runners/wine.py:985
+#: lutris/runners/wine.py:1002
 #, python-format
 msgid "Failed to retrieve %s information: %s"
 msgstr "Не вдалося отримати відомості про %s: %s"
 
-#: lutris/runners/wine.py:987
+#: lutris/runners/wine.py:1004
 #, python-format
 msgid "%s has no build for the %s architecture."
 msgstr "%s не має збірки для архітектури %s."
 
-#: lutris/runners/wine.py:998
+#: lutris/runners/wine.py:1015
 #, python-format
 msgid "Failed to retrieve the checksum of %s: %s"
 msgstr "Не вдалося отримати контрольну суму %s: %s"
 
-#: lutris/runners/wine.py:1001
+#: lutris/runners/wine.py:1018
 #, python-format
 msgid "The %s download is corrupt; its checksum does not match."
 msgstr "Завантаження %s пошкоджене: контрольна сума не збігається."
 
-#: lutris/runners/wine.py:1022
+#: lutris/runners/wine.py:1039
 #, python-format
 msgid "The required game '%s' could not be found."
 msgstr "Не вдалося знайти потрібну гру «%s»."
 
-#: lutris/runners/wine.py:1058
+#: lutris/runners/wine.py:1075
 msgid "The runner configuration does not specify a Wine version."
 msgstr "У налаштуваннях запускача не вказано версію Wine."
 
-#: lutris/runners/wine.py:1096
+#: lutris/runners/wine.py:1113
 msgid "Select an EXE or MSI file"
 msgstr "Виберіть файл EXE або MSI"
 
-#: lutris/runners/wine.py:1278
+#: lutris/runners/wine.py:1295
 #, python-format
 msgid ""
 "This game has no Wine prefix to find its client '%s' in; set its Wine prefix."
@@ -8340,12 +8580,12 @@ msgstr ""
 "Завантажує файл налаштувань, створений користувачем. Якщо його вказано, файл "
 "має містити список тек WAD, інакше запуск не вдасться."
 
-#: lutris/runtime.py:125
+#: lutris/runtime.py:130
 #, python-format
 msgid "Updating %s"
 msgstr "Оновлення %s"
 
-#: lutris/runtime.py:128
+#: lutris/runtime.py:133
 #, python-format
 msgid "Updated %s"
 msgstr "Оновлено %s"
@@ -8439,7 +8679,7 @@ msgstr ""
 "Не вдалося визначити посилання для завантаження. Переконайтеся, що ця гра у "
 "вас є."
 
-#: lutris/services/ea_app.py:221
+#: lutris/services/ea_app.py:222
 msgid "EA App"
 msgstr "EA App"
 
@@ -8451,11 +8691,11 @@ msgstr "Epic Games Store"
 msgid "Flathub"
 msgstr "Flathub"
 
-#: lutris/services/flathub.py:82
+#: lutris/services/flathub.py:83
 msgid "No flatpak or flatpak-spawn found"
 msgstr "Не знайдено flatpak або flatpak-spawn"
 
-#: lutris/services/flathub.py:104
+#: lutris/services/flathub.py:115
 msgid ""
 "Flathub is not configured on the system. Visit https://flatpak.org/setup/ "
 "for instructions."
@@ -8575,13 +8815,13 @@ msgstr "Сім'я Steam"
 msgid "Use for displaying every game in the Steam family"
 msgstr "Використовуйте, щоб показати всі ігри сім'ї Steam"
 
-#: lutris/services/steam.py:95
+#: lutris/services/steam.py:97
 msgid ""
 "Unable to find your SteamID in the Steam configuration. Is Steam logged in?"
 msgstr ""
 "Не вдалося знайти ваш SteamID у налаштуваннях Steam. Ви увійшли в Steam?"
 
-#: lutris/services/steam.py:102
+#: lutris/services/steam.py:104
 msgid ""
 "Failed to load games. Check that your Steam profile and your game details "
 "are both set to public during the sync."
@@ -8616,7 +8856,7 @@ msgstr "ZOOM Platform"
 msgid "(c) 2009 Lutris Team"
 msgstr "(c) 2009 Команда Lutris"
 
-#: lutris/startup.py:169
+#: lutris/startup.py:178
 #, python-format
 msgid ""
 "Failed to open database file in %s. Try renaming this file and relaunch "
@@ -8646,13 +8886,29 @@ msgstr "Хорватська"
 msgid "Dutch"
 msgstr "Нідерландська"
 
+#: lutris/sysoptions.py:46
+msgid "English"
+msgstr "Англійська"
+
 #: lutris/sysoptions.py:47
 msgid "Finnish"
 msgstr "Фінська"
 
+#: lutris/sysoptions.py:48
+msgid "French"
+msgstr "Французька"
+
 #: lutris/sysoptions.py:49
 msgid "Georgian"
 msgstr "Грузинська"
+
+#: lutris/sysoptions.py:50
+msgid "German"
+msgstr "Німецька"
+
+#: lutris/sysoptions.py:52
+msgid "Italian"
+msgstr "Італійська"
 
 #: lutris/sysoptions.py:55
 msgid "Portuguese (Brazilian)"
@@ -8666,6 +8922,10 @@ msgstr "Польська"
 msgid "Russian"
 msgstr "Російська"
 
+#: lutris/sysoptions.py:58
+msgid "Spanish"
+msgstr "Іспанська"
+
 #: lutris/sysoptions.py:74 lutris/sysoptions.py:83
 msgid "Off"
 msgstr "Вимкнено"
@@ -8674,15 +8934,15 @@ msgstr "Вимкнено"
 msgid "Primary"
 msgstr "Основний"
 
-#: lutris/sysoptions.py:118
+#: lutris/sysoptions.py:116
 msgid "Default installation folder"
 msgstr "Типова тека встановлення"
 
-#: lutris/sysoptions.py:128
+#: lutris/sysoptions.py:126
 msgid "Disable Lutris Runtime"
 msgstr "Вимкнути середовище виконання Lutris"
 
-#: lutris/sysoptions.py:131
+#: lutris/sysoptions.py:129
 msgid ""
 "The Lutris Runtime loads some libraries before running the game, which can "
 "cause some incompatibilities in some cases. Check this option to disable it."
@@ -8691,11 +8951,11 @@ msgstr ""
 "що іноді може спричиняти несумісність. Позначте цей параметр, щоб вимкнути "
 "його."
 
-#: lutris/sysoptions.py:140
+#: lutris/sysoptions.py:138
 msgid "Prefer system libraries"
 msgstr "Надавати перевагу системним бібліотекам"
 
-#: lutris/sysoptions.py:142
+#: lutris/sysoptions.py:140
 msgid ""
 "When the runtime is enabled, prioritize the system libraries over the "
 "provided ones."
@@ -8703,25 +8963,65 @@ msgstr ""
 "Коли середовище виконання увімкнено, системні бібліотеки матимуть перевагу "
 "над вбудованими."
 
+#: lutris/sysoptions.py:146
+msgid "Runtime"
+msgstr "Середовище виконання"
+
 #: lutris/sysoptions.py:148
-msgid "Use Sniper runtime"
-msgstr "Використовувати середовище Sniper"
+msgid "Automatic"
+msgstr "Автоматично"
 
-#: lutris/sysoptions.py:153
+#: lutris/sysoptions.py:149
+msgid "None (run on the host system)"
+msgstr "Немає (запускати безпосередньо в системі)"
+
+#: lutris/sysoptions.py:150
+msgid "Steam Linux Runtime 1.0 (scout)"
+msgstr "Steam Linux Runtime 1.0 (scout)"
+
+#: lutris/sysoptions.py:151
+msgid "Steam Linux Runtime 3.0 (sniper)"
+msgstr "Steam Linux Runtime 3.0 (sniper)"
+
+#: lutris/sysoptions.py:152
+msgid "Steam Linux Runtime 4.0"
+msgstr "Steam Linux Runtime 4.0"
+
+#: lutris/sysoptions.py:158
 msgid ""
-"Run the game inside the Steam Sniper runtime (pressure-vessel container). "
-"This replaces the Lutris runtime with Valve's curated library set. Requires "
-"umu-launcher or Steam to be installed."
+"Run the game inside a Steam Linux Runtime container, which provides the "
+"libraries games expect instead of relying on the ones of your system. Scout "
+"suits older games, including 32-bit ones. Automatic uses the runtime the "
+"runner was built for."
 msgstr ""
-"Запускати гру в середовищі виконання Steam Sniper (контейнер pressure-"
-"vessel). Воно замінює середовище виконання Lutris на набір бібліотек від "
-"Valve. Потрібен встановлений umu-launcher або Steam."
+"Запускати гру в контейнері Steam Linux Runtime, який надає потрібні іграм "
+"бібліотеки замість бібліотек вашої системи. Scout підходить для старіших "
+"ігор, зокрема 32-бітних. У режимі «Автоматично» використовується середовище, "
+"для якого зібрано запускач."
 
-#: lutris/sysoptions.py:162
+#: lutris/sysoptions.py:168
+msgid "Additional libraries"
+msgstr "Додаткові бібліотеки"
+
+#: lutris/sysoptions.py:169
+msgid "Architectures"
+msgstr "Архітектури"
+
+#: lutris/sysoptions.py:173
+msgid ""
+"Libraries the game needs that the runtime doesn't provide. Lutris downloads "
+"them and makes them available to the game. Give the name the game asks for, "
+"like libpng12.so.0, and the architectures needed: i386, x86_64 or aarch64."
+msgstr ""
+"Бібліотеки, які потрібні грі, але яких немає в середовищі виконання. Lutris "
+"завантажить їх і зробить доступними для гри. Вкажіть назву, яку запитує гра, "
+"наприклад libpng12.so.0, і потрібні архітектури: i386, x86_64 або aarch64."
+
+#: lutris/sysoptions.py:182
 msgid "Cloud save sync"
 msgstr "Синхронізація хмарних збережень"
 
-#: lutris/sysoptions.py:166
+#: lutris/sysoptions.py:186
 msgid ""
 "Automatically synchronize cloud saves for services that support it "
 "(currently GOG)."
@@ -8729,35 +9029,35 @@ msgstr ""
 "Автоматично синхронізувати хмарні збереження для сервісів, що це підтримують "
 "(наразі GOG)."
 
-#: lutris/sysoptions.py:169 lutris/sysoptions.py:179 lutris/sysoptions.py:188
-#: lutris/sysoptions.py:202 lutris/sysoptions.py:213 lutris/sysoptions.py:223
-#: lutris/sysoptions.py:238 lutris/sysoptions.py:254
+#: lutris/sysoptions.py:189 lutris/sysoptions.py:199 lutris/sysoptions.py:208
+#: lutris/sysoptions.py:222 lutris/sysoptions.py:233 lutris/sysoptions.py:242
+#: lutris/sysoptions.py:257 lutris/sysoptions.py:273
 msgid "Display"
 msgstr "Дисплей"
 
-#: lutris/sysoptions.py:172
+#: lutris/sysoptions.py:192
 msgid "GPU"
 msgstr "Відеокарта"
 
-#: lutris/sysoptions.py:176
+#: lutris/sysoptions.py:196
 msgid "GPU to use to run games"
 msgstr "Відеокарта для запуску ігор"
 
-#: lutris/sysoptions.py:182
+#: lutris/sysoptions.py:202
 msgid "FPS counter (MangoHud)"
 msgstr "Лічильник FPS (MangoHud)"
 
-#: lutris/sysoptions.py:185
+#: lutris/sysoptions.py:205
 msgid ""
 "Display the game's FPS + other information. Requires MangoHud to be "
 "installed."
 msgstr "Показувати FPS гри та інші відомості. Потрібен встановлений MangoHud."
 
-#: lutris/sysoptions.py:191
+#: lutris/sysoptions.py:211
 msgid "Restore resolution on game exit"
 msgstr "Відновлювати роздільність після виходу з гри"
 
-#: lutris/sysoptions.py:196
+#: lutris/sysoptions.py:216
 msgid ""
 "Some games don't restore your screen resolution when \n"
 "closed or when they crash. This is when this option comes \n"
@@ -8767,11 +9067,11 @@ msgstr ""
 "закрито або коли вони аварійно завершуються. Саме тоді цей \n"
 "параметр і стане в пригоді."
 
-#: lutris/sysoptions.py:204
+#: lutris/sysoptions.py:224
 msgid "Disable desktop effects"
 msgstr "Вимкнути ефекти стільниці"
 
-#: lutris/sysoptions.py:210
+#: lutris/sysoptions.py:230
 msgid ""
 "Disable desktop effects while game is running, reducing stuttering and "
 "increasing performance"
@@ -8779,19 +9079,19 @@ msgstr ""
 "Вимикати ефекти стільниці під час гри, щоб зменшити смикання й підвищити "
 "продуктивність"
 
-#: lutris/sysoptions.py:215
+#: lutris/sysoptions.py:235
 msgid "Prevent sleep"
 msgstr "Запобігати присиплянню"
 
-#: lutris/sysoptions.py:220
+#: lutris/sysoptions.py:239
 msgid "Prevents the computer from suspending when a game is running."
 msgstr "Не дає комп'ютеру присипляти, поки запущено гру."
 
-#: lutris/sysoptions.py:226
+#: lutris/sysoptions.py:245
 msgid "SDL 1.2 Fullscreen Monitor"
 msgstr "Монітор для повноекранного режиму SDL 1.2"
 
-#: lutris/sysoptions.py:232
+#: lutris/sysoptions.py:251
 msgid ""
 "Hint SDL 1.2 games to use a specific monitor when going fullscreen by "
 "setting the SDL_VIDEO_FULLSCREEN environment variable"
@@ -8799,11 +9099,11 @@ msgstr ""
 "Підказати іграм SDL 1.2, який монітор використовувати в повноекранному "
 "режимі, задавши змінну середовища SDL_VIDEO_FULLSCREEN"
 
-#: lutris/sysoptions.py:241
+#: lutris/sysoptions.py:260
 msgid "Turn off monitors except"
 msgstr "Вимкнути всі монітори, крім"
 
-#: lutris/sysoptions.py:247
+#: lutris/sysoptions.py:266
 msgid ""
 "Only keep the selected screen active while the game is running. \n"
 "This is useful if you have a dual-screen setup, and are \n"
@@ -8813,19 +9113,19 @@ msgstr ""
 "Це корисно, якщо у вас два екрани і є \n"
 "проблеми з показом гри в повноекранному режимі."
 
-#: lutris/sysoptions.py:257
+#: lutris/sysoptions.py:276
 msgid "Switch resolution to"
 msgstr "Змінити роздільність на"
 
-#: lutris/sysoptions.py:262
+#: lutris/sysoptions.py:281
 msgid "Switch to this screen resolution while the game is running."
 msgstr "Перемикатися на цю роздільність екрана під час гри."
 
-#: lutris/sysoptions.py:268
+#: lutris/sysoptions.py:287
 msgid "Enable Gamescope"
 msgstr "Увімкнути Gamescope"
 
-#: lutris/sysoptions.py:271
+#: lutris/sysoptions.py:290
 msgid ""
 "Use gamescope to draw the game window isolated from your desktop.\n"
 "Toggle fullscreen: Super + F"
@@ -8833,7 +9133,7 @@ msgstr ""
 "Використовувати gamescope, щоб показувати вікно гри окремо від стільниці.\n"
 "Перемкнути повноекранний режим: Super + F"
 
-#: lutris/sysoptions.py:282
+#: lutris/sysoptions.py:301
 msgid ""
 "Enable HDR for games that support it.\n"
 "Requires Plasma 6 and VK_hdr_layer."
@@ -8841,11 +9141,11 @@ msgstr ""
 "Увімкнути HDR для ігор, що його підтримують.\n"
 "Потрібні Plasma 6 і VK_hdr_layer."
 
-#: lutris/sysoptions.py:288
+#: lutris/sysoptions.py:307
 msgid "Relative Mouse Mode"
 msgstr "Відносний режим миші"
 
-#: lutris/sysoptions.py:294
+#: lutris/sysoptions.py:313
 msgid ""
 "Always use relative mouse mode instead of flipping\n"
 "dependent on cursor visibility\n"
@@ -8855,11 +9155,11 @@ msgstr ""
 "залежно від видимості курсора\n"
 "Може допомогти в іграх, де камера гравця дивиться в підлогу"
 
-#: lutris/sysoptions.py:303
+#: lutris/sysoptions.py:322
 msgid "Output Resolution"
 msgstr "Вихідна роздільність"
 
-#: lutris/sysoptions.py:310
+#: lutris/sysoptions.py:329
 msgid ""
 "Set the resolution used by gamescope.\n"
 "Resizing the gamescope window will update these settings.\n"
@@ -8874,11 +9174,11 @@ msgstr ""
 "\n"
 "<b>Власна роздільність:</b> (ширина)x(висота)"
 
-#: lutris/sysoptions.py:321
+#: lutris/sysoptions.py:340
 msgid "Game Resolution"
 msgstr "Роздільність гри"
 
-#: lutris/sysoptions.py:327
+#: lutris/sysoptions.py:346
 msgid ""
 "Set the maximum resolution used by the game.\n"
 "<b>Auto:</b> the same as the output resolution\n"
@@ -8890,19 +9190,19 @@ msgstr ""
 "\n"
 "<b>Власна роздільність:</b> (ширина)x(висота)"
 
-#: lutris/sysoptions.py:336
+#: lutris/sysoptions.py:355
 msgid "Window Mode"
 msgstr "Режим вікна"
 
-#: lutris/sysoptions.py:340
+#: lutris/sysoptions.py:359
 msgid "Windowed"
 msgstr "У вікні"
 
-#: lutris/sysoptions.py:341
+#: lutris/sysoptions.py:360
 msgid "Borderless"
 msgstr "Без рамки"
 
-#: lutris/sysoptions.py:346
+#: lutris/sysoptions.py:365
 msgid ""
 "Run gamescope in fullscreen, windowed or borderless mode\n"
 "Toggle fullscreen : Super + F"
@@ -8910,11 +9210,11 @@ msgstr ""
 "Запускати gamescope у повноекранному режимі, у вікні або без рамки\n"
 "Перемкнути повноекранний режим: Super + F"
 
-#: lutris/sysoptions.py:351
+#: lutris/sysoptions.py:370
 msgid "FSR Level"
 msgstr "Рівень FSR"
 
-#: lutris/sysoptions.py:357
+#: lutris/sysoptions.py:376
 msgid ""
 "Use AMD FidelityFX™ Super Resolution 1.0 for upscaling.\n"
 "Upscaler sharpness from 0 (max) to 20 (min)."
@@ -8922,19 +9222,19 @@ msgstr ""
 "Використовувати AMD FidelityFX™ Super Resolution 1.0 для масштабування.\n"
 "Різкість масштабування від 0 (макс.) до 20 (мін.)."
 
-#: lutris/sysoptions.py:363
+#: lutris/sysoptions.py:382
 msgid "Framerate Limiter"
 msgstr "Обмеження частоти кадрів"
 
-#: lutris/sysoptions.py:368
+#: lutris/sysoptions.py:387
 msgid "Set a frame-rate limit for gamescope specified in frames per second."
 msgstr "Задати для gamescope обмеження частоти кадрів у кадрах за секунду."
 
-#: lutris/sysoptions.py:373
+#: lutris/sysoptions.py:392
 msgid "Custom Settings"
 msgstr "Власні налаштування"
 
-#: lutris/sysoptions.py:379
+#: lutris/sysoptions.py:398
 msgid ""
 "Set additional flags for gamescope (if available).\n"
 "See 'gamescope --help' for a full list of options."
@@ -8942,19 +9242,19 @@ msgstr ""
 "Задати додаткові прапорці для gamescope (якщо доступно).\n"
 "Повний список параметрів див. у «gamescope --help»."
 
-#: lutris/sysoptions.py:386
+#: lutris/sysoptions.py:405
 msgid "Restrict number of cores used"
 msgstr "Обмежити кількість ядер"
 
-#: lutris/sysoptions.py:388
+#: lutris/sysoptions.py:407
 msgid "Restrict the game to a maximum number of CPU cores."
 msgstr "Обмежити гру максимальною кількістю ядер процесора."
 
-#: lutris/sysoptions.py:394
+#: lutris/sysoptions.py:413
 msgid "Restrict number of cores to"
 msgstr "Обмежити кількість ядер до"
 
-#: lutris/sysoptions.py:397
+#: lutris/sysoptions.py:416
 msgid ""
 "Maximum number of CPU cores to be used, if 'Restrict number of cores used' "
 "is turned on."
@@ -8962,19 +9262,19 @@ msgstr ""
 "Максимальна кількість ядер процесора, якщо ввімкнено «Обмежити кількість "
 "ядер»."
 
-#: lutris/sysoptions.py:405
+#: lutris/sysoptions.py:424
 msgid "Enable Feral GameMode"
 msgstr "Увімкнути Feral GameMode"
 
-#: lutris/sysoptions.py:406
+#: lutris/sysoptions.py:425
 msgid "Request a set of optimisations be temporarily applied to the host OS"
 msgstr "Тимчасово застосовувати до системи набір оптимізацій"
 
-#: lutris/sysoptions.py:412
+#: lutris/sysoptions.py:431
 msgid "Reduce PulseAudio latency"
 msgstr "Зменшити затримку PulseAudio"
 
-#: lutris/sysoptions.py:416
+#: lutris/sysoptions.py:435
 msgid ""
 "Set the environment variable PULSE_LATENCY_MSEC=60 to improve audio quality "
 "on some games"
@@ -8982,31 +9282,31 @@ msgstr ""
 "Задати змінну середовища PULSE_LATENCY_MSEC=60, щоб покращити якість звуку в "
 "деяких іграх"
 
-#: lutris/sysoptions.py:419 lutris/sysoptions.py:429 lutris/sysoptions.py:437
+#: lutris/sysoptions.py:438 lutris/sysoptions.py:448 lutris/sysoptions.py:456
 msgid "Input"
 msgstr "Введення"
 
-#: lutris/sysoptions.py:422
+#: lutris/sysoptions.py:441
 msgid "Switch to US keyboard layout"
 msgstr "Перемикатися на розкладку клавіатури US"
 
-#: lutris/sysoptions.py:426
+#: lutris/sysoptions.py:445
 msgid "Switch to US keyboard QWERTY layout while game is running"
 msgstr "Перемикатися на розкладку клавіатури US QWERTY під час гри"
 
-#: lutris/sysoptions.py:432
+#: lutris/sysoptions.py:451
 msgid "AntiMicroX Profile"
 msgstr "Профіль AntiMicroX"
 
-#: lutris/sysoptions.py:434
+#: lutris/sysoptions.py:453
 msgid "Path to an AntiMicroX profile file"
 msgstr "Шлях до файла профілю AntiMicroX"
 
-#: lutris/sysoptions.py:440
+#: lutris/sysoptions.py:459
 msgid "SDL2 gamepad mapping"
 msgstr "Прив'язка геймпада SDL2"
 
-#: lutris/sysoptions.py:443
+#: lutris/sysoptions.py:462
 msgid ""
 "SDL_GAMECONTROLLERCONFIG mapping string or path to a custom "
 "gamecontrollerdb.txt file containing mappings."
@@ -9014,15 +9314,15 @@ msgstr ""
 "Рядок прив'язки SDL_GAMECONTROLLERCONFIG або шлях до власного файла "
 "gamecontrollerdb.txt із прив'язками."
 
-#: lutris/sysoptions.py:447 lutris/sysoptions.py:459
+#: lutris/sysoptions.py:466 lutris/sysoptions.py:478
 msgid "Text based games"
 msgstr "Текстові ігри"
 
-#: lutris/sysoptions.py:449
+#: lutris/sysoptions.py:468
 msgid "CLI mode"
 msgstr "Режим командного рядка"
 
-#: lutris/sysoptions.py:454
+#: lutris/sysoptions.py:473
 msgid ""
 "Enable a terminal for text-based games. Only useful for ASCII based games. "
 "May cause issues with graphical games."
@@ -9030,11 +9330,11 @@ msgstr ""
 "Увімкнути термінал для текстових ігор. Корисно лише для ігор на основі "
 "ASCII. Може спричиняти проблеми з графічними іграми."
 
-#: lutris/sysoptions.py:461
+#: lutris/sysoptions.py:480
 msgid "Text based games emulator"
 msgstr "Емулятор термінала для текстових ігор"
 
-#: lutris/sysoptions.py:467
+#: lutris/sysoptions.py:486
 msgid ""
 "The terminal emulator used with the CLI mode. Choose from the list of "
 "detected terminal apps or enter the terminal's command or path."
@@ -9042,22 +9342,22 @@ msgstr ""
 "Емулятор термінала для режиму командного рядка. Виберіть зі списку знайдених "
 "терміналів або введіть команду чи шлях до термінала."
 
-#: lutris/sysoptions.py:473 lutris/sysoptions.py:480 lutris/sysoptions.py:490
-#: lutris/sysoptions.py:498 lutris/sysoptions.py:506 lutris/sysoptions.py:514
-#: lutris/sysoptions.py:524 lutris/sysoptions.py:532 lutris/sysoptions.py:545
-#: lutris/sysoptions.py:559
+#: lutris/sysoptions.py:492 lutris/sysoptions.py:500 lutris/sysoptions.py:510
+#: lutris/sysoptions.py:518 lutris/sysoptions.py:526 lutris/sysoptions.py:534
+#: lutris/sysoptions.py:544 lutris/sysoptions.py:552 lutris/sysoptions.py:565
+#: lutris/sysoptions.py:579
 msgid "Game execution"
 msgstr "Виконання гри"
 
-#: lutris/sysoptions.py:477
+#: lutris/sysoptions.py:496
 msgid "Environment variables loaded at run time"
 msgstr "Змінні середовища, що завантажуються під час запуску"
 
-#: lutris/sysoptions.py:483
+#: lutris/sysoptions.py:503
 msgid "Locale"
 msgstr "Локаль"
 
-#: lutris/sysoptions.py:487
+#: lutris/sysoptions.py:507
 msgid ""
 "Can be used to force certain locale for an app. Fixes encoding issues in "
 "legacy software."
@@ -9065,52 +9365,52 @@ msgstr ""
 "Дає змогу примусово задати локаль для програми. Виправляє проблеми з "
 "кодуванням у старих програмах."
 
-#: lutris/sysoptions.py:493
+#: lutris/sysoptions.py:513
 msgid "Command prefix"
 msgstr "Префікс команди"
 
-#: lutris/sysoptions.py:495
+#: lutris/sysoptions.py:515
 msgid ""
 "Command line instructions to add in front of the game's execution command."
 msgstr "Команди, які буде додано перед командою запуску гри."
 
-#: lutris/sysoptions.py:501
+#: lutris/sysoptions.py:521
 msgid "Manual script"
 msgstr "Скрипт вручну"
 
-#: lutris/sysoptions.py:503
+#: lutris/sysoptions.py:523
 msgid "Script to execute from the game's contextual menu"
 msgstr "Скрипт, що виконується з контекстного меню гри"
 
-#: lutris/sysoptions.py:509
+#: lutris/sysoptions.py:529
 msgid "Pre-launch script"
 msgstr "Скрипт перед запуском"
 
-#: lutris/sysoptions.py:511
+#: lutris/sysoptions.py:531
 msgid "Script to execute before the game starts"
 msgstr "Скрипт, що виконується перед запуском гри"
 
-#: lutris/sysoptions.py:517
+#: lutris/sysoptions.py:537
 msgid "Wait for pre-launch script completion"
 msgstr "Чекати завершення скрипту перед запуском"
 
-#: lutris/sysoptions.py:521
+#: lutris/sysoptions.py:541
 msgid "Run the game only once the pre-launch script has exited"
 msgstr "Запускати гру лише після завершення скрипту перед запуском"
 
-#: lutris/sysoptions.py:527
+#: lutris/sysoptions.py:547
 msgid "Post-exit script"
 msgstr "Скрипт після виходу"
 
-#: lutris/sysoptions.py:529
+#: lutris/sysoptions.py:549
 msgid "Script to execute when the game exits"
 msgstr "Скрипт, що виконується після виходу з гри"
 
-#: lutris/sysoptions.py:535
+#: lutris/sysoptions.py:555
 msgid "Include processes"
 msgstr "Включати процеси"
 
-#: lutris/sysoptions.py:538
+#: lutris/sysoptions.py:558
 msgid ""
 "What processes to include in process monitoring. This is to override the "
 "built-in exclude list.\n"
@@ -9121,11 +9421,11 @@ msgstr ""
 "список винятків.\n"
 "Список через пробіл; процеси з пробілами в назві можна взяти в лапки."
 
-#: lutris/sysoptions.py:548
+#: lutris/sysoptions.py:568
 msgid "Exclude processes"
 msgstr "Виключати процеси"
 
-#: lutris/sysoptions.py:551
+#: lutris/sysoptions.py:571
 msgid ""
 "What processes to exclude in process monitoring. For example background "
 "processes that stick around after the game has been closed.\n"
@@ -9136,11 +9436,11 @@ msgstr ""
 "що залишаються після закриття гри.\n"
 "Список через пробіл; процеси з пробілами в назві можна взяти в лапки."
 
-#: lutris/sysoptions.py:562
+#: lutris/sysoptions.py:582
 msgid "Killswitch file"
 msgstr "Файл аварійної зупинки"
 
-#: lutris/sysoptions.py:565
+#: lutris/sysoptions.py:585
 msgid ""
 "Path to a file which will stop the game when deleted \n"
 "(usually /dev/input/js0 to stop the game on joystick unplugging)"
@@ -9152,7 +9452,7 @@ msgstr ""
 msgid "Flatpak is not installed"
 msgstr "Flatpak не встановлено"
 
-#: lutris/util/linux.py:641
+#: lutris/util/linux.py:643
 msgid "No terminal emulator could be detected."
 msgstr "Не вдалося знайти емулятор термінала."
 
@@ -9181,100 +9481,103 @@ msgstr "Ще не грали"
 
 #. This function works out how many hours are meant by some
 #. number of some unit.
-#: lutris/util/strings.py:210 lutris/util/strings.py:275
+#.
+#. Case folding can be needed after localization, where it's not
+#. equilavant to .lower().
+#: lutris/util/strings.py:210 lutris/util/strings.py:286
 msgid "hour"
 msgstr "год"
 
-#: lutris/util/strings.py:210 lutris/util/strings.py:275
+#: lutris/util/strings.py:210 lutris/util/strings.py:286
 msgid "hours"
 msgstr "год"
 
-#: lutris/util/strings.py:212 lutris/util/strings.py:276
+#: lutris/util/strings.py:212 lutris/util/strings.py:287
 msgid "minute"
 msgstr "хв"
 
-#: lutris/util/strings.py:212 lutris/util/strings.py:276
+#: lutris/util/strings.py:212 lutris/util/strings.py:287
 msgid "minutes"
 msgstr "хв"
 
-#: lutris/util/strings.py:219 lutris/util/strings.py:304
+#: lutris/util/strings.py:219 lutris/util/strings.py:315
 msgid "Less than a minute"
 msgstr "Менше хвилини"
 
-#: lutris/util/strings.py:277
+#: lutris/util/strings.py:288
 msgid "day"
 msgstr "день"
 
-#: lutris/util/strings.py:277
+#: lutris/util/strings.py:288
 msgid "days"
 msgstr "днів"
 
-#: lutris/util/strings.py:278
+#: lutris/util/strings.py:289
 msgid "week"
 msgstr "тиждень"
 
-#: lutris/util/strings.py:278
+#: lutris/util/strings.py:289
 msgid "weeks"
 msgstr "тижнів"
 
-#: lutris/util/strings.py:279
+#: lutris/util/strings.py:290
 msgid "month"
 msgstr "місяць"
 
-#: lutris/util/strings.py:279
+#: lutris/util/strings.py:290
 msgid "months"
 msgstr "місяців"
 
-#: lutris/util/strings.py:280
+#: lutris/util/strings.py:291
 msgid "year"
 msgstr "рік"
 
-#: lutris/util/strings.py:280
+#: lutris/util/strings.py:291
 msgid "years"
 msgstr "років"
 
-#: lutris/util/strings.py:310
+#: lutris/util/strings.py:321
 #, python-format
 msgid "'%s' is not a valid playtime."
 msgstr "«%s» — неприпустимий час у грі."
 
-#: lutris/util/strings.py:417
+#: lutris/util/strings.py:428
 msgid "in the future"
 msgstr "у майбутньому"
 
-#: lutris/util/strings.py:419
+#: lutris/util/strings.py:430
 msgid "just now"
 msgstr "щойно"
 
-#: lutris/util/strings.py:428
+#: lutris/util/strings.py:439
 #, python-format
 msgid "%d days"
 msgstr "%d дн."
 
-#: lutris/util/strings.py:432
+#: lutris/util/strings.py:443
 #, python-format
 msgid "%d hours"
 msgstr "%d год"
 
-#: lutris/util/strings.py:437
+#: lutris/util/strings.py:448
 #, python-format
 msgid "%d minutes"
 msgstr "%d хв"
 
-#: lutris/util/strings.py:439
+#: lutris/util/strings.py:450
 msgid "1 minute"
 msgstr "1 хв"
 
-#: lutris/util/strings.py:443
+#: lutris/util/strings.py:454
 #, python-format
 msgid "%d seconds"
 msgstr "%d с"
 
-#: lutris/util/strings.py:445
+#: lutris/util/strings.py:456
 msgid "1 second"
 msgstr "1 с"
 
-#: lutris/util/strings.py:447
+#: lutris/util/strings.py:458
 msgid "ago"
 msgstr "тому"
 
@@ -9327,6 +9630,6 @@ msgstr ""
 "У версії Proton «%s» бракує виконуваного файла wine, тому її не можна "
 "використовувати."
 
-#: lutris/util/wine/wine.py:259
+#: lutris/util/wine/wine.py:260
 msgid "The Wine version must be specified."
 msgstr "Потрібно вказати версію Wine."
