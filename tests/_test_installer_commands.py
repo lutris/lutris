@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import yaml
 
-from lutris.installer.commands import normalize_accepted_return_code
+from lutris.installer.commands import get_scummvm_game_config, normalize_accepted_return_code
 from lutris.installer.errors import ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
 from lutris.util.strings import split_arguments
@@ -383,3 +383,35 @@ class TestCheckPathWithinTarget(TestCase):
         self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
         self.check("/home/user/.local/share/other-game", is_directory=True)
         self.assertEqual(self.delegate.prompt_for_external_path.call_count, 2)
+
+
+class TestScummvmGameConfig(TestCase):
+    """GOG ScummVM games are run with the ScummVM runner, using GOG's configuration."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.install_path = os.path.join(self.tmp.name, "Some Game")
+
+    def get_config(self, arguments):
+        gog_config = {
+            "playTasks": [
+                {"category": "document", "path": "Manual.pdf"},
+                {"category": "game", "path": "ScummVM\\scummvm.exe", "arguments": arguments},
+            ]
+        }
+        return get_scummvm_game_config(gog_config, self.install_path)
+
+    def test_gog_configuration_is_left_out(self):
+        game_config = self.get_config('--fullscreen -c "..\\atlantis.ini" atlantis')
+        self.assertEqual(game_config["game_id"], "atlantis")
+        self.assertEqual(game_config["path"], self.install_path)
+        self.assertEqual(split_arguments(game_config["args"]), ["--fullscreen"])
+
+    def test_other_arguments_are_kept(self):
+        game_config = self.get_config("--subtitles sq5")
+        self.assertEqual(game_config["game_id"], "sq5")
+        self.assertEqual(split_arguments(game_config["args"]), ["--subtitles"])
+
+    def test_no_game_task_gives_no_configuration(self):
+        self.assertIsNone(get_scummvm_game_config({"playTasks": []}, self.install_path))

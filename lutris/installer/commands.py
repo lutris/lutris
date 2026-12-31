@@ -24,6 +24,7 @@ from lutris.util.gog import apply_gog_config, find_gog_config_dir, find_installe
 from lutris.util.gogdl import clear_stale_manifest, get_setup_commands, run_gogdl
 from lutris.util.jobs import schedule_repeating_at_idle
 from lutris.util.log import logger
+from lutris.util.strings import split_arguments
 from lutris.util.wine.wine import detect_arch, get_default_wine_version, get_wine_path_for_version
 
 
@@ -629,12 +630,7 @@ class CommandsMixin:
         """Return a ScummVM configuration from the GOG config files"""
         with open(gog_config_path, encoding="utf-8") as gog_config_file:
             gog_config = json.loads(gog_config_file.read())
-        game_tasks = [task for task in gog_config["playTasks"] if task["category"] == "game"]
-        arguments = game_tasks[0]["arguments"]
-        game_id = arguments.split()[-1]
-        arguments = " ".join(arguments.split()[:-1])
-        base_dir = os.path.dirname(gog_config_path)
-        return {"game_id": game_id, "path": base_dir, "args": arguments}
+        return get_scummvm_game_config(gog_config, os.path.dirname(gog_config_path))
 
     def autosetup_gog_game(self, file_id, silent=False):
         """Automatically guess the best way to install a GOG game by inspecting its contents.
@@ -1078,22 +1074,9 @@ class CommandsMixin:
 
     def _configure_scummvm_from_depot(self, install_path, gog_config):
         """Configure a ScummVM game from depot download using playTasks args."""
-        game_task = next(
-            (t for t in gog_config.get("playTasks", []) if t.get("category") == "game"),
-            None,
-        )
-        if not game_task:
-            return
-        arguments = game_task.get("arguments", "")
-        parts = arguments.split()
-        if parts:
-            game_id = parts[-1]
-            args = " ".join(parts[:-1])
-            self.installer.script["game"] = {
-                "game_id": game_id,
-                "path": install_path,
-                "args": args,
-            }
+        game_config = get_scummvm_game_config(gog_config, install_path)
+        if game_config:
+            self.installer.script["game"] = game_config
             self.installer.runner = "scummvm"
 
     def install_or_extract(self, file_id):
@@ -1188,3 +1171,21 @@ class CommandsMixin:
                     cmd=command_name, path=path
                 )
             )
+
+
+def get_scummvm_game_config(gog_config: dict, install_path: str) -> dict | None:
+    """Return the ScummVM game configuration for a GOG game installed in install_path,
+    from the arguments of its game playTask, or None if it has none."""
+    game_task = next((t for t in gog_config.get("playTasks", []) if t.get("category") == "game"), None)
+    if not game_task:
+        return None
+    arguments = split_arguments(game_task.get("arguments", ""))
+    if not arguments:
+        return None
+    game_id = arguments.pop()
+    # GOG's ScummVM configuration can't be used: its targets have no engine ID and no
+    # path, which ScummVM needs to work out the engine. The runner finds it instead.
+    if "-c" in arguments:
+        index = arguments.index("-c")
+        del arguments[index : index + 2]
+    return {"game_id": game_id, "path": install_path, "args": shlex.join(arguments)}
