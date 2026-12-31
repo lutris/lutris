@@ -320,9 +320,16 @@ class UbisoftParser(object):
     def parse_games(self, configuration_data):
         self.configuration_raw = configuration_data
         for game in self._iter_configuration_items():
-            yaml_object = self._parse_configuration_item(game)
-            if yaml_object:
-                yield self._parse_game(yaml_object, game["install_id"], game["launch_id"])
+            try:
+                yaml_object = self._parse_configuration_item(game)
+                if not yaml_object:
+                    continue
+                parsed_game = self._parse_game(yaml_object, game["install_id"], game["launch_id"])
+            except Exception as ex:
+                # One game we can't read should not hide all the others
+                log.exception("Skipping unreadable Ubisoft game %s: %s", game["install_id"], ex)
+                continue
+            yield parsed_game
 
     def get_owned_local_games(self, ownership_data):
         self.ownership_raw = ownership_data
