@@ -866,21 +866,31 @@ class CommandsMixin:
         else:
             game_path = install_path
 
-        self._apply_gogdl_post_install(game_path, platform)
-
         # Updates and repairs don't repeat the setup, as it can overwrite the
-        # player's files with the defaults.
-        if command == "download" and platform == "windows" and self.installer.runner == "wine":
+        # player's files with the defaults. The setup comes first, as it can put
+        # the files the game is run with in place; GOG's DOS games get DOSBox this way.
+        if command == "download" and platform == "windows":
             self._run_gogdl_game_setup(game_id, game_path, dlcs if preserve_manifest else None)
+
+        self._apply_gogdl_post_install(game_path, platform)
         logger.info("GOG depot download completed for %s", game_id)
 
     def _run_gogdl_game_setup(self, game_id, install_path, dlcs):
         """Run GOG's setup for what was just downloaded: the DLCs given by a comma
-        separated string, or everything installed if that's not what 'dlcs' is."""
+        separated string, or everything installed if that's not what 'dlcs' is.
+        Without Wine, only the support files GOG's setup copies into the game's
+        directory are put there."""
         game_path = find_gog_config_dir(install_path)
         if not game_path:
             return
         product_ids = set(dlcs.split(",")) if isinstance(dlcs, str) else find_installed_product_ids(game_path)
+
+        if self.installer.runner != "wine":
+            for product_id in sorted(product_ids):
+                support_path = os.path.join(game_path, "gog-support", product_id, "app")
+                if os.path.isdir(support_path):
+                    system.merge_folders(support_path, game_path)
+            return
 
         self.interpreter_ui_delegate.report_status(_("Running GOG game setup..."))
         try:

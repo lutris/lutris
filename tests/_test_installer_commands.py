@@ -282,10 +282,24 @@ class TestGogdlSetupPath(TestCase):
             self.interpreter.gogdl_setup({"game_id": "1", "command": command})
         self.get_setup_commands.assert_not_called()
 
-    def test_setup_is_only_for_wine(self):
-        self.post_install.side_effect = lambda *_args: setattr(self.interpreter.installer, "runner", "dosbox")
+    def test_setup_comes_before_the_configuration(self):
+        # GOG's setup can put the game's executable in place
+        self.task.side_effect = lambda _task: self.post_install.assert_not_called()
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.task.assert_called_once()
+        self.post_install.assert_called_once()
+
+    def test_without_wine_only_the_support_files_are_copied(self):
+        self.interpreter.installer.runner = "dosbox"
+        support_path = os.path.join(self.game_dir, "gog-support", "1", "app", "DOSBOX")
+        os.makedirs(support_path)
+        open(os.path.join(support_path, "dosbox.exe"), "w", encoding="utf-8").close()
+        self.post_install.side_effect = lambda game_path, _platform: self.assertTrue(
+            os.path.isfile(os.path.join(game_path, "DOSBOX", "dosbox.exe"))
+        )
         self.interpreter.gogdl_setup({"game_id": "1"})
         self.get_setup_commands.assert_not_called()
+        self.post_install.assert_called_once()
 
     def test_setup_failure_does_not_fail_the_install(self):
         self.get_setup_commands.side_effect = RuntimeError("no interpreter")
