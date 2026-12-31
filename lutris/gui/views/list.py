@@ -5,7 +5,7 @@ from gettext import gettext as _
 from gi.repository import GObject, Gtk, Pango
 
 from lutris import settings
-from lutris.gui.views.base import GameView
+from lutris.gui.views.base import CoverCell, GameView
 from lutris.gui.widgets.game_cover import GameCoverWidget
 
 
@@ -69,7 +69,7 @@ class GameListView(Gtk.ColumnView, GameView):  # type:ignore[misc]
     def _build_columns(self):
         if settings.SHOW_MEDIA:
             size = self.game_store.service_media.size
-            image_column = Gtk.ColumnViewColumn.new("", self._make_image_factory())
+            image_column = Gtk.ColumnViewColumn.new("", self.make_cover_factory(self._create_image_cell))
             image_column.set_fixed_width(size[0])
             image_column.set_resizable(False)
             self.append_column(image_column)
@@ -198,31 +198,17 @@ class GameListView(Gtk.ColumnView, GameView):  # type:ignore[misc]
         factory.connect("unbind", on_unbind)
         return factory
 
-    def _make_image_factory(self) -> Gtk.SignalListItemFactory:
-        factory = Gtk.SignalListItemFactory()
-
-        def on_setup(_factory, list_item):
-            cover = GameCoverWidget()
-            cover.set_halign(Gtk.Align.CENTER)
-            cover.set_valign(Gtk.Align.CENTER)
-            # Sized here (not just in on_bind) so freshly-setup rows have a
-            # predictable size — otherwise blank rows measure at 0x0 and the
-            # ColumnView's scroll adjustment ends up inconsistent during
-            # scrolling.
-            size = self.game_store.service_media.size
-            cover.set_expected_size(size[0], size[1])
-            list_item.set_child(cover)
-
-        def on_bind(_factory, list_item):
-            self.bind_cover(list_item.get_child(), list_item.get_item())
-
-        def on_unbind(_factory, list_item):
-            self.unbind_cover(list_item.get_child())
-
-        factory.connect("setup", on_setup)
-        factory.connect("bind", on_bind)
-        factory.connect("unbind", on_unbind)
-        return factory
+    def _create_image_cell(self) -> CoverCell:
+        cover = GameCoverWidget()
+        cover.set_halign(Gtk.Align.CENTER)
+        cover.set_valign(Gtk.Align.CENTER)
+        # Sized here (not just in on_bind) so freshly-setup rows have a
+        # predictable size — otherwise blank rows measure at 0x0 and the
+        # ColumnView's scroll adjustment ends up inconsistent during
+        # scrolling.
+        size = self.game_store.service_media.size
+        cover.set_expected_size(size[0], size[1])
+        return cover, cover, None
 
     @staticmethod
     def _on_column_width_changed(column, _pspec, column_id):
