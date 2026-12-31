@@ -129,7 +129,8 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         content_area.set_spacing(12)
 
         # Header labels
-        self.status_label = MarkupLabel(visible=False)
+        # Selectable, so that errors and warnings shown here can be copied
+        self.status_label = MarkupLabel(visible=False, selectable=True)
         content_area.append(self.status_label)
 
         # Header bar buttons
