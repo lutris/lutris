@@ -515,8 +515,11 @@ class LutrisApplication(Gtk.Application):
         migrate()
 
         run_all_checks(async_ops=not argc)
+        # When Lutris is already running, this runs in that process; relative paths
+        # are relative to the directory of the command, not of that process.
+        command_cwd = command_line.get_cwd() or os.getcwd()
         if option := options.lookup_value("dest"):
-            dest_dir = option.get_string()
+            dest_dir = os.path.join(command_cwd, option.get_string())
         else:
             dest_dir = None
 
@@ -534,7 +537,8 @@ class LutrisApplication(Gtk.Application):
                     searchstring,
                 )
                 return 1
-            generate_script(logger, self.launch_ui_delegate, export_script_game, f"{export_script_game['slug']}.sh")
+            script_path = os.path.join(dest_dir or command_cwd, f"{export_script_game['slug']}.sh")
+            generate_script(logger, self.launch_ui_delegate, export_script_game, script_path)
             return 0
 
         # List game
