@@ -4,6 +4,7 @@ import datetime
 import functools
 import json
 import os
+from collections import Counter
 from collections.abc import Callable
 from gettext import gettext as _
 from typing import Any
@@ -194,17 +195,20 @@ class ItchIoService(OnlineService):
             logger.error("User not connected to itch.io")
             return
 
-        library = self.get_games()
-        games = []
-        seen = set()
-        for game in library:
-            if game["title"] in seen:
-                continue
-            _game = ItchIoGame.new(game)
-            games.append(_game)
-            _game.save()
-            seen.add(game["title"])
-        return games
+        # A game can be both owned and in a collection, or in several collections
+        games = {}
+        for game in self.get_games():
+            if game["id"] not in games:
+                games[game["id"]] = ItchIoGame.new(game)
+
+        # Titles aren't unique on itch.io. The slug identifies the cover art and the default
+        # install directory, so games that would share a slug get their itch.io ID added to it.
+        slug_counts = Counter(game.slug for game in games.values())
+        for game in games.values():
+            if slug_counts[game.slug] > 1:
+                game.slug = f"{game.slug}-{game.appid}"
+            game.save()
+        return list(games.values())
 
     def make_api_request(self, path, query=None):
         """Make API request"""
