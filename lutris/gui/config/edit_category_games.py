@@ -127,20 +127,20 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         removed_game_ids = unchecked_game_ids & category_games_ids
 
         # Rename the category if required, and if this is not a merge
-        new_category = categories_db.Category(self.category.id, new_name, new_desc)
-        updated_name_exists = new_name in (c.name for c in categories_db.get_categories())
-        if new_name and old_name != new_name:
-            if categories_db.is_reserved_category(new_name):
-                raise RuntimeError(_("'%s' is a reserved category name.") % new_name)
+        new_category = categories_db.Category(self.category.id, new_name or old_name, new_desc)
+        is_merge = False
+        if new_category.name != old_name:
+            if categories_db.is_reserved_category(new_category.name):
+                raise RuntimeError(_("'%s' is a reserved category name.") % new_category.name)
 
-            if updated_name_exists:
+            if new_name in (c.name for c in categories_db.get_categories()):
                 dlg = QuestionDialog(
                     {
-                        "title": _("Merge the category '%s' into '%s'?") % (old_name, new_name),
+                        "title": _("Merge the category '%s' into '%s'?") % (old_name, new_category.name),
                         "question": _(
                             "If you rename this category, it will be combined with '%s'. Do you want to merge them?"
                         )
-                        % new_name,
+                        % new_category.name,
                         "parent": self,
                     }
                 )
@@ -148,12 +148,13 @@ class EditCategoryGamesDialog(SavableModelessDialog):
                     return
 
                 # To merge, remove every category and add them all to the other one.
+                is_merge = True
                 removed_game_ids = category_games_ids
                 added_game_ids = checked_game_ids
 
-        if not updated_name_exists and self.category != new_category:
+        if not is_merge and new_category != self.category:
             categories_db.redefine_category(new_category)
-            old_name = new_name
+            old_name = new_category.name
 
             updated_games = {
                 game_id: game
@@ -164,7 +165,7 @@ class EditCategoryGamesDialog(SavableModelessDialog):
         # Apply category changes and fire GAME_UPDATED as needed after everything
         for game_id in added_game_ids:
             game = self._get_game(game_id)
-            game.add_category(new_name, "", no_signal=True)
+            game.add_category(new_category.name, "", no_signal=True)
             updated_games[game_id] = game
 
         for game_id in removed_game_ids:
