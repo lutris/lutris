@@ -55,6 +55,11 @@ class TestWithoutCryptography(TestCase):
             with self.assertRaisesRegex(VdatError, "not installed"):
                 read_vdat("configurations.vdat", [])
 
+    def test_iter_protobuf_fields(self):
+        data = field(1, 300) + field(20, b"abc") + field(2, b"") + b"\x19" + bytes(8) + b"\x25" + bytes(4)
+        expected = [(1, 300), (20, b"abc"), (2, b""), (3, bytes(8)), (4, bytes(4))]
+        self.assertEqual(list(iter_protobuf_fields(data)), expected)
+
 
 @skipUnless(HAS_CRYPTOGRAPHY, "The optional cryptography package is not installed")
 class TestUbisoftVdat(TestCase):
@@ -114,11 +119,6 @@ class TestUbisoftVdat(TestCase):
             self.write(os.path.join("store", f"{KEY_ID}.bin"), SEALED_BY_WINE[:size])
             with self.subTest(size=size), self.assertRaises(VdatError):
                 self.read()
-
-    def test_iter_protobuf_fields(self):
-        data = field(1, 300) + field(20, b"abc") + field(2, b"") + b"\x19" + bytes(8) + b"\x25" + bytes(4)
-        expected = [(1, 300), (20, b"abc"), (2, b""), (3, bytes(8)), (4, bytes(4))]
-        self.assertEqual(list(iter_protobuf_fields(data)), expected)
 
     def test_unavailable_algorithm(self):
         self.write("configurations.vdat", make_vdat(b"content"))

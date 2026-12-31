@@ -101,6 +101,12 @@ class TestUbisoftCacheFiles(TestCase):
             self.assertIsNone(self.service.get_configurations())
             self.assertIsNone(self.service.get_owned_install_ids())
 
+    def test_older_configuration_is_used_if_newest_is_unreadable(self):
+        self.write("configuration/configurations", 1)
+        self.write("configuration/configurations.vdat", 2)
+        with patch("lutris.services.ubisoft.read_vdat", side_effect=VdatError("Damaged")):
+            self.assertEqual(self.service.get_configurations(), b"plain")
+
     def test_owned_install_ids_of_this_account(self):
         self.write("ownership/somebody.vdat", 1)
         self.assertIsNone(self.service.get_owned_install_ids())

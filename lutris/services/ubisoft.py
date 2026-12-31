@@ -168,18 +168,19 @@ class UbisoftConnectService(OnlineService):
         for f in all_valid_files:
             logger.debug("Found config file candidate: %s", f)
 
-        """If any valid files were found, select and read the most recently modified one"""
-        if all_valid_files:
-            latest_file = max(all_valid_files, key=os.path.getmtime)
-
-            logger.debug("Loading configuration from: %s", latest_file)
-            if latest_file.endswith(".vdat"):
-                return self._read_vdat(latest_file, base_dir)
-            with open(latest_file, "rb") as f:
+        """Read the most recently modified file. If it can't be decrypted, an older one is better than nothing"""
+        for path in sorted(all_valid_files, key=os.path.getmtime, reverse=True):
+            logger.debug("Loading configuration from: %s", path)
+            if path.endswith(".vdat"):
+                content = self._read_vdat(path, base_dir)
+                if content is None:
+                    continue
+                return content
+            with open(path, "rb") as f:
                 return f.read()
 
-        """Fallback if no configuration files were detected"""
-        logger.info("Ubisoft configuration file not found in %s", base_dir)
+        """Fallback if no readable configuration files were detected"""
+        logger.info("No readable Ubisoft configuration file found in %s", base_dir)
         return None
 
     def _read_vdat(self, path: str, base_dir: str) -> bytes | None:
