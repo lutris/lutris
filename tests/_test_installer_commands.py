@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -452,3 +453,48 @@ class TestFinishInstallEntryPoint(TestCase):
     def test_missing_entry_point_is_reported(self):
         missing_path = os.path.join(self.tmp.name, "missing")
         self.assertIn("can't be found", self.finish({"game_id": "sq5", "path": missing_path}))
+
+
+LAUNCHER_TASK = {"category": "game", "isPrimary": True, "path": "Launcher.exe", "type": "FileTask"}
+SCUMMVM_TASK = {
+    "category": "game",
+    "path": "ScummVM\\scummvm.exe",
+    "arguments": '-c "..\\atlantis.ini" atlantis',
+    "workingDir": "ScummVM",
+    "type": "FileTask",
+}
+
+
+class TestScummvmFromDepot(TestCase):
+    """Only the ScummVM installer of a GOG game turns it into a ScummVM game."""
+
+    def install(self, runner, play_tasks):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "goggame-1.info"), "w", encoding="utf-8") as info_file:
+            json.dump({"playTasks": play_tasks}, info_file)
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": runner,
+        }
+        interpreter = ScriptInterpreter(installer)
+        interpreter._apply_gogdl_post_install(tmp.name, "windows")
+        return interpreter.installer, tmp.name
+
+    def test_scummvm_installer_uses_the_scummvm_task(self):
+        installer, install_path = self.install("scummvm", [LAUNCHER_TASK, SCUMMVM_TASK])
+        self.assertEqual(installer.runner, "scummvm")
+        self.assertEqual(installer.script["game"], {"game_id": "atlantis", "path": install_path, "args": ""})
+
+    def test_wine_installer_stays_wine(self):
+        installer, _install_path = self.install("wine", [SCUMMVM_TASK])
+        self.assertEqual(installer.runner, "wine")
+        self.assertNotIn("game_id", installer.script["game"])
+
+    def test_scummvm_installer_needs_a_scummvm_task(self):
+        with self.assertRaises(ScriptingError):
+            self.install("scummvm", [LAUNCHER_TASK])

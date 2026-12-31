@@ -1,9 +1,36 @@
 import glob
 import json
 import os
+import zlib
 
 from lutris.util import system
+from lutris.util.http import HTTPError, Request
 from lutris.util.log import logger
+
+GOG_CONTENT_SYSTEM_URL = "https://content-system.gog.com"
+GOG_REQUEST_TIMEOUT = 10
+
+
+def uses_gog_scummvm(product_id: str) -> bool:
+    """True if the newest Windows build of a GOG game comes with GOG's ScummVM, as its
+    build manifest says; GOG publishes it without the need to log in. False too if that
+    can't be found out. Games that ship their own copy of ScummVM aren't recognized:
+    they come with other ways to run them, which we aren't prepared for."""
+    url = "%s/products/%s/os/windows/builds?generation=2" % (GOG_CONTENT_SYSTEM_URL, product_id)
+    try:
+        builds = Request(url, timeout=GOG_REQUEST_TIMEOUT).get().json
+        if not builds.get("items"):
+            return False
+        build = builds["items"][0]
+        content = Request(build["link"], timeout=GOG_REQUEST_TIMEOUT).get().content
+        if build.get("generation") == 2:
+            return "ScummVM" in (json.loads(zlib.decompress(content)).get("dependencies") or [])
+        # Builds of the first generation have ScummVM as a redistributable depot
+        depots = json.loads(content).get("product", {}).get("depots", [])
+        return any(depot.get("redist") == "ScummVM" for depot in depots)
+    except (HTTPError, ValueError, KeyError, zlib.error):
+        logger.exception("Unable to find out whether GOG game %s uses ScummVM", product_id)
+        return False
 
 
 def get_gog_game_path(target_path):

@@ -626,12 +626,6 @@ class CommandsMixin:
         if system.path_exists(support_path):
             self.merge({"src": support_path, "dst": self.target_path})
 
-    def _get_scummvm_arguments(self, gog_config_path):
-        """Return a ScummVM configuration from the GOG config files"""
-        with open(gog_config_path, encoding="utf-8") as gog_config_file:
-            gog_config = json.loads(gog_config_file.read())
-        return get_scummvm_game_config(gog_config, os.path.dirname(gog_config_path))
-
     def autosetup_gog_game(self, file_id, silent=False):
         """Automatically guess the best way to install a GOG game by inspecting its contents.
         This chooses the right runner (DOSBox, Wine) for Windows game files.
@@ -640,13 +634,10 @@ class CommandsMixin:
         file_path = self.game_files[file_id]
         file_list = extract.get_innoextract_list(file_path)
         dosbox_found = False
-        scummvm_found = False
         windows_override_found = False  # DOS games that also have a Windows executable
         for filename in file_list:
             if "dosbox.exe" in filename.casefold():
                 dosbox_found = True
-            if "scummvm.exe" in filename.casefold():
-                scummvm_found = True
             if "_some_windows.exe" in filename.casefold():
                 # There's not a good way to handle exceptions without extracting the .info file
                 # before extracting the game. Added for Quake but GlQuake.exe doesn't run on modern wine
@@ -677,17 +668,6 @@ class CommandsMixin:
                     dosbox_config["main_file"] = config_file
             self.installer.script["game"] = dosbox_config
             self.installer.runner = "dosbox"
-        elif scummvm_found:
-            self._extract_innosetup(file_id)
-            arguments = None
-            for filename in os.listdir(self.target_path):
-                if filename.startswith("goggame") and filename.endswith(".info"):
-                    arguments = self._get_scummvm_arguments(os.path.join(self.target_path, filename))
-            if not arguments:
-                raise RuntimeError("Unable to get ScummVM arguments")
-            logger.info("ScummVM config: %s", arguments)
-            self.installer.script["game"] = arguments
-            self.installer.runner = "scummvm"
         else:
             args = "/SP- /NOCANCEL"
             if silent:
@@ -929,7 +909,7 @@ class CommandsMixin:
 
         # Updates and repairs don't repeat the setup, as it can overwrite the
         # player's files with the defaults. The runner is checked only now as
-        # DOSBox and ScummVM games have just been switched away from Wine.
+        # DOSBox games have just been switched away from Wine.
         if command == "download" and platform == "windows" and self.installer.runner == "wine":
             self._run_gogdl_game_setup(game_id, game_path, dlcs if preserve_manifest else None)
         logger.info("GOG depot download completed for %s", game_id)
@@ -989,14 +969,16 @@ class CommandsMixin:
         if not play_tasks:
             return
 
-        # Detect DOSBox/ScummVM games from playTasks
+        # The ScummVM runner is chosen in the list of installers, for the games that
+        # come with GOG's ScummVM; others run as GOG made them
+        if self.installer.runner == "scummvm":
+            self._configure_scummvm_from_depot(install_path, gog_config)
+            return
+
+        # Detect DOSBox games from playTasks
         for task in play_tasks:
-            task_path = task.get("path", "").casefold()
-            if "dosbox" in task_path:
+            if "dosbox" in task.get("path", "").casefold():
                 self._configure_dosbox_from_depot(install_path, gog_config)
-                return
-            if "scummvm" in task_path:
-                self._configure_scummvm_from_depot(install_path, gog_config)
                 return
 
         # Normal game — apply config from goggame-*.info
@@ -1075,9 +1057,9 @@ class CommandsMixin:
     def _configure_scummvm_from_depot(self, install_path, gog_config):
         """Configure a ScummVM game from depot download using playTasks args."""
         game_config = get_scummvm_game_config(gog_config, install_path)
-        if game_config:
-            self.installer.script["game"] = game_config
-            self.installer.runner = "scummvm"
+        if not game_config:
+            raise ScriptingError(_("GOG gives no way to run this game with ScummVM."))
+        self.installer.script["game"] = game_config
 
     def install_or_extract(self, file_id):
         """Runs if file is executable or extracts if file is archive"""
@@ -1175,8 +1157,15 @@ class CommandsMixin:
 
 def get_scummvm_game_config(gog_config: dict, install_path: str) -> dict | None:
     """Return the ScummVM game configuration for a GOG game installed in install_path,
-    from the arguments of its game playTask, or None if it has none."""
-    game_task = next((t for t in gog_config.get("playTasks", []) if t.get("category") == "game"), None)
+    from the arguments of the playTask that runs GOG's ScummVM, or None if it has none."""
+    game_task = next(
+        (
+            task
+            for task in gog_config.get("playTasks", [])
+            if task.get("category") == "game" and "scummvm.exe" in task.get("path", "").casefold()
+        ),
+        None,
+    )
     if not game_task:
         return None
     arguments = split_arguments(game_task.get("arguments", ""))

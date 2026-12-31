@@ -21,6 +21,7 @@ from lutris.services.base import SERVICE_LOGIN, AuthTokenExpiredError, OnlineSer
 from lutris.services.service_game import ServiceGame
 from lutris.services.service_media import ServiceMedia
 from lutris.util import i18n, system
+from lutris.util.gog import uses_gog_scummvm
 from lutris.util.gog_downloader import GOGDownloader
 from lutris.util.http import HTTPError, Request, UnauthorizedAccessError
 from lutris.util.log import logger
@@ -666,9 +667,13 @@ class GOGService(OnlineService):
         platforms = [platform.casefold() for platform, is_supported in details["worksOn"].items() if is_supported]
 
         installers = []
+        runners = self._get_runners(platforms)
+
+        # GOG's ScummVM games run better with the ScummVM runner than under Wine
+        if "wine" in runners and uses_gog_scummvm(db_game["appid"]):
+            installers.append(self._generate_depot_installer(slug, "scummvm", db_game))
 
         # Depot-based installers (preferred)
-        runners = self._get_runners(platforms)
         for runner in runners:
             installers.append(self._generate_depot_installer(slug, runner, db_game))
 
@@ -678,7 +683,7 @@ class GOGService(OnlineService):
             inst["version"] += " (offline installer)"
             installers.append(inst)
 
-        if len(runners) > 1:
+        if len({installer["runner"] for installer in installers}) > 1:
             for installer in installers:
                 runner_human_name = get_runner_human_name(installer["runner"])
                 installer["version"] += " " + (runner_human_name or installer["runner"])
