@@ -42,6 +42,9 @@ class FakeClient:
         if self.uploads_left:
             self.uploads_left -= 1
 
+    def remove(self, path):
+        del self.files[os.path.normpath(path)]
+
     def download_file(self, source, destination):
         shutil.copy(self.files[source], destination)
 
@@ -157,6 +160,41 @@ class TestSaveSync(TestCase):
         self.save_config["basedir"] = self.game_dir + "/"
         self.write_file("saves/slot1.sav")
         self.assertEqual({"saveinfo.json", "saves/slot1.sav"}, set(self.upload_to_client()))
+
+    def test_folders_outside_the_base_folder(self):
+        self.save_config["basedir"] = os.path.join(self.game_dir, "game")
+        self.save_config.update({"saves": "../saves", "configs": os.path.join(self.game_dir, "config")})
+        self.write_file("game/game.exe")
+        self.write_file("saves/slot1.dat")
+        self.write_file("config/slot1.dat")
+        uploads = self.upload_to_client()
+        self.assertEqual(
+            {"saveinfo.json", "outside_basedir/saves/slot1.dat", "outside_basedir/configs/slot1.dat"}, set(uploads)
+        )
+
+    def test_special_characters_in_file_names(self):
+        for name in ("Prof #1", "a b", "a%20b", "50%", "what?"):
+            self.write_file("saves/%s.sav" % name)
+        self.assertEqual(
+            {
+                "saveinfo.json",
+                "saves/Prof%20%231.sav",
+                "saves/a%20b.sav",
+                "saves/a%2520b.sav",
+                "saves/50%25.sav",
+                "saves/what%3F.sav",
+            },
+            set(self.upload_to_client()),
+        )
+
+    def test_interrupted_second_upload(self):
+        self.write_file("saves/slot1.sav")
+        client = FakeClient()
+        self.upload_to_client(client)
+        client.uploads_left = 0
+        with self.assertRaises(ConnectionError):
+            self.upload_to_client(client)
+        self.assertEqual([], savesync.get_existing_saves(client, "lutris/game"))
 
     def test_interrupted_upload(self):
         self.write_file("saves/slot1.sav")
