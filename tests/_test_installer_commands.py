@@ -415,3 +415,40 @@ class TestScummvmGameConfig(TestCase):
 
     def test_no_game_task_gives_no_configuration(self):
         self.assertIsNone(get_scummvm_game_config({"playTasks": []}, self.install_path))
+
+
+class TestFinishInstallEntryPoint(TestCase):
+    """The installer warns when the game's entry point is missing, but some are directories."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "scummvm",
+        }
+        self.interpreter = ScriptInterpreter(installer)
+        self.interpreter.target_path = self.tmp.name
+        self.interpreter.interpreter_ui_delegate = Mock()
+        for mock_patch in (
+            patch("lutris.installer.interpreter.AsyncCall"),
+            patch.object(ScriptInterpreter, "_update_cache_locks_state"),
+        ):
+            mock_patch.start()
+            self.addCleanup(mock_patch.stop)
+
+    def finish(self, game_config):
+        with patch.object(self.interpreter.installer, "save", return_value=(1, {"game": game_config})):
+            self.interpreter._finish_install()
+        return self.interpreter.interpreter_ui_delegate.report_finished.call_args.args[1]
+
+    def test_directory_entry_point_is_found(self):
+        self.assertNotIn("can't be found", self.finish({"game_id": "sq5", "path": self.tmp.name}))
+
+    def test_missing_entry_point_is_reported(self):
+        missing_path = os.path.join(self.tmp.name, "missing")
+        self.assertIn("can't be found", self.finish({"game_id": "sq5", "path": missing_path}))
