@@ -26,7 +26,7 @@ from lutris.util.ubisoft import consts
 from lutris.util.ubisoft.client import UbisoftConnectClient
 from lutris.util.ubisoft.helpers import get_ubisoft_registry
 from lutris.util.ubisoft.parser import UbisoftParser
-from lutris.util.ubisoft.vdat import VdatError, iter_protobuf_fields, read_vdat
+from lutris.util.ubisoft.vdat import VdatError, VdatUnavailableError, iter_protobuf_fields, read_vdat
 from lutris.util.wine.prefix import WinePrefixManager
 
 
@@ -191,6 +191,10 @@ class UbisoftConnectService(OnlineService):
         launcher_dirs = [(Path(launcher_dir).parts[-4], launcher_dir) for launcher_dir in glob.glob(pattern)]
         try:
             return read_vdat(path, launcher_dirs)
+        except VdatUnavailableError as ex:
+            # Expected without the optional cryptography package, so a traceback would only be noise
+            logger.warning("Can't decrypt %s: %s", path, ex)
+            return None
         except VdatError as ex:
             logger.exception("Can't decrypt %s: %s", path, ex)
             return None

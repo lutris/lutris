@@ -3,7 +3,13 @@ import tempfile
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from lutris.util.ubisoft.vdat import VdatError, iter_protobuf_fields, read_vdat, unprotect_wine_data
+from lutris.util.ubisoft.vdat import (
+    VdatError,
+    VdatUnavailableError,
+    iter_protobuf_fields,
+    read_vdat,
+    unprotect_wine_data,
+)
 
 try:
     from cryptography.exceptions import UnsupportedAlgorithm
@@ -52,7 +58,7 @@ class TestWithoutCryptography(TestCase):
     def test_missing_package_is_reported(self):
         """The package is optional, so callers must get the error they handle"""
         with patch.dict("sys.modules", {"cryptography.exceptions": None}):
-            with self.assertRaisesRegex(VdatError, "not installed"):
+            with self.assertRaisesRegex(VdatUnavailableError, "cryptography.exceptions"):
                 read_vdat("configurations.vdat", [])
 
     def test_iter_protobuf_fields(self):
@@ -78,6 +84,12 @@ class TestUbisoftVdat(TestCase):
     def read(self, *user_names):
         return read_vdat(self.vdat_path, [(name, self.launcher_dir) for name in user_names or ["steamuser"]])
 
+    def assert_unreadable(self, *user_names):
+        """The files are at fault here, not the system, so it must not be a VdatUnavailableError"""
+        with self.assertRaises(VdatError) as raised:
+            self.read(*user_names)
+        self.assertIs(type(raised.exception), VdatError)
+
     def test_unseals_key_sealed_by_wine(self):
         self.assertEqual(unprotect_wine_data(SEALED_BY_WINE, "steamuser"), AES_KEY)
 
@@ -92,36 +104,32 @@ class TestUbisoftVdat(TestCase):
 
     def test_wrong_user(self):
         self.write("configurations.vdat", make_vdat(b"content"))
-        with self.assertRaises(VdatError):
-            self.read("somebody")
+        self.assert_unreadable("somebody")
 
     def test_missing_key(self):
         self.write("configurations.vdat", make_vdat(b"content", key_id="f" * 32))
-        with self.assertRaises(VdatError):
-            self.read()
+        self.assert_unreadable()
 
     def test_key_id_is_not_used_as_a_path(self):
         self.write("configurations.vdat", make_vdat(b"content", key_id=f"../store/{KEY_ID}"))
-        with self.assertRaises(VdatError):
-            self.read()
+        self.assert_unreadable()
 
     def test_damaged_files(self):
         vdat = make_vdat(b"some content")
         for damaged in (b"", b"\x0a", b"not a vdat file", vdat[:-1], vdat[:-1] + bytes([vdat[-1] ^ 1])):
             with self.subTest(damaged=damaged):
                 self.write("configurations.vdat", damaged)
-                with self.assertRaises(VdatError):
-                    self.read()
+                self.assert_unreadable()
 
     def test_every_truncated_key_file(self):
         self.write("configurations.vdat", make_vdat(b"content"))
         for size in range(len(SEALED_BY_WINE)):
             self.write(os.path.join("store", f"{KEY_ID}.bin"), SEALED_BY_WINE[:size])
-            with self.subTest(size=size), self.assertRaises(VdatError):
-                self.read()
+            with self.subTest(size=size):
+                self.assert_unreadable()
 
     def test_unavailable_algorithm(self):
         self.write("configurations.vdat", make_vdat(b"content"))
         with patch("lutris.util.ubisoft.vdat.unprotect_wine_data", side_effect=UnsupportedAlgorithm("3DES")):
-            with self.assertRaises(VdatError):
+            with self.assertRaises(VdatUnavailableError):
                 self.read()

@@ -5,7 +5,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from lutris.services.ubisoft import UbisoftConnectService
-from lutris.util.ubisoft.vdat import VdatError
+from lutris.util.log import logger
+from lutris.util.ubisoft.vdat import VdatError, VdatUnavailableError
 
 LAUNCHER_DIR = "drive_c/users/steamuser/AppData/Local/Ubisoft Game Launcher"
 
@@ -106,6 +107,15 @@ class TestUbisoftCacheFiles(TestCase):
         self.write("configuration/configurations.vdat", 2)
         with patch("lutris.services.ubisoft.read_vdat", side_effect=VdatError("Damaged")):
             self.assertEqual(self.service.get_configurations(), b"plain")
+
+    def test_traceback_is_only_logged_for_unexpected_errors(self):
+        self.write("configuration/configurations.vdat", 1)
+        for error, level in ((VdatUnavailableError("Not installed"), "WARNING"), (VdatError("Damaged"), "ERROR")):
+            with self.subTest(level=level), patch("lutris.services.ubisoft.read_vdat", side_effect=error):
+                with self.assertLogs(logger, "WARNING") as logs:
+                    self.assertIsNone(self.service.get_configurations())
+                self.assertEqual([record.levelname for record in logs.records], [level])
+                self.assertEqual(bool(logs.records[0].exc_info), level == "ERROR")
 
     def test_owned_install_ids_of_this_account(self):
         self.write("ownership/somebody.vdat", 1)

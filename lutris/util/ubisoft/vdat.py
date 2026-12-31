@@ -19,6 +19,10 @@ class VdatError(Exception):
     """Raised when a .vdat file can't be decrypted"""
 
 
+class VdatUnavailableError(VdatError):
+    """Raised when this system can't decrypt .vdat files at all"""
+
+
 def iter_protobuf_fields(data: bytes) -> Iterator[tuple[int, int | bytes]]:
     """Yield the (field number, value) pairs of a protobuf message. Varints
     are returned as integers, all other fields as their raw bytes."""
@@ -128,7 +132,7 @@ def read_vdat(path: str, launcher_dirs: Iterable[tuple[str, str]]) -> bytes:
         from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     except ImportError as ex:
-        raise VdatError("The Python package 'cryptography' is not installed") from ex
+        raise VdatUnavailableError(f"The Python package 'cryptography' can't be used: {ex}") from ex
 
     try:
         with open(path, "rb") as vdat_file:
@@ -145,6 +149,6 @@ def read_vdat(path: str, launcher_dirs: Iterable[tuple[str, str]]) -> bytes:
         raise VdatError("The file is damaged or the key is wrong") from ex
     except (UnsupportedAlgorithm, ImportError) as ex:
         # Some systems turn off old algorithms like 3DES
-        raise VdatError(f"Encryption algorithm not available: {ex}") from ex
+        raise VdatUnavailableError(f"Encryption algorithm not available: {ex}") from ex
     except (OSError, ValueError, IndexError) as ex:
         raise VdatError(str(ex)) from ex
