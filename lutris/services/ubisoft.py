@@ -191,7 +191,7 @@ class UbisoftConnectService(OnlineService):
         try:
             return read_vdat(path, launcher_dirs)
         except VdatError as ex:
-            logger.warning("Can't decrypt %s: %s", path, ex)
+            logger.exception("Can't decrypt %s: %s", path, ex)
             return None
 
     def get_owned_install_ids(self) -> set[str] | None:
@@ -224,7 +224,7 @@ class UbisoftConnectService(OnlineService):
                     install_ids.add(str(dict(iter_protobuf_fields(record)).get(1)))
             return install_ids
         except (ValueError, IndexError) as ex:
-            logger.warning("Can't read the games owned on Ubisoft Connect: %s", ex)
+            logger.exception("Can't read the games owned on Ubisoft Connect: %s", ex)
             return None
 
     @staticmethod

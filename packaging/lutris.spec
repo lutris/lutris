@@ -29,7 +29,6 @@ BuildRequires:  gettext
 Requires:       python3-gobject
 Requires:       python3-PyYAML
 Requires:       python3-requests
-Requires:       python3-cryptography
 Requires:       python3-dbus
 Requires:       python3-evdev
 Requires:       python3-distro
@@ -38,6 +37,7 @@ Requires:       cabextract
 Requires:       glib-networking
 Requires:       mesa-vulkan-drivers
 Requires:       vulkan-loader
+Recommends:     python3-cryptography
 Recommends:     wine-core
 
 %ifarch x86_64

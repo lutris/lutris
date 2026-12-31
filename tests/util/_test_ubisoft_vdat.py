@@ -1,12 +1,17 @@
 import os
 import tempfile
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 from lutris.util.ubisoft.vdat import VdatError, iter_protobuf_fields, read_vdat, unprotect_wine_data
+
+try:
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    HAS_CRYPTOGRAPHY = True
+except ImportError:
+    HAS_CRYPTOGRAPHY = False
 
 AES_KEY = bytes(range(32))
 KEY_ID = "0123456789abcdef0123456789abcdef"
@@ -43,6 +48,15 @@ def make_vdat(content, key=AES_KEY, key_id=KEY_ID):
     return field(1, field(1, field(1, 1) + field(2, header)) + field(2, sealed[:-16]))
 
 
+class TestWithoutCryptography(TestCase):
+    def test_missing_package_is_reported(self):
+        """The package is optional, so callers must get the error they handle"""
+        with patch.dict("sys.modules", {"cryptography.exceptions": None}):
+            with self.assertRaisesRegex(VdatError, "not installed"):
+                read_vdat("configurations.vdat", [])
+
+
+@skipUnless(HAS_CRYPTOGRAPHY, "The optional cryptography package is not installed")
 class TestUbisoftVdat(TestCase):
     def setUp(self):
         temp_dir = tempfile.TemporaryDirectory()

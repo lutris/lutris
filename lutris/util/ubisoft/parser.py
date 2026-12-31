@@ -327,7 +327,7 @@ class UbisoftParser(object):
                 parsed_game = self._parse_game(yaml_object, game["install_id"], game["launch_id"])
             except Exception as ex:
                 # One game we can't read should not hide all the others
-                log.warning("Skipping unreadable Ubisoft game %s: %s", game["install_id"], ex)
+                log.exception("Skipping unreadable Ubisoft game %s: %s", game["install_id"], ex)
                 continue
             yield parsed_game
 
