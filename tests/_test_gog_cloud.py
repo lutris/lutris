@@ -476,7 +476,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         manifest_request = MagicMock()
         manifest_request.content = json.dumps(manifest_data).encode()
 
-        with patch.object(_mod, "Request", side_effect=[builds_request, manifest_request]):
+        with patch("lutris.util.gog.Request", side_effect=[builds_request, manifest_request]):
             client_id, client_secret = get_game_client_credentials({"access_token": "token"}, "12345")
         self.assertEqual(client_id, "game_client_123")
         self.assertEqual(client_secret, "secret_abc")
@@ -490,7 +490,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         manifest_request = MagicMock()
         manifest_request.content = compressed_data
 
-        with patch.object(_mod, "Request", side_effect=[builds_request, manifest_request]):
+        with patch("lutris.util.gog.Request", side_effect=[builds_request, manifest_request]):
             client_id, client_secret = get_game_client_credentials({"access_token": "token"}, "67890")
         self.assertEqual(client_id, "game_client_456")
         self.assertEqual(client_secret, "")
@@ -499,7 +499,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         builds_request = MagicMock()
         builds_request.json = {"items": []}
 
-        with patch.object(_mod, "Request", return_value=builds_request):
+        with patch("lutris.util.gog.Request", return_value=builds_request):
             with self.assertRaises(ValueError):
                 get_game_client_credentials({"access_token": "token"}, "99999")
 
@@ -509,7 +509,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         manifest_request = MagicMock()
         manifest_request.content = json.dumps({"version": "1.0"}).encode()
 
-        with patch.object(_mod, "Request", side_effect=[builds_request, manifest_request]):
+        with patch("lutris.util.gog.Request", side_effect=[builds_request, manifest_request]):
             with self.assertRaises(ValueError):
                 get_game_client_credentials({"access_token": "token"}, "12345")
 
@@ -521,7 +521,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         manifest_request = MagicMock()
         manifest_request.content = json.dumps(manifest_data).encode()
 
-        with patch.object(_mod, "Request", side_effect=[builds_request, manifest_request]):
+        with patch("lutris.util.gog.Request", side_effect=[builds_request, manifest_request]):
             client_id, _secret = get_game_client_credentials({"access_token": "token"}, "111")
         self.assertEqual(client_id, "from_urls")
 
@@ -530,7 +530,7 @@ class TestGetGameClientCredentials(unittest.TestCase):
         builds_request = MagicMock()
         builds_request.json = {"items": [{"id": "build_1"}]}
 
-        with patch.object(_mod, "Request", return_value=builds_request):
+        with patch("lutris.util.gog.Request", return_value=builds_request):
             with self.assertRaises(ValueError):
                 get_game_client_credentials({"access_token": "token"}, "333")
 
