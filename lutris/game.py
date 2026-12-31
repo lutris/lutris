@@ -19,7 +19,7 @@ from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import sql
 from lutris.exception_backstops import watch_game_errors
-from lutris.exceptions import GameConfigError, InvalidGameMoveError, MissingExecutableError
+from lutris.exceptions import GameConfigError, InvalidGameMoveError, LutrisError, MissingExecutableError
 from lutris.gui.widgets import NotificationSource
 from lutris.installer import InstallationKind, get_entry_point_path
 from lutris.monitored_command import MonitoredCommand
@@ -1012,7 +1012,9 @@ class Game:
             return True
         if self.game_thread.error:
             self.on_game_quit()
-            raise RuntimeError(_("<b>Error lauching the game:</b>\n") + self.game_thread.error)
+            heading = _("<b>Error launching the game:</b>\n")
+            error = self.game_thread.error
+            raise LutrisError(error, message_markup=heading + strings.gtk_safe(error))
 
         # The killswitch file should be set to a device (ie. /dev/input/js0)
         # When that device is unplugged, the game is forced to quit.
@@ -1157,13 +1159,28 @@ class Game:
             error = "error while loading shared lib"
             error_lines = strings.lookup_strings_in_text(error, self.game_thread.stdout)
             if error_lines:
-                raise RuntimeError(_("<b>Error: Missing shared library.</b>\n\n%s") % error_lines[0])
+                message = error_lines[0]
+                message_markup = _("<b>Error: Missing shared library.</b>\n\n%s") % strings.gtk_safe(message)
+                if self.runner and self.runner.get_runtime().is_container:
+                    hint = _(
+                        "The game ran in a Steam Linux Runtime container, which may not provide this library. "
+                        "You can add it under '%(libraries)s', an advanced system option, or set '%(runtime)s' "
+                        "to '%(host)s'."
+                    ) % {
+                        "libraries": _("Additional libraries"),
+                        "runtime": _("Runtime"),
+                        "host": _("None (run on the host system)"),
+                    }
+                    message += "\n\n" + hint
+                    message_markup += "\n\n" + strings.gtk_safe(hint)
+                raise LutrisError(message, message_markup=message_markup)
 
         if self.game_thread.return_code == "1":
             # Error Wine version conflict
             error = "maybe the wrong wineserver"
             if strings.lookup_strings_in_text(error, self.game_thread.stdout):
-                raise RuntimeError(_("<b>Error: A different Wine version is already using the same Wine prefix.</b>"))
+                message = _("Error: A different Wine version is already using the same Wine prefix.")
+                raise LutrisError(message, message_markup=f"<b>{message}</b>")
 
     def write_script(self, script_path: str, launch_ui_delegate: "LaunchUIDelegate") -> None:
         """Output the launch argument in a bash script"""
