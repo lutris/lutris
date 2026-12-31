@@ -8,6 +8,7 @@ from lutris.game import GAME_START, GAME_STARTED, GAME_STOPPED, Game
 from lutris.game_actions import GameActions, get_game_actions
 from lutris.gui.widgets import EMPTY_NOTIFICATION_REGISTRATION
 from lutris.gui.widgets.contextual_menu import ContextualMenu
+from lutris.gui.widgets.game_cover import GameCoverWidget
 from lutris.gui.widgets.utils import get_application
 from lutris.util.log import logger
 
@@ -25,28 +26,14 @@ class GameView:
         "game-activated": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
     }
 
-    # Subclasses that paint platform/missing badges override this; the list
-    # view leaves it False because badges only make sense at cover sizes.
-    show_badges = False
+    # Whether covers show platform badges, when badges are shown at all; the list view
+    # has a platform column instead.
+    shows_platform_badges = True
 
-    if TYPE_CHECKING:
-        # Implemented by each concrete view; declared here so on_game_start
-        # can call it via the mixin.
-        def set_launching(self, game_id: str, launching: bool) -> None: ...
-
-    @staticmethod
-    def follow_item(cover: Gtk.Widget, item: GObject.Object, update_cover) -> None:
-        """Call update_cover() whenever the item changes, until unfollow_item() is called
-        for the cover; a GameItem that changes is not bound to its cell again."""
-        handler_id = item.connect("notify", lambda *_args: update_cover())
-        cover._followed_item = (item, handler_id)  # type: ignore[attr-defined]
-
-    @staticmethod
-    def unfollow_item(cover: Gtk.Widget) -> None:
-        item, handler_id = getattr(cover, "_followed_item", (None, None))
-        if item and handler_id:
-            item.disconnect(handler_id)
-            cover._followed_item = None  # type: ignore[attr-defined]
+    # The covers in bound cells, so the badges and launch-bounce animation can be
+    # applied to them in place.
+    _bound_covers: set[GameCoverWidget]
+    _launching_game_ids: set[str]
 
     def __init__(self):
         self.game_store = None
@@ -55,6 +42,93 @@ class GameView:
         self.game_start_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.game_started_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.game_stopped_registration = EMPTY_NOTIFICATION_REGISTRATION
+        self._bound_covers = set()
+        self._launching_game_ids = set()
+        self._show_badges = False
+
+    @property
+    def show_badges(self) -> bool:
+        return self._show_badges
+
+    @show_badges.setter
+    def show_badges(self, value: bool) -> None:
+        self._show_badges = bool(value)
+        for cover in self._bound_covers:
+            self._update_cover(cover)
+
+    def bind_cover(self, cover: GameCoverWidget, item: GObject.Object, update_cell=None) -> None:
+        """Show the item in the cover of a cell being bound, and keep showing it as it
+        changes, since a GameItem that changes is not bound to its cell again;
+        update_cell(), if given, updates the rest of the cell too."""
+        cover._bound_item = item  # type: ignore[attr-defined]
+        self._bound_covers.add(cover)
+        # Size tracks the current service_media rather than being baked into the
+        # factory, so zoom changes take effect on the next bind.
+        size = self.game_store.service_media.size
+        cover.set_expected_size(size[0], size[1])
+
+        def update():
+            self._update_cover(cover)
+            if update_cell:
+                update_cell()
+
+        update()
+        handler_id = item.connect("notify", lambda *_args: update())
+        cover._followed_item = (item, handler_id)  # type: ignore[attr-defined]
+
+    def unbind_cover(self, cover: GameCoverWidget) -> None:
+        cover._bound_item = None  # type: ignore[attr-defined]
+        self._bound_covers.discard(cover)
+        item, handler_id = getattr(cover, "_followed_item", None) or (None, None)
+        if item and handler_id:
+            item.disconnect(handler_id)
+        cover._followed_item = None  # type: ignore[attr-defined]
+        self._apply_launching_to_cover(cover, False)
+
+    def _update_cover(self, cover: GameCoverWidget) -> None:
+        item = getattr(cover, "_bound_item", None)
+        if item is None:
+            return
+        cover.set_data(
+            game_id=item.id,
+            service=self.service,
+            media_paths=item.media_paths or [],
+            platform=item.platform,
+            is_installed=item.installed,
+            show_platform_badges=self._show_badges and self.shows_platform_badges,
+            show_missing_badge=self._show_badges,
+        )
+        # Re-apply the launching CSS class if this game is mid-bounce and scrolled
+        # back into view.
+        self._apply_launching_to_cover(cover, self.is_launching(item.id))
+
+    # on_game_start() calls set_launching(), which toggles the "launching" CSS class on
+    # the game's bound covers; CSS keyframes do the bounce itself.
+
+    @staticmethod
+    def _apply_launching_to_cover(cover: GameCoverWidget, launching: bool) -> None:
+        if launching:
+            cover.add_css_class("launching")
+        else:
+            cover.remove_css_class("launching")
+
+    def _apply_launching_for_game(self, game_id: str, launching: bool) -> None:
+        for cover in self._bound_covers:
+            item = getattr(cover, "_bound_item", None)
+            if item is not None and item.id == game_id:
+                self._apply_launching_to_cover(cover, launching)
+
+    def is_launching(self, game_id: str) -> bool:
+        return game_id in self._launching_game_ids
+
+    def set_launching(self, game_id: str, launching: bool) -> None:
+        if launching:
+            if game_id not in self._launching_game_ids:
+                self._launching_game_ids.add(game_id)
+                self._apply_launching_for_game(game_id, True)
+        elif game_id in self._launching_game_ids:
+            self._launching_game_ids.discard(game_id)
+            self._apply_launching_for_game(game_id, False)
 
     def connect_signals(self):
         """Signal handlers common to all views.
