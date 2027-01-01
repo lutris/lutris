@@ -481,7 +481,7 @@ class SingleGameActions(GameActions):
         # add categories before the save, so it can emit the signal. add_game()
         # means the game is already on the database, so this is legit.
         for cat in categories:
-            new_game.add_category(cat, no_signal=True)
+            new_game.add_category(cat, "", no_signal=True)
 
         new_game.save()
 

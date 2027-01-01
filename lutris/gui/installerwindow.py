@@ -335,8 +335,11 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             display_error(error, parent=self)
             self.stack.navigation_reset()
 
-    def set_status(self, markup):
-        """Display a short status text."""
+    def set_status(self, markup, selectable=False):
+        """Display a short status text. Errors and warnings should be selectable, so
+        they can be copied; but a selectable label takes the focus of a page that has
+        nothing else to focus, and then appears selected."""
+        self.status_label.set_selectable(selectable)
         self.status_label.set_markup(markup)
         self.status_label.set_visible(bool(markup))
 
@@ -950,7 +953,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             self.error_reporter = saved_reporter
 
         def on_error(error):
-            self.set_status(gtk_safe(error))
+            self.set_status(gtk_safe(error), selectable=True)
 
         saved_reporter = self.error_reporter
         self.error_reporter = on_error
@@ -1080,7 +1083,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
         self.cancel_button.grab_focus()
 
     def present_error_page(self, error: BaseException) -> None:
-        self.set_status(gtk_safe(str(error)))
+        self.set_status(gtk_safe(str(error)), selectable=True)
 
         is_expected = hasattr(error, "is_expected") and error.is_expected
 
@@ -1176,7 +1179,7 @@ class InstallerWindow(ModelessDialog, DialogInstallUIDelegate, ScriptInterpreter
             self.present()
 
     def present_finished_page(self, game_id, status):
-        self.set_status(status)
+        self.set_status(status, selectable=True)
         self.stack.present_page("nothing")
         self.display_continue_button(self.on_launch_clicked, continue_button_label=_("_Launch"), suggested_action=False)
 

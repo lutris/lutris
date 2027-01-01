@@ -78,7 +78,7 @@ def update_cache_lock(file_path: str, state: CacheState) -> None:
         lock_data["updated_at"] = time.time()
         with open(lock_file, "w", encoding="utf-8") as f:
             json.dump(lock_data, f, indent=2)
-    except (OSError, json.JSONDecodeError) as ex:
+    except (OSError, ValueError, TypeError) as ex:
         logger.warning("Failed to update cache lock for %s: %s", file_path, ex)
 
 
@@ -98,7 +98,7 @@ def get_cache_state(file_path: str) -> CacheState | None:
         with open(lock_file, "r", encoding="utf-8") as f:
             lock_data = json.load(f)
         return CacheState(lock_data.get("state", "downloading"))
-    except (OSError, json.JSONDecodeError, ValueError) as ex:
+    except (OSError, ValueError, AttributeError) as ex:
         logger.warning("Failed to read cache lock for %s: %s", file_path, ex)
         return None
 
@@ -156,14 +156,6 @@ def is_safe_to_delete(file_path: str) -> bool:
         )
         return False
 
-    # Downloaded but not yet installed - preserve
-    if state == CacheState.DOWNLOADED:
-        logger.info(
-            "Cache protection: preserving downloaded file %s for installation",
-            os.path.basename(file_path),
-        )
-        return False
-
     # Failed installation - preserve for 7 days for retry
     if state == CacheState.FAILED:
         lock_file = _lock_path(file_path)
@@ -185,7 +177,7 @@ def is_safe_to_delete(file_path: str) -> bool:
                 os.path.basename(file_path),
                 days_old,
             )
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError, AttributeError):
             pass
         return True
 

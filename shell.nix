@@ -8,6 +8,7 @@ let
     pyyaml
     lxml
     requests
+    cryptography
     pillow
     setproctitle
     distro

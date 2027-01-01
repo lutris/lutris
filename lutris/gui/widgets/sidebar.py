@@ -10,7 +10,7 @@ from lutris import runners, services, settings
 from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import saved_searches as saved_search_db
-from lutris.database.categories import CATEGORIES_UPDATED
+from lutris.database.categories import CATEGORIES_UPDATED, Category
 from lutris.database.saved_searches import SAVED_SEARCHES_UPDATED
 from lutris.game import GAME_START, GAME_STOPPED, GAME_UPDATED, Game
 from lutris.gui.config.edit_category_games import EditCategoryGamesDialog
@@ -52,7 +52,7 @@ class SidebarRow(Gtk.ListBoxRow):
     MARGIN = 9
     SPACING = 6
 
-    def __init__(self, id_, type_, name, icon, application=None):
+    def __init__(self, id_, type_, name, icon, application=None, tooltip=""):
         """Initialize the row
 
         Parameters:
@@ -76,15 +76,16 @@ class SidebarRow(Gtk.ListBoxRow):
         if not icon:
             icon = Gtk.Box(spacing=self.SPACING, margin_start=self.MARGIN, margin_end=self.MARGIN)
         self.box.append(icon)
-        label = Gtk.Label(
+        self.label = Gtk.Label(
             label=name,
             halign=Gtk.Align.START,
             hexpand=True,
             margin_top=self.SPACING,
             margin_bottom=self.SPACING,
             ellipsize=Pango.EllipsizeMode.END,
+            tooltip_text=tooltip,
         )
-        self.box.append(label)
+        self.box.append(self.label)
         self.btn_box = Gtk.Box(spacing=3, valign=Gtk.Align.CENTER, homogeneous=True)
         self.btn_box.set_opacity(0)
         self.box.append(self.btn_box)
@@ -261,28 +262,41 @@ class RunnerSidebarRow(SidebarRow):
 
 
 class CategorySidebarRow(SidebarRow):
-    def __init__(self, category, application):
+    def __init__(self, category: Category, application):
         super().__init__(
-            category["name"],
+            category.name,
             "user_category",
-            category["name"],
+            category.name,
             LutrisSidebar.get_sidebar_icon("folder-symbolic"),
             application=application,
+            tooltip=category.description,
         )
-        self.category = category
+        self._category: Category = category
 
-        self._sort_name = locale.strxfrm(category["name"])
+        self._sort_name = locale.strxfrm(category.name)
 
     @property
     def sort_key(self):
         return get_natural_sort_key(self.name)
+
+    @property
+    def category(self) -> Category:
+        return self._category
+
+    @category.setter
+    def category(self, category: Category):
+        self._category = category
+        self.id = self._category.name
+        self.name = self._category.name
+        self.label.set_text(self._category.name)
+        self.label.set_tooltip_text(self._category.description)
 
     def get_actions(self):
         """Return the definition of buttons to be added to the row"""
         return [("applications-system-symbolic", _("Edit Games"), self.on_category_clicked, "manage-category-games")]
 
     def on_category_clicked(self, button):
-        category = categories_db.get_category_by_id(self.category["id"]) or self.category
+        category = categories_db.get_category_by_id(self.category.id) or self.category
         self.application.show_window(EditCategoryGamesDialog, category=category, parent=self.get_root())
         return True
 
@@ -461,7 +475,7 @@ class LutrisSidebar(Gtk.ListBox):
         self.runner_rows = {}
         self.platform_rows = {}
 
-        self.category_rows = {}
+        self.category_rows = dict[str, CategorySidebarRow]()
         self.saved_search_rows = {}
         # A dummy objects that allows inspecting why/when we have a show() call on the object.
         self.games_row = DummyRow()
@@ -728,10 +742,10 @@ class LutrisSidebar(Gtk.ListBox):
             self.insert(row, index)
 
         categories_db.remove_unused_categories()
-        categories = [c for c in categories_db.get_categories() if not categories_db.is_reserved_category(c["name"])]
+        categories = [c for c in categories_db.get_categories() if not categories_db.is_reserved_category(c.name)]
         saved_searches = saved_search_db.get_saved_searches()
 
-        self.used_categories = {c["name"] for c in categories}
+        self.used_categories = {c.name for c in categories}
         self.saved_searches = {s.name for s in saved_searches}
         self.active_services = services.get_enabled_services()
         self.installed_runners = [runner.name for runner in runners.get_installed()]
@@ -783,13 +797,18 @@ class LutrisSidebar(Gtk.ListBox):
         stale_categories = set(self.category_rows.keys()) - self.used_categories
         for stale_name in stale_categories:
             stale_row = self.category_rows.pop(stale_name)
-            stale_row.unparent()
+            self.remove(stale_row)
 
         for category in categories:
-            if category["name"] not in self.category_rows:
+            if category.name not in self.category_rows:
                 new_category_row = CategorySidebarRow(category, application=self.application)
-                self.category_rows[category["name"]] = new_category_row
+                self.category_rows[category.name] = new_category_row
                 insert_row(new_category_row)
+            else:
+                # Update the category for the sidebar label if it has changed
+                category_row = self.category_rows[category.name]
+                if category != category_row.category:
+                    category_row.category = category
 
         for saved_search in saved_searches:
             if saved_search.name not in self.saved_search_rows:

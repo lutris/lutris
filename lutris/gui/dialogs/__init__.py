@@ -514,7 +514,7 @@ class ErrorDialog(MessageBox):
         super().__init__(
             "error",
             _truncate(message_markup or ""),
-            _truncate(secondary_markup) if secondary_markup else None,
+            _truncate(secondary_markup, limit=4096) if secondary_markup else None,
             parent=parent,
         )
 
