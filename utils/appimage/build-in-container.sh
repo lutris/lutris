@@ -63,12 +63,22 @@ mkdir -p "$TARGET"
 #
 # --break-system-packages opts past Noble's PEP 668 guard; safe because
 # --target installs to the AppDir, not the system Python.
+#
+# cryptography is capped because lutris/util/ubisoft/vdat.py needs 3DES to
+# unseal the key Wine's CryptProtectData() wraps around Ubisoft Connect's
+# cache key, and cryptography keeps 3DES in hazmat.decrepit, the module for
+# algorithms it means to remove. A release without it would build fine, but
+# AppImage users would silently get only the Ubisoft games the web API
+# returns. Before raising the cap, check that the new version still has
+# cryptography.hazmat.decrepit.ciphers.algorithms.TripleDES; the vdat tests
+# (tests/util/_test_ubisoft_vdat.py) fail without it.
 python3 -m pip install --no-compile --break-system-packages --target="$TARGET" \
     certifi \
     distro \
     evdev \
     lxml \
     pillow \
+    'cryptography<52' \
     pypresence \
     PyYAML \
     requests \

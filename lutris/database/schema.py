@@ -72,6 +72,7 @@ DATABASE: dict[str, DBSchema] = {
     "categories": [
         {"name": "id", "type": "INTEGER", "indexed": True},
         {"name": "name", "type": "TEXT", "unique": True},
+        {"name": "description", "type": "TEXT"},
     ],
     "games_categories": [
         {"name": "game_id", "type": "INTEGER", "indexed": False},

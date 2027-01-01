@@ -62,13 +62,18 @@ def build_path_cache(recreate=False):
 
 
 def add_to_path_cache(game):
-    """Add or update the path of a game in the cache"""
+    """Add or update the path of a game in the cache; a game that is not installed
+    has no place in it, and is removed."""
+    current_cache = read_path_cache()
+    if not game.is_installed:
+        if game.id in current_cache:
+            remove_from_path_cache(game)
+        return
     logger.debug("Adding %s to path cache", game)
     path = game.get_path_from_config()
     if not path:
         logger.warning("No path for %s", game)
         return
-    current_cache = read_path_cache()
     current_cache[game.id] = path
     _write_path_cache(current_cache)
     get_path_cache.cache_clear()
@@ -122,6 +127,13 @@ class MissingGames:
         GAME_START.register(self._on_game_event)
 
     def _on_game_event(self, game: Game) -> None:
+        # A game that is not installed can't be missing, even though its directory
+        # is gone; uninstalling it fires GAME_UPDATED.
+        if not game.is_installed:
+            if game.id in self.missing_game_ids:
+                self.missing_game_ids.discard(game.id)
+                self.updated.fire()
+            return
         # Read the live path off the Game rather than the cached cache —
         # add_to_path_cache() is itself a GAME_UPDATED handler, so the
         # cache may not have been refreshed yet when this fires.
@@ -174,9 +186,15 @@ class MissingGames:
 
         logger.debug("Checking for missing games")
 
+        # The cache can hold games that have since been uninstalled
+        installed_ids = {str(db_game["id"]) for db_game in get_games(filters={"installed": 1})}
         changed = False
         for game_id, path in get_path_cache().items():
-            if self._apply_missing_status(game_id, path):
+            if game_id not in installed_ids:
+                if game_id in self.missing_game_ids:
+                    self.missing_game_ids.discard(game_id)
+                    changed = True
+            elif self._apply_missing_status(game_id, path):
                 changed = True
         return changed
 
