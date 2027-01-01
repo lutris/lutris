@@ -26,6 +26,7 @@ from lutris.gui.widgets.utils import (
     get_default_icon_path,
     get_image_file_extension,
     get_pixbuf_by_path,
+    get_pixbuf_from_ico,
     get_required_pixbuf_by_path,
 )
 from lutris.runners import InvalidRunnerError, get_installed, import_runner
@@ -634,7 +635,9 @@ class GameInfoBox(AdvancedSettingsBox):
         temp_file = dest_path + ".tmp"
 
         def transcode():
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(image_path, width, height)
+            pixbuf = get_pixbuf_from_ico(image_path, (width, height))
+            if not pixbuf:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(image_path, width, height)
             # JPEG encoding looks rather better at high quality;
             # PNG encoding just ignores this option.
             pixbuf.savev(temp_file, file_format, ["quality"], ["100"])

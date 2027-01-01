@@ -313,6 +313,28 @@ def get_pixbuf_by_path(
     return GdkPixbuf.Pixbuf.new_from_file(path)
 
 
+def get_pixbuf_from_ico(path: str, size: tuple[int, int]) -> GdkPixbuf.Pixbuf | None:
+    """Reads the largest image in a Windows icon file and scales it to fit the size,
+    preserving its aspect ratio. Returns None if this isn't an icon that Pillow can read.
+
+    GdkPixbuf can't do this: it ignores the images that are stored as PNG, which usually
+    includes the largest one. It uses a smaller one, or fails if there is no other."""
+    if not Image:
+        return None
+    try:
+        with Image.open(path) as image:
+            if image.format != "ICO":
+                return None
+            rgba = image.convert("RGBA")
+    except (OSError, ValueError, SyntaxError):
+        return None  # GdkPixbuf supports formats that Pillow doesn't
+    scale = min(size[0] / rgba.width, size[1] / rgba.height)
+    width, height = max(1, round(rgba.width * scale)), max(1, round(rgba.height * scale))
+    rgba = rgba.resize((width, height), Image.Resampling.LANCZOS)
+    pixels = GLib.Bytes.new(rgba.tobytes())
+    return GdkPixbuf.Pixbuf.new_from_bytes(pixels, GdkPixbuf.Colorspace.RGB, True, 8, width, height, width * 4)
+
+
 def get_required_pixbuf_by_path(
     path: str, size: tuple[int, int] | None = None, preserve_aspect_ratio: bool = True
 ) -> GdkPixbuf.Pixbuf:
