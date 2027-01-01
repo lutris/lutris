@@ -225,7 +225,10 @@ def set_artwork(game: "Game") -> None:
         ("icon", source_icon, os.path.join(artwork_path, "{}_icon.jpg".format(shortcut_id))),
     ]
     for name, source, target in assets:
-        if not system.path_exists(target, exclude_empty=True):
+        # Steam stores custom artwork with the original image format's extension.
+        stem = os.path.splitext(target)[0]
+        existing = (target, stem + ".png", stem + ".webp")
+        if not any(system.path_exists(path, exclude_empty=True) for path in existing):
             try:
                 shutil.copyfile(source, target)
                 logger.debug("Copied %s %s asset to %s", game, name, target)
