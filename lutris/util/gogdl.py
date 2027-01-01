@@ -347,3 +347,85 @@ def clear_stale_manifest(game_id, install_dir, runner):
     if manifest:
         os.remove(manifest)
         logger.debug("Cleared stale gogdl manifest at %s", manifest)
+
+
+def get_setup_commands(game_id, game_path, product_ids):
+    """Return the (executable, arguments) pairs that finish a Windows depot install.
+
+    gogdl only downloads; GOG leaves registry keys, default user files and the like
+    to a setup program. Newer builds share a 'script interpreter', that carries out
+    the goggame-*.script files; older ones have an .exe that GOG built for each
+    product, among the support files. Both are Inno Setup programs, and need Windows
+    paths. They ignore switches they don't know, but can refuse to run without /Language.
+
+    Args:
+        game_id: GOG product ID of the base game
+        game_path: The directory containing the goggame-*.info files
+        product_ids: IDs of the products to set up; the base game, DLCs or both
+    """
+    manifest_path = _find_manifest(game_id, game_path, "wine")
+    if not manifest_path:
+        logger.warning("No gogdl manifest for %s, so its setup can't be run", game_id)
+        return []
+    with open(manifest_path, encoding="utf-8") as manifest_file:
+        manifest = json.load(manifest_file)
+
+    support_path = os.path.join(game_path, "gog-support")
+    interpreter = None
+    if manifest.get("version") == 1:
+        executables = [(c["gameID"], c["executable"]) for c in manifest["product"].get("support_commands") or []]
+    else:
+        executables = [(p["productId"], p.get("temp_executable")) for p in manifest["products"]]
+        if manifest.get("scriptInterpreter"):
+            interpreter = _download_script_interpreter()
+
+    commands = []
+    for product_id, executable in executables:
+        info_path = os.path.join(game_path, "goggame-%s.info" % product_id)
+        if product_id not in product_ids or not os.path.isfile(info_path):
+            continue
+        if interpreter:
+            path = interpreter
+        elif executable:
+            path = os.path.join(support_path, product_id, executable.replace("\\", "/").lstrip("/"))
+            if not os.path.isfile(path):
+                logger.warning("GOG setup program %s is missing", path)
+                continue
+        else:
+            continue
+
+        with open(info_path, encoding="utf-8") as info_file:
+            info = json.load(info_file)
+        language = info.get("language") or "English"
+        arguments = [
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/DIR=" + _to_windows_path(game_path),
+            "/Language=" + language,
+            "/LANG=" + language,
+            "/ProductId=" + product_id,
+            "/galaxyclient",
+            "/buildId=%s" % info.get("buildId", ""),
+            "/nodesktopshorctut",  # GOG's own typo
+            "/nodesktopshortcut",
+        ]
+        if interpreter:
+            arguments.append("/supportDir=" + _to_windows_path(support_path))
+        commands.append((path, arguments))
+    return commands
+
+
+def _to_windows_path(path):
+    return "Z:" + os.path.abspath(path).replace("/", "\\")
+
+
+def _download_script_interpreter():
+    """Download GOG's script interpreter if it's missing or outdated, and return its path."""
+    redist_path = os.path.join(settings.CACHE_DIR, "gogdl", "redist")
+    os.makedirs(redist_path, exist_ok=True)
+    env = {**os.environ, "GOGDL_CONFIG_PATH": os.path.join(settings.CACHE_DIR, "gogdl")}
+    cmd = [_get_gogdl_binary(), "--auth-config-path", GOGDL_AUTH_PATH, "redist", "--ids", "ISI", "--path", redist_path]
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
+    if result.returncode != 0:
+        raise RuntimeError("gogdl redist failed (exit code %d): %s" % (result.returncode, result.stderr.strip()))
+    return os.path.join(redist_path, "__redist/ISI/scriptinterpreter.exe")

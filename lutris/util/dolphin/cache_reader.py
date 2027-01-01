@@ -5,7 +5,10 @@ import os
 from lutris.util.log import logger
 
 DOLPHIN_GAME_CACHE_FILE = os.path.expanduser("~/.cache/dolphin-emu/gamelist.cache")
-SUPPORTED_CACHE_VERSION = 24
+SUPPORTED_CACHE_VERSIONS = range(24, 28)
+
+# In the order of Dolphin's numbers for them, see DiscIO::Platform
+PLATFORMS = ["GameCubeDisc", "Triforce", "WiiDisc", "WiiWAD", "ELFOrDOL"]
 
 
 def get_hex_string(string):
@@ -41,6 +44,7 @@ class DolphinCacheReader:
         "internal_name": "s",
         "game_id": "s",
         "gametdb_id": "s",
+        "triforce_id": "s",
         "title_id": 8,
         "maker_id": "s",
         "region": 4,
@@ -52,6 +56,7 @@ class DolphinCacheReader:
         "compression_method": "s",
         "revision": 2,
         "disc_number": 1,
+        "is_two_disc_game": "b",
         "apploader_date": "s",
         "custom_name": "s",
         "custom_description": "s",
@@ -66,13 +71,20 @@ class DolphinCacheReader:
         self.offset = 0
         with open(DOLPHIN_GAME_CACHE_FILE, "rb") as dolphin_cache_file:
             self.cache_content = dolphin_cache_file.read()
-        cache_version = get_word_len(self.cache_content[:4])
-        if cache_version != SUPPORTED_CACHE_VERSION:
-            logger.warning("Dolphin cache version expected %s but found %s", SUPPORTED_CACHE_VERSION, cache_version)
+        self.cache_version = get_word_len(self.cache_content[:4])
+        if self.cache_version not in SUPPORTED_CACHE_VERSIONS:
+            logger.warning(
+                "Dolphin cache version expected %s to %s but found %s",
+                SUPPORTED_CACHE_VERSIONS[0],
+                SUPPORTED_CACHE_VERSIONS[-1],
+                self.cache_version,
+            )
 
     def get_game(self):
         game = {}
         for key, i in self.structure.items():
+            if not self.has_field(key):
+                continue
             if i == "s":
                 game[key] = self.get_string()
             elif i == "b":
@@ -85,7 +97,23 @@ class DolphinCacheReader:
                 game[key] = self.get_cover()
             else:
                 game[key] = self.get_raw(i)
+        game["platform"] = self.get_platform_name(int(game["platform"], 16))
         return game
+
+    def has_field(self, key):
+        """Return whether a field is present in this version of the cache"""
+        if key == "is_two_disc_game":
+            return self.cache_version >= 25
+        if key == "triforce_id":
+            return self.cache_version == 26
+        return True
+
+    def get_platform_name(self, number):
+        """Return the name of a platform from its number, which depends on the version of the cache"""
+        platforms = PLATFORMS
+        if self.cache_version < 26:
+            platforms = [platform for platform in PLATFORMS if platform != "Triforce"]
+        return platforms[number] if number < len(platforms) else ""
 
     def get_games(self):
         self.offset += self.header_size

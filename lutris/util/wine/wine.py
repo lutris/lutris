@@ -2,6 +2,7 @@
 
 import os
 import signal
+import subprocess
 import time
 from collections import OrderedDict
 from gettext import gettext as _
@@ -303,7 +304,12 @@ def is_esync_limit_set() -> bool:
 
 def is_fsync_supported() -> bool:
     """Checks if the running kernel has Valve's futex patch applied."""
-    return fsync.get_fsync_support()
+    try:
+        return fsync.get_fsync_support()
+    except subprocess.TimeoutExpired as ex:
+        # This is not cached, so we check again the next time
+        logger.warning("Unable to check for fsync support: %s", ex)
+        return False
 
 
 def get_default_wine_version() -> str:

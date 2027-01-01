@@ -16,7 +16,8 @@ from lutris import runners, settings
 from lutris.database.games import get_games
 from lutris.database.schema import syncdb
 from lutris.game import Game
-from lutris.runners.json import load_json_runners
+from lutris.runners.json import JSON_RUNNER_SYSTEM_DIR, JSON_RUNNER_USER_DIR, load_json_runners_from_dir
+from lutris.runners.yaml import YAML_RUNNER_SYSTEM_DIR, YAML_RUNNER_USER_DIR, load_yaml_runners_from_dir
 from lutris.services import DEFAULT_SERVICES
 from lutris.util.graphics import vkquery
 from lutris.util.graphics.gpu import preload_gpus
@@ -160,7 +161,15 @@ def run_all_checks(async_ops: bool = True) -> None:
 
 def init_lutris():
     """Run full initialization of Lutris"""
-    runners.inject_runners(load_json_runners())
+
+    # User-defined runners override system runners
+    # YAML runners override JSON runners
+    runners.inject_runners(
+        load_json_runners_from_dir(JSON_RUNNER_SYSTEM_DIR)
+        | load_yaml_runners_from_dir(YAML_RUNNER_SYSTEM_DIR)
+        | load_json_runners_from_dir(JSON_RUNNER_USER_DIR)
+        | load_yaml_runners_from_dir(YAML_RUNNER_USER_DIR)
+    )
     init_dirs()
     try:
         syncdb()

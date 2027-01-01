@@ -4,6 +4,7 @@ import tempfile
 import zipfile
 from collections import OrderedDict
 from unittest import TestCase
+from unittest.mock import patch
 
 from lutris.util import fileio, strings, system
 from lutris.util.steam import vdfutils
@@ -101,6 +102,26 @@ class TestStringUtils(TestCase):
         slug = strings.slugify(name)
         self.assertTrue(len(slug) > 0)
 
+    def test_slugify_tells_nonwestern_names_with_the_same_number_apart(self):
+        names = ["Ведьмак 3", "Готика 3", "三国志14", "信长之野望14", "Метро - Исход", "Сталкер - Зов Припяти"]
+        slugs = [strings.slugify(name) for name in names]
+        self.assertEqual(len(set(slugs)), len(names), slugs)
+        # The same name must always give the same slug, and a slug must stay as it is
+        self.assertEqual([strings.slugify(name) for name in names], slugs)
+        self.assertEqual([strings.slugify(slug) for slug in slugs], slugs)
+
+    def test_slugify_keeps_numbers_and_latin_letters(self):
+        for name, slug in (
+            ("1942", "1942"),
+            ("2048™", "2048"),
+            ("720°", "720"),
+            ("Quake™ 3", "quake-3"),
+            ("Pokémon 3", "pokemon-3"),
+            ("Half-Life 2: Эпизод 1", "half-life-2-1"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(strings.slugify(name), slug)
+
     def test_gtk_safe_urls(self):
         self.assertEqual(strings.gtk_safe_urls("foo bar"), "foo bar")
         self.assertEqual(
@@ -147,6 +168,15 @@ class TestStringUtils(TestCase):
         self.assertEqual(strings.parse_playtime("2h45m"), 2.75)
         self.assertEqual(strings.parse_playtime("2h45"), 2.75)
         self.assertEqual(strings.parse_playtime("2:45"), 2.75)
+
+    def test_parse_localized_playtime(self):
+        # The final sigma in the Greek translation of "hours" changes under casefold().
+        translations = {"hours": "ώρες", "minutes": "λεπτά"}
+        with patch.object(strings, "_", lambda text: translations.get(text, text)):
+            text = strings.get_formatted_playtime(2.5)
+            self.assertEqual(text, "2 ώρες 30 λεπτά")
+            self.assertEqual(strings.parse_playtime(text), 2.5)
+            self.assertEqual(strings.parse_playtime(text.upper()), 2.5)
 
     def test_computer_size(self):
         self.assertEqual(strings.computer_size("512 bytes"), 512)

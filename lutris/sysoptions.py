@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from lutris import runners
 from lutris.util import linux, system
-from lutris.util.display import DISPLAY_MANAGER, SCREEN_SAVER_INHIBITOR, is_compositing_enabled, is_display_x11
+from lutris.util.display import get_display_manager, is_compositing_enabled, is_display_x11
 from lutris.util.graphics.gpu import get_gpus
-from lutris.util.sniper import get_sniper_run_command
+from lutris.util.steam_runtime import Runtime, is_runtime_available
 
 if TYPE_CHECKING:
     from lutris.config import LutrisConfig
@@ -20,10 +20,18 @@ def get_resolution_choices() -> list[tuple[str, str]]:
     """Return list of available resolutions as label, value tuples
     suitable for inclusion in drop-downs.
     """
-    resolutions = DISPLAY_MANAGER.get_resolutions()
+    resolutions = get_display_manager().get_resolutions()
     resolution_choices = list(zip(resolutions, resolutions))
     resolution_choices.insert(0, (_("Keep current"), "off"))
     return resolution_choices
+
+
+def get_gamescope_resolution_choices() -> list[tuple[str, str]]:
+    """Return list of resolutions for gamescope as label, value tuples; 'Auto' passes no
+    resolution, and leaves gamescope to choose.
+    """
+    resolutions = get_display_manager().get_resolutions()
+    return [(_("Auto"), "")] + list(zip(resolutions, resolutions))
 
 
 def get_locale_choices() -> list[tuple[str, str]]:
@@ -61,7 +69,7 @@ def get_gpu_list() -> list[tuple[str, str]]:
 
 def get_output_choices() -> list[tuple[str, str]]:
     """Return list of outputs for drop-downs"""
-    displays = DISPLAY_MANAGER.get_display_names()
+    displays = get_display_manager().get_display_names()
     output_choices = list(zip(displays, displays))
     output_choices.insert(0, (_("Off"), "off"))
     output_choices.insert(1, (_("Primary"), "primary"))
@@ -73,7 +81,7 @@ def get_output_list() -> list[tuple[str, str]]:
     This is used to indicate to SDL 1.2 which monitor to use.
     """
     choices = [(_("Off"), "off")]
-    displays = DISPLAY_MANAGER.get_display_names()
+    displays = get_display_manager().get_display_names()
     for index, output in enumerate(displays):
         # Display name can't be used because they might not be in the right order
         # Using DISPLAYS to get the number of connected monitors
@@ -81,15 +89,13 @@ def get_output_list() -> list[tuple[str, str]]:
     return choices
 
 
-def _is_not_wine_runner(_option_key: str, config: "LutrisConfig") -> bool:
-    """Hide option for Wine-based runners since they already use Sniper via umu."""
+def _supports_container_runtime(_option_key: str, config: "LutrisConfig") -> bool:
+    """Hide the option for the runners that can't be run in a runtime container,
+    like Wine, which gets its runtime from umu already."""
     if not config.runner_slug:
         return True
     try:
-        from lutris.runners.wine import wine
-
-        runner = runners.import_runner(config.runner_slug)
-        return not issubclass(runner, wine)
+        return runners.import_runner(config.runner_slug).supports_container_runtime
     except (runners.InvalidRunnerError, ImportError):
         return True
 
@@ -135,16 +141,38 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
     },
     {
         "section": _("Lutris"),
-        "option": "use_sniper_runtime",
-        "type": "bool",
-        "label": _("Use Sniper runtime"),
-        "default": False,
-        "condition": lambda: get_sniper_run_command() is not None,
-        "visible": _is_not_wine_runner,
+        "option": "runtime",
+        "type": "choice",
+        "label": _("Runtime"),
+        "choices": [
+            (_("Automatic"), Runtime.AUTO.value),
+            (_("None (run on the host system)"), Runtime.HOST.value),
+            (_("Steam Linux Runtime 1.0 (scout)"), Runtime.SCOUT.value),
+            (_("Steam Linux Runtime 3.0 (sniper)"), Runtime.STEAMRT3.value),
+            (_("Steam Linux Runtime 4.0"), Runtime.STEAMRT4.value),
+        ],
+        "default": Runtime.AUTO.value,
+        "condition": is_runtime_available,
+        "visible": _supports_container_runtime,
         "help": _(
-            "Run the game inside the Steam Sniper runtime (pressure-vessel container). "
-            "This replaces the Lutris runtime with Valve's curated library set. "
-            "Requires umu-launcher or Steam to be installed."
+            "Run the game inside a Steam Linux Runtime container, which provides the "
+            "libraries games expect instead of relying on the ones of your system. "
+            "Scout suits older games, including 32-bit ones. Automatic uses the "
+            "runtime the runner was built for."
+        ),
+    },
+    {
+        "section": _("Lutris"),
+        "option": "libraries",
+        "type": "mapping",
+        "label": _("Additional libraries"),
+        "mapping_columns": [_("Library"), _("Architectures")],
+        "advanced": True,
+        "visible": _supports_container_runtime,
+        "help": _(
+            "Libraries the game needs that the runtime doesn't provide. Lutris downloads "
+            "them and makes them available to the game. Give the name the game asks "
+            "for, like libpng12.so.0, and the architectures needed: i386, x86_64 or aarch64."
         ),
     },
     {
@@ -206,9 +234,8 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "option": "disable_screen_saver",
         "label": _("Prevent sleep"),
         "type": "bool",
-        "default": SCREEN_SAVER_INHIBITOR is not None,
+        "default": True,
         "advanced": True,
-        "condition": SCREEN_SAVER_INHIBITOR is not None,
         "help": _("Prevents the computer from suspending when a game is running."),
     },
     {
@@ -293,13 +320,15 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "option": "gamescope_output_res",
         "type": "choice_with_entry",
         "label": _("Output Resolution"),
-        "choices": DISPLAY_MANAGER.get_resolutions,
+        "choices": get_gamescope_resolution_choices,
+        "default": "",
         "advanced": True,
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
         "help": _(
             "Set the resolution used by gamescope.\n"
             "Resizing the gamescope window will update these settings.\n"
+            "<b>Auto:</b> a 1280x720 window, or the screen's resolution when fullscreen\n"
             "\n"
             "<b>Custom Resolutions:</b> (width)x(height)"
         ),
@@ -309,10 +338,16 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "option": "gamescope_game_res",
         "type": "choice_with_entry",
         "label": _("Game Resolution"),
-        "choices": DISPLAY_MANAGER.get_resolutions,
+        "choices": get_gamescope_resolution_choices,
+        "default": "",
         "conditional_on": "gamescope",
         "condition": system.can_find_executable("gamescope"),
-        "help": _("Set the maximum resolution used by the game.\n\n<b>Custom Resolutions:</b> (width)x(height)"),
+        "help": _(
+            "Set the maximum resolution used by the game.\n"
+            "<b>Auto:</b> the same as the output resolution\n"
+            "\n"
+            "<b>Custom Resolutions:</b> (width)x(height)"
+        ),
     },
     {
         "section": _("Gamescope"),
@@ -459,6 +494,7 @@ system_options: list[dict[str, Any]] = [  # pylint: disable=invalid-name
         "type": "mapping",
         "label": _("Environment variables"),
         "help": _("Environment variables loaded at run time"),
+        "notes_option": "env_notes",
     },
     {
         "section": _("Game execution"),

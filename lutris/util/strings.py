@@ -36,9 +36,11 @@ def slugify(value: str) -> str:
     _value = _value.decode("utf-8")
     _value = str(re.sub(r"[^\w\s-]", "", _value)).strip().lower()
     slug = re.sub(r"[-\s]+", "-", _value)
-    if not slug:
-        # The slug is empty, likely because the string contains only non-latin
-        # characters
+    had_letters = any(c.isalpha() for c in str(value))
+    has_letters = any(c.isalpha() for c in slug)
+    if not slug or (had_letters and not has_letters):
+        # Non-latin letters are dropped, and numbers alone can't tell titles apart:
+        # "Ведьмак 3" and "Готика 3" would both be "3"
         slug = get_uuid_from_string(value)
     return slug
 
@@ -249,35 +251,46 @@ class PlaytimeParts:
         )
 
     def matches(self, hours: float) -> bool:
+        """True if 'hours' is equal to this playtime when rounded to the smallest unit used,
+        but with allowances for fractional numbers as well."""
+        units = [
+            (self.minutes, 1 / 60),
+            (self.hours, 1),
+            (self.days, 24),
+            (self.weeks, 24 * 7),
+            (self.months, 24 * 30),
+            (self.years, 24 * 365),
+        ]
         total_hours = self.get_total_hours()
-        if self.minutes != 0.0:
-            return math.isclose(total_hours * 60, round(hours * 60, 0))
-        if self.hours != 0.0:
-            return math.isclose(total_hours, round(hours, 0))
-        if self.days != 0.0:
-            return math.isclose(total_hours / 24, round(hours / 24, 0))
-        if self.weeks != 0.0:
-            hours_per_week = 24 * 7
-            return math.isclose(total_hours / hours_per_week, round(hours / hours_per_week, 0))
-        if self.months != 0.0:
-            hours_per_month = 24 * 30
-            return math.isclose(total_hours / hours_per_month, round(hours / hours_per_month, 0))
-        if self.years != 0.0:
-            hours_per_year = 24 * 365
-            return math.isclose(total_hours / hours_per_year, round(hours / hours_per_year, 0))
 
-        # if 0 overall, treat as 0 minutes
-        return math.isclose(total_hours * 60, round(hours * 60, 0))
+        def is_whole(total: float, unit_index: int) -> bool:
+            """True if total is a whole number of the unit indicated."""
+            hours_per_unit = units[unit_index][1]
+            return math.isclose(total / hours_per_unit, round(total / hours_per_unit))
+
+        # if 0 overall, select index 0, minutes, and we'll settle for that.
+        index = next((i for i, (count, _hours) in enumerate(units) if count), 0)
+
+        # A fraction, like in "1.5 hours", can only be compared in a smaller unit than its
+        # nominal unit, so we scan to find it; and settle for minutes if we can find nothing better.
+        while index > 0 and not is_whole(total_hours, index):
+            index -= 1
+
+        unit_hours = units[index][1]
+        return round(total_hours / unit_hours) == round(hours / unit_hours)
 
     def add_part(self, num: float, unit: str) -> bool:
         # This function works out how many hours are meant by some
         # number of some unit.
-        hour_units = ["h", "hr", "hours", "hour", _("hour"), _("hours")]
-        minute_units = ["m", "min", "minute", "minutes", _("minute"), _("minutes")]
-        day_units = ["d", _("day"), _("days")]
-        week_units = ["wk", _("week"), _("weeks")]
-        month_units = ["mo", _("month"), _("months")]
-        year_units = ["yr", _("year"), _("years")]
+        #
+        # Case folding can be needed after localization, where it's not
+        # equilavant to .lower().
+        hour_units = ["h", "hr", "hours", "hour", _("hour").casefold(), _("hours").casefold()]
+        minute_units = ["m", "min", "minute", "minutes", _("minute").casefold(), _("minutes").casefold()]
+        day_units = ["d", _("day").casefold(), _("days").casefold()]
+        week_units = ["wk", _("week").casefold(), _("weeks").casefold()]
+        month_units = ["mo", _("month").casefold(), _("months").casefold()]
+        year_units = ["yr", _("year").casefold(), _("years").casefold()]
         if unit in hour_units:
             self.hours += num
         elif unit in minute_units:

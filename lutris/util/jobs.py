@@ -18,7 +18,7 @@ class AsyncCall(threading.Thread):
     def __init__(
         self,
         func: Callable[..., ResultType],
-        callback: Callable[[ResultType, Exception], None] | None,
+        callback: Callable[[ResultType, Exception], object] | None,
         *args: Any,
         callback_target: "Gtk.Widget | None" = None,
         **kwargs: Any,
@@ -40,8 +40,8 @@ class AsyncCall(threading.Thread):
         self.start()
 
     def _protect_callback(
-        self, callback: Callable[[Any, Exception], None], callback_target: "Gtk.Widget | None" = None
-    ) -> Callable[[Any, Exception], None]:
+        self, callback: Callable[[Any, Exception], object], callback_target: "Gtk.Widget | None" = None
+    ) -> Callable[[Any, Exception], object]:
         """Wraps and hooks up an on-destroyed handler on the callback_target that
         removes the callback; this prevents an AsyncJob from completing on a
         destroyed widget, which can cause a crash.
@@ -173,15 +173,15 @@ def run_until_complete(
     """
     context = GLib.MainContext.default()
     done = False
-    error_holder: list[Exception | None] = [None]
+    error: Exception | None = None
 
     def on_complete() -> None:
         nonlocal done
         done = True
 
     def on_error(ex: Exception) -> None:
-        nonlocal done
-        error_holder[0] = ex
+        nonlocal done, error
+        error = ex
         done = True
 
     deadline = GLib.get_monotonic_time() + int(timeout_seconds * 1_000_000)
@@ -192,8 +192,8 @@ def run_until_complete(
             raise TimeoutError(f"Async operation timed out after {timeout_seconds}s")
         context.iteration(True)
 
-    if error_holder[0]:
-        raise error_holder[0]
+    if error:
+        raise error
 
 
 def schedule_repeating_at_idle(

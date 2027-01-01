@@ -14,11 +14,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-gi-cairo \
         python3-venv \
         libgirepository-2.0-dev \
-        gir1.2-gtk-3.0 \
-        gir1.2-webkit2-4.1 \
-        libgnome-desktop-3-dev \
+        gir1.2-gtk-4.0 \
+        gir1.2-webkit-6.0 \
+        glib-networking \
+        adwaita-icon-theme \
+        librsvg2-common \
         libcairo2-dev \
-        libgtk-3-dev \
+        libgtk-4-dev \
+        libwebkitgtk-6.0-dev \
         libgdk-pixbuf-2.0-dev \
         libdbus-1-dev \
         libdbus-glib-1-dev \
@@ -28,7 +31,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         xvfb \
         xauth \
         p7zip-full \
+        cabextract \
+        unzip \
+        curl \
         x11-utils \
+        x11-xserver-utils \
         libgl1-mesa-dri \
         mesa-utils \
         pciutils \

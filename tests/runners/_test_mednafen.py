@@ -20,7 +20,6 @@ class FindJoysticksTest(TestCase):
             patch.object(mednafen, "is_suppressed", return_value=True),
             patch.object(mednafen, "check_installed", return_value=True),
             patch.object(mednafen, "get_executable", return_value="/usr/bin/mednafen"),
-            patch("lutris.runners.mednafen.subprocess.Popen") as popen,
+            patch("lutris.runners.mednafen.system.execute", return_value=MEDNAFEN_OUTPUT),
         ):
-            popen.return_value.__enter__.return_value.communicate.return_value = (MEDNAFEN_OUTPUT, "")
             self.assertEqual(mednafen().find_joysticks(), ["0x0005045e02fd0000"])

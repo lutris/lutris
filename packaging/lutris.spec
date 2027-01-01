@@ -1,7 +1,7 @@
 %global appid net.lutris.Lutris
 
 Name:           lutris
-Version:        0.5.23
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        Video game preservation platform
 
@@ -37,6 +37,7 @@ Requires:       cabextract
 Requires:       glib-networking
 Requires:       mesa-vulkan-drivers
 Requires:       vulkan-loader
+Recommends:     python3-cryptography
 Recommends:     wine-core
 
 %ifarch x86_64
@@ -45,8 +46,8 @@ Requires:       vulkan-loader(x86-32)
 %endif
 
 %if 0%{?fedora}
-Requires:       gtk3, psmisc, xrandr
-Requires:       gnome-desktop3
+Requires:       gtk4, psmisc, xrandr
+Requires:       webkitgtk6.0
 Requires:       mesa-libGL
 %ifarch x86_64
 Requires:       mesa-libGL(x86-32)
@@ -54,13 +55,12 @@ Requires:       mesa-libGL(x86-32)
 %endif
 
 %if 0%{?suse_version}
-BuildRequires:  typelib-1_0-Gtk-3_0
+BuildRequires:  typelib-1_0-Gtk-4_0
 BuildRequires:  update-desktop-files
 BuildRequires:  hicolor-icon-theme
-Requires:       typelib-1_0-Gtk-3_0
-Requires:       typelib-1_0-GnomeDesktop-3_0
-Requires:       (typelib-1_0-WebKit2-4_0 or typelib-1_0-WebKit2-4_1)
-Requires:       typelib-1_0-Notify-0_7
+Requires:       typelib-1_0-Gtk-4_0
+Requires:       typelib-1_0-WebKit-6_0
+Requires:       xrandr
 %endif
 
 

@@ -16,6 +16,12 @@ from lutris.util.downloader import BaseDownloader, SimpleDownloader
 from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
+CARTRIDGES_FOLDER = "cartridges"
+# Cartridges downloaded from the BBS are copies Lutris can fetch again. They are not kept in
+# the runner directory, which is deleted on updates and uninstalls.
+CARTRIDGES_DIR = os.path.join(settings.CACHE_DIR, "pico8", CARTRIDGES_FOLDER)
+TEMP_CARTRIDGE_PATH = os.path.join(CARTRIDGES_DIR, "tmp.p8.png")
+
 
 class pico8(Runner):
     description = _("Runs PICO-8 fantasy console cartridges")
@@ -97,9 +103,9 @@ class pico8(Runner):
     def cart_path(self):
         main_file = self.game_config.get("main_file")
         if self.is_native and main_file.startswith("http"):
-            return os.path.join(settings.RUNNER_DIR, "pico8/cartridges", "tmp.p8.png")
+            return TEMP_CARTRIDGE_PATH
         if not os.path.exists(main_file) and main_file.isdigit():
-            return os.path.join(settings.RUNNER_DIR, "pico8/cartridges", main_file + ".p8.png")
+            return os.path.join(CARTRIDGES_DIR, main_file + ".p8.png")
         return main_file
 
     @property
@@ -128,6 +134,9 @@ class pico8(Runner):
             ]
         return args
 
+    def get_legacy_user_files(self) -> dict[str, str]:
+        return {CARTRIDGES_FOLDER: CARTRIDGES_DIR}
+
     def get_run_data(self):
         return {"command": self.launch_args, "env": self.get_env(os_env=False)}
 
@@ -140,8 +149,9 @@ class pico8(Runner):
     def prelaunch(self):
         if not self.game_config.get("main_file") and self.is_installed(suppress_allowed=False):
             return True
-        if os.path.exists(os.path.join(settings.RUNNER_DIR, "pico8/cartridges", "tmp.p8.png")):
-            os.remove(os.path.join(settings.RUNNER_DIR, "pico8/cartridges", "tmp.p8.png"))
+        self.migrate_legacy_user_files()
+        if os.path.exists(TEMP_CARTRIDGE_PATH):
+            os.remove(TEMP_CARTRIDGE_PATH)
 
         # Don't download cartridge if using web backend and cart is url
         if self.is_native or not self.game_config.get("main_file").startswith("http"):

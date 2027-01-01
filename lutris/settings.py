@@ -29,6 +29,7 @@ sio = SettingsIO(CONFIG_FILE)
 
 RUNNER_DIR = sio.read_setting("runner_dir") or os.path.join(DATA_DIR, "runners")
 RUNTIME_DIR = sio.read_setting("runtime_dir") or os.path.join(DATA_DIR, "runtime")
+LIBRARY_DIR = os.path.join(DATA_DIR, "libraries")
 CACHE_DIR = sio.read_setting("cache_dir") or os.path.join(GLib.get_user_cache_dir(), "lutris")
 TMP_DIR = os.path.join(CACHE_DIR, "tmp")
 GAME_CONFIG_DIR = os.path.join(CONFIG_DIR, "games")
@@ -45,14 +46,22 @@ ICON_PATH = os.path.join(GLib.get_user_data_dir(), "icons", "hicolor", "128x128"
 
 DB_PATH = sio.read_setting("pga_path") or os.path.join(DATA_DIR, "pga.db")
 
-test_modules = ["unittest", "nosetests", "nose2", "nose", "pytest"]
-for test_module in test_modules:
-    if test_module in sys.modules.keys():
+_TEST_TEMP_DIR: TemporaryDirectory[str] | None = None
+
+
+def use_temporary_database() -> None:
+    """Point DB_PATH at a new database in a temporary directory, unless it already is,
+    so that tests and test scripts never touch the user's library."""
+    global DB_PATH, _TEST_TEMP_DIR
+    if _TEST_TEMP_DIR is None:
         # This must be a module attribute: the directory is deleted when the
         # TemporaryDirectory is garbage collected, so it has to live as long as DB_PATH.
         _TEST_TEMP_DIR = TemporaryDirectory()
         DB_PATH = os.path.join(_TEST_TEMP_DIR.name, "pga.db")
-        break
+
+
+if any(test_module in sys.modules for test_module in ("unittest", "nosetests", "nose2", "nose", "pytest")):
+    use_temporary_database()
 
 
 SITE_URL = sio.read_setting("website") or "https://lutris.net"
@@ -62,6 +71,7 @@ INSTALLER_URL = SITE_URL + "/api/installers/%s"
 INSTALLER_REVISION_URL = SITE_URL + "/api/installers/game/%s/revisions/%s"
 GAME_URL = SITE_URL + "/games/%s/"
 RUNTIME_URL = SITE_URL + "/api/runtimes"
+LIBRARY_URL = SITE_URL + "/api/libraries"
 
 GITHUB_URL = "https://github.com/lutris/lutris"
 BUG_TRACKER_URL = GITHUB_URL + "/issues"

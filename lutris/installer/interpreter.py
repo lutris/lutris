@@ -17,9 +17,10 @@ from lutris.installer.installer import LutrisInstaller
 from lutris.runners import NonInstallableRunnerError, RunnerInstallationError, steam, wine
 from lutris.services.lutris import download_lutris_media
 from lutris.util import system
-from lutris.util.display import DISPLAY_MANAGER
+from lutris.util.display import get_display_manager
 from lutris.util.jobs import AsyncCall
 from lutris.util.log import logger
+from lutris.util.shared_libraries import install_libraries
 from lutris.util.strings import unpack_dependencies
 
 
@@ -96,7 +97,7 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         self.allowed_external_paths = set()
         self.current_command = 0  # Current installer command when iterating through them
         self.runners_to_install = []
-        self.current_resolution = DISPLAY_MANAGER.get_current_resolution()
+        self.current_resolution = get_display_manager().get_current_resolution()
         self.installer = LutrisInstaller(installer, self, service=self.service, appid=_appid)
 
         if not self.service and self.installer.service:
@@ -382,7 +383,11 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
                     AsyncCall(run_command, self._iter_commands)
             else:
                 logger.debug("Commands %d out of %s completed", self.current_command, len(commands))
-                self._finish_install()
+                if self._get_libraries():
+                    self.interpreter_ui_delegate.report_status(_("Downloading libraries"))
+                    AsyncCall(self._install_libraries, self._on_libraries_installed)
+                else:
+                    self._finish_install()
         except Exception as ex:
             # Redirect errors to the delegate, instead of the default ErrorDialog.
             logger.exception("Error during installation: %s", ex)
@@ -409,6 +414,24 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
             raise ScriptingError(_('The command "%s" does not exist.') % command_name)
         return command_name, getattr(self, command_name), command_params
 
+    def _get_libraries(self):
+        """Return the additional libraries the script asks for, as the 'libraries' system option"""
+        system_config = self.installer.script.get("system")
+        return system_config.get("libraries") if isinstance(system_config, dict) else None
+
+    def _install_libraries(self):
+        install_libraries(self._get_libraries())
+
+    def _on_libraries_installed(self, _result, error):
+        if error:
+            # Not worth failing the installation: the download is attempted again when the game starts
+            logger.error("Could not download the libraries of the game: %s", error)
+        try:
+            self._finish_install()
+        except Exception as ex:
+            logger.exception("Error during installation: %s", ex)
+            self.interpreter_ui_delegate.report_error(ex)
+
     def _finish_install(self):
         game_id, game_config = self.installer.save()
 
@@ -418,12 +441,13 @@ class ScriptInterpreter(GObject.Object, CommandsMixin):
         # Check that the game's executable can actually be found. A relative
         # entry point is resolved against the install directory, the same way
         # the runner resolves it at launch time, so we don't warn spuriously
-        # for scripts that use a relative exe.
+        # for scripts that use a relative exe. Some entry points, like the
+        # 'path' of a ScummVM game, are directories.
         exe_path = get_entry_point_path(game_config.get("game", {})) if game_config else ""
         if exe_path and not os.path.isabs(exe_path) and self.target_path:
             exe_path = os.path.join(self.target_path, exe_path)
 
-        if exe_path and not os.path.isfile(exe_path) and self.installer.runner != "web":
+        if exe_path and not os.path.exists(exe_path) and self.installer.runner != "web":
             status = (
                 _(
                     "The executable at path %s can't be found, please check the destination folder.\n"

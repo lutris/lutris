@@ -1,4 +1,4 @@
-# generated on 2026-11-07T19:02:30+00:00
+# generated on 2026-12-25T20:55:01+00:00
 
 share/applications/net.lutris.Lutris.desktop
 share/metainfo/net.lutris.Lutris.metainfo.xml
@@ -36,6 +36,7 @@ lutris/gui/config/edit_game_categories.py
 lutris/gui/config/edit_game.py
 lutris/gui/config/edit_saved_search.py
 lutris/gui/config/game_common.py
+lutris/gui/config/game_config_box.py
 lutris/gui/config/game_info_box.py
 lutris/gui/config/__init__.py
 lutris/gui/config/preferences_box.py
@@ -59,6 +60,7 @@ lutris/gui/dialogs/issue.py
 lutris/gui/dialogs/log.py
 lutris/gui/dialogs/move_game.py
 lutris/gui/dialogs/runner_install.py
+lutris/gui/dialogs/set_game_location.py
 lutris/gui/dialogs/uninstall_dialog.py
 lutris/gui/dialogs/webconnect_dialog.py
 lutris/gui/download_queue.py
@@ -72,25 +74,24 @@ lutris/gui/installer/widgets.py
 lutris/gui/installerwindow.py
 lutris/gui/lutriswindow.py
 lutris/gui/views/base.py
+lutris/gui/views/game_item.py
 lutris/gui/views/grid.py
 lutris/gui/views/__init__.py
 lutris/gui/views/list.py
 lutris/gui/views/media_loader.py
 lutris/gui/views/store_item.py
 lutris/gui/views/store.py
-lutris/gui/widgets/cellrenderers.py
 lutris/gui/widgets/common.py
 lutris/gui/widgets/contextual_menu.py
 lutris/gui/widgets/download_collection_progress_box.py
 lutris/gui/widgets/download_progress_box.py
 lutris/gui/widgets/game_bar.py
-lutris/gui/widgets/gi_composites.py
+lutris/gui/widgets/game_cover.py
 lutris/gui/widgets/__init__.py
 lutris/gui/widgets/log_text_view.py
 lutris/gui/widgets/navigation_stack.py
 lutris/gui/widgets/notifications.py
 lutris/gui/widgets/progress_box.py
-lutris/gui/widgets/scaled_image.py
 lutris/gui/widgets/searchable_entrybox.py
 lutris/gui/widgets/sidebar.py
 lutris/gui/widgets/status_icon.py
@@ -114,8 +115,10 @@ lutris/migrations/migrate_hidden_category.py
 lutris/migrations/migrate_hidden_ids.py
 lutris/migrations/migrate_multi_system_runners_to_use_platform_dict.py
 lutris/migrations/migrate_proton_to_wine_dir.py
+lutris/migrations/migrate_sidebar_visibility.py
 lutris/migrations/migrate_sortname.py
 lutris/migrations/migrate_steam_appids.py
+lutris/migrations/redream_to_flycast.py
 lutris/migrations/retrieve_discord_appids.py
 lutris/monitored_command.py
 lutris/runner_interpreter.py
@@ -123,6 +126,7 @@ lutris/runners/atari800.py
 lutris/runners/azahar.py
 lutris/runners/cemu.py
 lutris/runners/commands/dosbox.py
+lutris/runners/commands/flatpak.py
 lutris/runners/commands/__init__.py
 lutris/runners/commands/wine.py
 lutris/runners/dolphin.py
@@ -139,13 +143,14 @@ lutris/runners/libretro.py
 lutris/runners/linux.py
 lutris/runners/mame.py
 lutris/runners/mednafen.py
+lutris/runners/model.py
+lutris/runners/model_validator.py
 lutris/runners/mupen64plus.py
 lutris/runners/o2em.py
 lutris/runners/openmsx.py
 lutris/runners/osmose.py
 lutris/runners/pcsx2.py
 lutris/runners/pico8.py
-lutris/runners/redream.py
 lutris/runners/reicast.py
 lutris/runners/rpcs3.py
 lutris/runners/runner.py
@@ -154,12 +159,14 @@ lutris/runners/scummvm.py
 lutris/runners/shadps4.py
 lutris/runners/snes9x.py
 lutris/runners/steam.py
+lutris/runners/supermodel.py
 lutris/runners/vice.py
 lutris/runners/vita3k.py
 lutris/runners/web.py
 lutris/runners/wine.py
 lutris/runners/xemu.py
 lutris/runners/xenia.py
+lutris/runners/yaml.py
 lutris/runners/yuzu.py
 lutris/runners/zdoom.py
 lutris/runtime.py
@@ -225,6 +232,7 @@ lutris/util/egs/__init__.py
 lutris/util/extract.py
 lutris/util/fileio.py
 lutris/util/files.py
+lutris/util/flatpak_install.py
 lutris/util/flatpak.py
 lutris/util/gamecontrollerdb.py
 lutris/util/game_finder.py
@@ -251,6 +259,7 @@ lutris/util/magic.py
 lutris/util/mame/database.py
 lutris/util/mame/ini.py
 lutris/util/mame/__init__.py
+lutris/util/merge_games.py
 lutris/util/moddb.py
 lutris/util/nvidia.py
 lutris/util/path_cache.py
@@ -262,19 +271,21 @@ lutris/util/retroarch/core_config.py
 lutris/util/retroarch/firmware.py
 lutris/util/savesync.py
 lutris/util/settings.py
+lutris/util/shared_libraries.py
 lutris/util/shell.py
-lutris/util/sniper.py
 lutris/util/standalone_scripts.py
 lutris/util/steam/appmanifest.py
 lutris/util/steam/config.py
 lutris/util/steam/__init__.py
 lutris/util/steam/log.py
+lutris/util/steam_runtime.py
 lutris/util/steam/shortcut.py
 lutris/util/steam/steamid.py
 lutris/util/steam/vdf/__init__.py
 lutris/util/steam/vdfutils.py
 lutris/util/steam/watcher.py
 lutris/util/strings.py
+lutris/util/suspend_inhibitor.py
 lutris/util/system.py
 lutris/util/test_config.py
 lutris/util/textdomain.py
