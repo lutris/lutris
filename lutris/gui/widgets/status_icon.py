@@ -97,7 +97,8 @@ def _has_status_icon_host(connection: Gio.DBusConnection) -> bool:
             Gio.DBusCallFlags.NONE,
             1000,
         )
-        return bool(result.unpack()[0])
+        # Only a valid boolean property can confirm there is a rendering host.
+        return result.unpack()[0] is True
     except GLib.Error as ex:
         logger.debug("No status icon host available: %s", ex.message)
         return False

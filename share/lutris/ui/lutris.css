@@ -30,6 +30,11 @@ button.sidebar-btn {
   padding: 3px 6px;
 }
 
+.info-pill-warning {
+  color: @error_color;
+  background-color: alpha(@error_color, .1);
+}
+
 .option-wrapper-assigned-here > label {
     font-weight: bold;
 }
@@ -81,6 +86,22 @@ button.sidebar-btn {
 	min-height: 0px;
 	min-width: 0px;
 	border-radius: 0px;
+}
+
+.splash-hints {
+  opacity: 0.7;
+}
+
+.splash-hints separator {
+  background-color: currentColor;
+}
+
+.splash-title {
+  font-size: 2em;
+}
+
+.splash-tagline {
+  font-size: 1.3em;
 }
 
 .smallcheckbox label {

@@ -27,9 +27,9 @@ def merge_library_data(source: Game, target: Game) -> None:
     )
 
     # Lutris stores favorites and hidden games as categories, too
-    category_ids = {category["name"]: int(category["id"]) for category in categories_db.get_categories()}
-    source_categories = set(categories_db.get_categories_in_game(source.id))
-    target_categories = set(categories_db.get_categories_in_game(target.id))
+    category_ids = {category.name: category.id for category in categories_db.get_categories()}
+    source_categories = set(categories_db.get_category_names_in_game(source.id))
+    target_categories = set(categories_db.get_category_names_in_game(target.id))
     for name in source_categories - target_categories - {".hidden"}:
         categories_db.add_game_to_category(target.id, category_ids[name], no_signal=True)
     if ".hidden" in target_categories - source_categories:

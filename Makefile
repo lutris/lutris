@@ -59,7 +59,7 @@ smoke:
 
 req-python:
 	pip3 install PyYAML lxml requests Pillow setproctitle distro dbus-python evdev \
-	 PyGObject pypresence moddb
+	 PyGObject cryptography pypresence moddb
 
 install-hooks:
 	ln -sf -t .git/hooks/ ../../.hooks/pre-commit

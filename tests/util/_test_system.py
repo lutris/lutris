@@ -1,9 +1,13 @@
-"""Tests for the file helpers in lutris.util.system."""
+"""Tests for the file and command helpers in lutris.util.system."""
 
 import os
+import subprocess
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
+from lutris.util import display, system
 from lutris.util.system import merge_folders, move_without_overwriting
 
 
@@ -41,6 +45,41 @@ class TestMergeFolders(unittest.TestCase):
         os.makedirs(self.merged("lib"))
         merge_folders(self.source, self.destination)
         self.assertFalse(os.path.islink(self.merged("lib")))
+
+
+class TestCommandTimeouts(unittest.TestCase):
+    """Helper programs can freeze, for instance on a broken graphics driver; Lutris must not freeze with them."""
+
+    def assert_stopped_early(self, start_time):
+        self.assertLess(time.monotonic() - start_time, 5)
+
+    def test_execute_stops_the_command(self):
+        start_time = time.monotonic()
+        self.assertEqual(system.execute(["sleep", "10"], timeout=0.1), "")
+        self.assert_stopped_early(start_time)
+
+    def test_execute_with_error_stops_the_command(self):
+        start_time = time.monotonic()
+        self.assertEqual(system.execute_with_error(["sleep", "10"], timeout=0.1), ("", ""))
+        self.assert_stopped_early(start_time)
+
+    def test_execute_returns_output_within_the_timeout(self):
+        self.assertEqual(system.execute(["echo", "hello"], timeout=5), "hello")
+
+    def test_locale_list_falls_back_to_the_current_locale(self):
+        error = subprocess.TimeoutExpired(["locale", "-a"], 5)
+        with (
+            patch.object(system.subprocess, "run", side_effect=error),
+            patch.dict(os.environ, {"LANG": "de_DE.UTF-8"}),
+        ):
+            self.assertEqual(system.get_locale_list(), ["de_DE.UTF-8"])
+
+    def test_unresponsive_compositor_is_not_active(self):
+        error = subprocess.TimeoutExpired(["check"], 5)
+        with patch.object(display.subprocess, "run", side_effect=error):
+            for desktop_environment in (None, display.DesktopEnvironment.XFCE):
+                with patch.object(display, "get_desktop_environment", return_value=desktop_environment):
+                    self.assertFalse(display.is_compositing_enabled())
 
 
 class TestMoveWithoutOverwriting(unittest.TestCase):

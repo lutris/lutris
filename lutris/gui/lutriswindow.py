@@ -55,7 +55,6 @@ from lutris.search import GameSearch
 from lutris.search_predicate import NotPredicate
 from lutris.services.base import SERVICE_GAMES_LOADED, SERVICE_LOGIN, SERVICE_LOGOUT
 from lutris.services.lutris import LutrisService, sync_media
-from lutris.style_manager import THEME_CHANGED
 from lutris.util import datapath
 from lutris.util.busy import BUSY_STARTED, BUSY_STOPPED
 from lutris.util.jobs import COMPLETED_IDLE_TASK, AsyncCall, schedule_at_idle
@@ -113,8 +112,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         load_icon_theme()
         self.application = application
         self.threads_stoppers = []
-        self.window_size = (width, height)
-        self.maximized = settings.read_setting("maximized") == "True"
         self.service = None
         self.search_timer_task = COMPLETED_IDLE_TASK
         self.filters = self.load_filters()
@@ -138,7 +135,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.connect("close-request", self.on_window_delete)
         self.connect("realize", self.on_load)
         self.connect("notify::visible", self.on_visible_changed)
-        if self.maximized:
+        if settings.read_setting("maximized") == "True":
             self.maximize()
         self.init_template()
 
@@ -225,7 +222,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         LUTRIS_ACCOUNT_CONNECTED.register(self.on_lutris_account_connected)
         LUTRIS_ACCOUNT_DISCONNECTED.register(self.on_lutris_account_disconnected)
         LOCAL_LIBRARY_UPDATED.register(self.on_local_library_updated)
-        THEME_CHANGED.register(self.on_theme_changed)
 
         # Finally trigger the initialization of the view here
         selected_category = settings.read_setting("selected_category", default="runner:all")
@@ -956,16 +952,41 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.show_overlay(Gtk.Label(label=message, hexpand=True))
 
     def show_splash(self):
-        theme = "dark" if self.application.style_manager.is_dark else "light"
-        side_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/side-%s.svg" % theme))
+        # The hints on the side sit next to the sidebar, with a bar alongside its list of services
+        side_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=100)
+        side_splash.add_css_class("splash-hints")
         side_splash.set_halign(Gtk.Align.START)
         side_splash.set_valign(Gtk.Align.START)
-        side_splash.set_can_shrink(False)
+        add_label = Gtk.Label(label=_("Click the <b>+</b> button to add a game."), use_markup=True, xalign=0.0)
+        add_label.set_margin_start(14)
+        add_label.set_margin_top(6)
+        side_splash.append(add_label)
+        services_box = Gtk.Box(spacing=13)
+        services_box.set_size_request(-1, 156)
+        services_box.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        services_box.append(Gtk.Label(label=_("Connect to services."), valign=Gtk.Align.START))
+        side_splash.append(services_box)
 
-        center_splash = Gtk.Picture.new_for_filename(os.path.join(datapath.get(), "media/splash-%s.svg" % theme))
+        logo = Gtk.Image(file=os.path.join(datapath.get(), "media/logo.svg"), pixel_size=66)
+        welcome_label = Gtk.Label(label=_("Welcome to\n<b>Lutris</b>"), use_markup=True, xalign=0.0)
+        welcome_label.add_css_class("splash-title")
+        welcome_box = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        welcome_box.append(logo)
+        welcome_box.append(welcome_label)
+        tagline_label = Gtk.Label(label=_("Play all your games in Linux"))
+        tagline_label.add_css_class("splash-tagline")
+
+        center_splash = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=30)
         center_splash.set_halign(Gtk.Align.CENTER)
         center_splash.set_valign(Gtk.Align.CENTER)
-        center_splash.set_can_shrink(False)
+        center_splash.append(welcome_box)
+        center_splash.append(tagline_label)
+        center_splash.append(
+            Gtk.Label(
+                label=_("Add a game or connect to a service\nto begin using Lutris."),
+                justify=Gtk.Justification.CENTER,
+            )
+        )
 
         splash_overlay = Gtk.Overlay()
         splash_overlay.set_overflow(Gtk.Overflow.HIDDEN)
@@ -981,10 +1002,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         if self.blank_overlay.get_visible():
             return any(hasattr(c, "is_splash") for c in get_widget_children(self.blank_overlay))
         return False
-
-    def on_theme_changed(self):
-        if self.is_showing_splash():
-            self.show_splash()
 
     def show_spinner(self):
         # This is inconsistent, but we can't use the blank overlay for the spinner- it
@@ -1174,12 +1191,13 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.update_store()
 
     def save_window_state(self):
-        """Saves the window's size and state as settings.
+        """Saves the window's size and state as settings. GTK 4 keeps the default
+        size at the unmaximized size, so it is the size to restore.
         Window position is not available in GTK 4 (compositor-managed)."""
-        width, height = self.window_size
+        width, height = self.get_default_size()
         settings.write_setting("width", width)
         settings.write_setting("height", height)
-        settings.write_setting("maximized", self.maximized)
+        settings.write_setting("maximized", self.is_maximized())
 
     def restore_window_position(self):
         """Window positioning is managed by the compositor in GTK 4;
@@ -1211,17 +1229,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def on_local_library_updated(self):
         self.redraw_view()
 
-    def on_resize(self, widget, *_args):
-        """Size-allocate signal.
-        Updates stored window size and maximized state.
-        """
-        self.maximized = widget.is_maximized()
-        width = widget.get_width()
-        height = widget.get_height()
-        if not self.maximized:
-            self.window_size = (width, height)
-
     def on_window_delete(self, *_args):
+        # GTK 4 doesn't emit "hide" when a window closes, so save here too
+        self.save_window_state()
         app = self.application
         if app.has_running_games:
             self.set_visible(False)
@@ -1419,10 +1429,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             search = self.get_game_search()
             enforce_hidden = not search.has_component("hidden")
             if row.type == "dynamic_category" and row.id in ("recent", "missing"):
-                if enforce_hidden and ".hidden" in game.get_categories():
+                if enforce_hidden and ".hidden" in game.get_category_names():
                     return False
             elif row.type in ("category", "user_category", "saved_search"):
-                categories = game.get_categories()
+                categories = game.get_category_names()
                 if enforce_hidden and row.id != ".hidden" and ".hidden" in categories:
                     return False
 

@@ -223,11 +223,10 @@ def get_desktop_environment() -> DesktopEnvironment | None:
 
 
 def _get_command_output(command: list[str]) -> bytes | None:
-    """Some rogue function that gives no shit about residing in the correct module"""
+    """Some rogue function that gives no shit about residing in the correct module.
+    Raises TimeoutExpired if the command hangs."""
     try:
-        return subprocess.Popen(  # pylint: disable=consider-using-with
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, close_fds=True
-        ).communicate()[0]
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=5).stdout
     except FileNotFoundError:
         logger.error("Unable to run command, %s not found", command[0])
 
@@ -237,17 +236,20 @@ def _get_command_output(command: list[str]) -> bytes | None:
 def is_compositing_enabled() -> bool:
     """Checks whether compositing is currently disabled or enabled.
     Returns True for enabled, False for disabled or if we didn't recognize
-    the compositor.
+    the compositor, or if it doesn't answer.
     """
 
     desktop_environment = get_desktop_environment()
-    if desktop_environment in _compositor_commands_by_de:
-        command_set = _compositor_commands_by_de[desktop_environment]
-        return _check_compositor_active(command_set)
+    try:
+        if desktop_environment in _compositor_commands_by_de:
+            command_set = _compositor_commands_by_de[desktop_environment]
+            return _check_compositor_active(command_set)
 
-    for command_set in _non_de_compositor_commands:
-        if _check_compositor_active(command_set):
-            return True
+        for command_set in _non_de_compositor_commands:
+            if _check_compositor_active(command_set):
+                return True
+    except subprocess.TimeoutExpired as ex:
+        logger.error("Unable to check if compositing is enabled: %s", ex)
 
     # No compositor detected
     return False
@@ -278,6 +280,8 @@ def _get_compositor_commands() -> tuple[list[str] | None, list[str] | None, bool
     """Returns the commands to enable/disable compositing on the current
     desktop environment as a 3-tuple: start command, stop-command and
     a flag to indicate if we need to run the commands in the background.
+
+    Raises TimeoutExpired if a check hangs, so that "no compositor" is not cached in that case.
     """
     desktop_environment = get_desktop_environment()
     command_set = None
@@ -328,10 +332,15 @@ def disable_compositing() -> None:
     compositing_enabled = is_compositing_enabled()
     if any(_COMPOSITING_DISABLED_STACK):
         compositing_enabled = False
+    stop_compositor = None
+    if compositing_enabled:
+        try:
+            _, stop_compositor, background = _get_compositor_commands()
+        except subprocess.TimeoutExpired as ex:
+            # Compositing stays on, so enable_compositing() must not start a second compositor
+            logger.error("Unable to find out how to disable compositing: %s", ex)
+            compositing_enabled = False
     _COMPOSITING_DISABLED_STACK.append(compositing_enabled)
-    if not compositing_enabled:
-        return
-    _, stop_compositor, background = _get_compositor_commands()
     if stop_compositor:
         _run_command(*stop_compositor, run_in_background=background)
 

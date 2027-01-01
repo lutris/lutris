@@ -317,7 +317,9 @@ class mame(Runner):  # pylint: disable=invalid-name
         listxml_command = self.get_command() + ["-listxml"]
         os.makedirs(self.cache_dir, exist_ok=True)
         try:
-            output, error_output = system.execute_with_error(listxml_command, env=env)
+            # The list is over 300 MB, so this can take minutes on a slow computer. The timeout is
+            # only there to stop a MAME that hangs.
+            output, error_output = system.execute_with_error(listxml_command, env=env, timeout=300)
         except OSError as ex:
             logger.warning("Failed to run mame -listxml: %s", ex)
             return
@@ -353,10 +355,12 @@ class mame(Runner):  # pylint: disable=invalid-name
             return
         if not system.path_exists(os.path.join(self.config_dir, MAME_INI_FILE)):
             # -createconfig writes mame.ini to the working directory, not to -inipath.
+            # This runs right before the game starts, so don't let it block the launch for long.
             system.execute(
                 self.get_command() + ["-createconfig", "-inipath", self.config_dir],
                 env=runtime.get_env(),
                 cwd=self.config_dir,
+                timeout=30,
             )
 
     def _get_build_path_params(self) -> list[str]:

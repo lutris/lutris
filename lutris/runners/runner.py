@@ -40,6 +40,7 @@ from lutris.util.log import logger
 from lutris.util.process import Process
 from lutris.util.steam_runtime import (
     Runtime,
+    can_start_runtime_container,
     get_runtime_command,
     get_runtime_env,
     is_runtime_available,
@@ -98,6 +99,8 @@ class Runner:  # pylint: disable=too-many-public-methods
     default_runtime = Runtime.HOST
     # The runtime of the builds installed in versioned folders, when the API has nothing to say about one
     versioned_build_runtime = Runtime.STEAMRT4
+    # The folders of the runner directory Lutris downloads to that aren't part of a build: every build uses them
+    shared_folders: tuple[str, ...] = ()
     supports_container_runtime = True
 
     def __init__(self, config: LutrisConfig | None = None):
@@ -698,11 +701,15 @@ class Runner:  # pylint: disable=too-many-public-methods
         configuration, this is the runtime the installed build of the runner is made for."""
         if not self.supports_container_runtime:
             return Runtime.HOST
-        selected_runtime = parse_runtime(self.system_config.get("runtime"))
-        if selected_runtime == Runtime.AUTO:
+        configured_runtime = parse_runtime(self.system_config.get("runtime"))
+        selected_runtime = configured_runtime
+        if configured_runtime == Runtime.AUTO:
             selected_runtime = self.get_build_runtime()
         if selected_runtime.is_container and not is_runtime_available():
             logger.warning("umu is not available to run %s in the %s runtime", self.name, selected_runtime.value)
+            return Runtime.HOST
+        # A runtime the user chose is used regardless, but the automatic choice must work
+        if configured_runtime == Runtime.AUTO and selected_runtime.is_container and not can_start_runtime_container():
             return Runtime.HOST
         return selected_runtime
 
@@ -828,9 +835,30 @@ class Runner:  # pylint: disable=too-many-public-methods
         but this method allows the runner to apply its configuration."""
         return get_default_runner_version_info(self.name, version)
 
+    def get_downloadable_version(self, version: str | None = None) -> RunnerVersionDict:
+        """Return the description of a version of the runner Lutris can download,
+        the default one unless a version is given."""
+        runner_version_info = self.get_runner_version(version)
+        if not runner_version_info:
+            raise RunnerInstallationError(_("Failed to retrieve {} ({}) information").format(self.name, version))
+
+        if "url" not in runner_version_info:
+            if version:
+                raise RunnerInstallationError(
+                    _("The '%s' version of the '%s' runner can't be downloaded." % (version, self.name))
+                )
+            else:
+                raise RunnerInstallationError(_("The the '%s' runner can't be downloaded." % self.name))
+        return runner_version_info
+
     def supports_version_install(self) -> bool:
         """Indicates if the runner supports installing or uninstalling a specific version"""
         return False
+
+    def follows_default_version(self) -> bool:
+        """True if Lutris keeps the runner at its default version. This isn't the case
+        when the versions to install are the user's choice."""
+        return not self.supports_version_install()
 
     def install(
         self,
@@ -838,7 +866,18 @@ class Runner:  # pylint: disable=too-many-public-methods
         version: str | None = None,
         callback: Callable[[], None] | None = None,
     ) -> None:
-        """Install runner using package management systems."""
+        """Install runner using package management systems. Runners that install
+        something else than builds of themselves by version override this."""
+        self.install_build(install_ui_delegate, version, callback)
+
+    def install_build(
+        self,
+        install_ui_delegate: InstallUIDelegate,
+        version: str | None = None,
+        callback: Callable[[], None] | None = None,
+    ) -> None:
+        """Download a build of the runner, the default one unless a version is given,
+        and extract it where it belongs."""
         logger.debug(
             "Installing %s (version=%s, callback=%s)",
             self.name,
@@ -851,17 +890,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         if self.download_url:
             opts["dest"] = self.directory
             return self.download_and_extract(self.download_url, **opts)
-        runner_version_info = self.get_runner_version(version)
-        if not runner_version_info:
-            raise RunnerInstallationError(_("Failed to retrieve {} ({}) information").format(self.name, version))
-
-        if "url" not in runner_version_info:
-            if version:
-                raise RunnerInstallationError(
-                    _("The '%s' version of the '%s' runner can't be downloaded." % (version, self.name))
-                )
-            else:
-                raise RunnerInstallationError(_("The the '%s' runner can't be downloaded." % self.name))
+        runner_version_info = self.get_downloadable_version(version)
 
         build_dir = None
         if is_versioned_runner_build(runner_version_info):
@@ -877,10 +906,6 @@ class Runner:  # pylint: disable=too-many-public-methods
             opts["merge_single"] = True
             opts["dest"] = os.path.join(settings.RUNNER_DIR, "supermodel")
 
-        if self.name == "libretro" and version:
-            opts["merge_single"] = False
-            opts["dest"] = os.path.join(settings.RUNNER_DIR, "retroarch/cores")
-
         url: str = runner_version_info["url"]
         self.download_and_extract(url, **opts)
         if build_dir and os.path.isdir(build_dir):
@@ -890,7 +915,7 @@ class Runner:  # pylint: disable=too-many-public-methods
         """Return the default build of the runner if Lutris should replace the installed
         one with it, or None when there's nothing to update. Updates are offered for
         builds installed in their own folder; older installs are migrated to one."""
-        if self.supports_version_install() or self.runner_config.get("runner_executable"):
+        if not self.follows_default_version() or self.runner_config.get("runner_executable"):
             return None
         version_info = get_runner_version_from_cache(self.name, None)
         if not version_info or "url" not in version_info or not is_versioned_runner_build(version_info):
@@ -916,20 +941,21 @@ class Runner:  # pylint: disable=too-many-public-methods
         for build_dir in self.get_build_dirs():
             # The new build doesn't get what the runner kept in the builds it replaces
             self.log_files_changed_since_install(build_dir)
-        self.install(install_ui_delegate, version=str(version_info["version"]))
+        self.install_build(install_ui_delegate, version=str(version_info["version"]))
         if version not in self.get_installed_versions():
             raise RunnerInstallationError(_("Failed to update {} to {}").format(self.human_name, version))
         return self.retire_legacy_install(backup=backup_legacy)
 
     def retire_legacy_install(self, backup: bool = True) -> str | None:
-        """Move everything but the versioned builds out of the runner directory, as it
-        may hold configuration or saves along with the old build. This is kept
-        next to the runner directory as a backup, or sent to the trash.
+        """Move everything but the versioned builds and the folders they share out of
+        the runner directory, as it may hold configuration or saves along with the old
+        build. This is kept next to the runner directory as a backup, or sent to the trash.
 
         Returns the path of the backup, if one was made."""
         self.migrate_legacy_user_files()
+        kept_names = (*self.get_installed_versions(), *self.shared_folders)
         legacy_names = (
-            [name for name in os.listdir(self.directory) if name not in self.get_installed_versions()]
+            [name for name in os.listdir(self.directory) if name not in kept_names]
             if os.path.isdir(self.directory)
             else []
         )

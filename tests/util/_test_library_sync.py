@@ -75,7 +75,7 @@ class TestSyncLocalLibrary(TestCase):
     def test_existing_duplicate_records_are_merged(self):
         oldest_id = self.add_record(runner="wine", platform="Windows", playtime=2.0, lastplayed=100)
         duplicate_id = self.add_record(runner="linux", platform="Linux", playtime=5.0, lastplayed=50)
-        categories.add_game_to_category(duplicate_id, categories.add_category("Shooters"))
+        categories.add_game_to_category(duplicate_id, categories.add_category("Shooters", ""))
         remote_library = [remote_game(runner="linux", platform="Linux", playtime=5.0)]
 
         self.sync(remote_library)
@@ -87,7 +87,7 @@ class TestSyncLocalLibrary(TestCase):
         game = self.get_local_games()[0]
         self.assertEqual(game["playtime"], 5.0)
         self.assertEqual(game["lastplayed"], 100)
-        self.assertEqual(categories.get_categories_in_game(oldest_id), ["Shooters"])
+        self.assertEqual(categories.get_category_names_in_game(oldest_id), ["Shooters"])
 
     def test_record_is_merged_into_the_installed_game(self):
         self.add_record(runner="wine", platform="Windows", playtime=5.0)
@@ -114,7 +114,7 @@ class TestSyncLocalLibrary(TestCase):
     def test_failed_merge_does_not_block_the_sync(self):
         merged_id = self.add_record(runner="wine", platform="Windows")
         duplicate_id = self.add_record(runner="linux")
-        categories.add_game_to_category(duplicate_id, categories.add_category("Shooters"))
+        categories.add_game_to_category(duplicate_id, categories.add_category("Shooters", ""))
         self.add_record(name="Unlucky Game", slug="unlucky-game", runner="wine")
         broken_id = self.add_record(name="Unlucky Game", slug="unlucky-game", runner="linux")
         # A last sync in the far future, so no game counts as changed

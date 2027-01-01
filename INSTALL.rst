@@ -19,6 +19,7 @@ Lutris manually, it requires the following components:
     * python3-setproctitle
     * python3-distro
     * python3-evdev (optional, for controller detection)
+    * python3-cryptography (optional, for reading the Ubisoft Connect game cache)
 
 These dependencies are only for running the Lutris client. To install and run
 games themselves we recommend you install the following packages:
@@ -39,7 +40,7 @@ games themselves we recommend you install the following packages:
 To install all those dependencies (except for Wine and graphics drivers)
 on Ubuntu based systems, you can run::
 
-    sudo apt install python3-yaml python3-requests python3-pil python3-gi python3-gi-cairo \
+    sudo apt install python3-yaml python3-requests python3-cryptography python3-pil python3-gi python3-gi-cairo \
       gir1.2-gtk-4.0 gir1.2-webkit-6.0 \
       psmisc cabextract unzip p7zip curl fluid-soundfont-gs \
       x11-xserver-utils python3-evdev libgirepository-2.0-dev \

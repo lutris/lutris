@@ -24,7 +24,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
         self.category_checkboxes = {}
         self.games = []
         self.categories = sorted(
-            [c["name"] for c in categories_db.get_categories() if not is_reserved_category(c["name"])],
+            [c.name for c in categories_db.get_categories() if not is_reserved_category(c.name)],
             key=lambda c: get_natural_sort_key(c),
         )
 
@@ -58,7 +58,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
         def add_game(game):
             # Adds a single game to the dialog, and checks or unchecks
             # boxes as appropriate.
-            categories = categories_db.get_categories_in_game(game.id)
+            categories = categories_db.get_category_names_in_game(game.id)
             other_checkboxes = set(self.category_checkboxes.values())
             for category in categories:
                 category_checkbox = self.category_checkboxes.get(category)
@@ -106,7 +106,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
                 checkbutton = Gtk.CheckButton(label=category, active=True)
                 self.category_checkboxes[category] = checkbutton
                 self.checkbox_grid.attach_next_to(checkbutton, None, Gtk.PositionType.TOP, 3, 1)
-                categories_db.add_category(category)
+                categories_db.add_category(category, "")
 
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, vexpand=False)
 
@@ -131,7 +131,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
     def on_save(self, _button):
         """Save category changes and destroy widget."""
 
-        all_game_categories = categories_db.get_categories_in_games([game.id for game in self.games])
+        all_game_categories = categories_db.get_category_names_in_games([game.id for game in self.games])
         changes = []
 
         for game in self.games:

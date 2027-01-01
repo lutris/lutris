@@ -36,15 +36,14 @@ def is_local_library_syncing():
 
 class LibrarySyncer:
     def __init__(self):
-        self.categories = self._load_categories()
-        self.category_ids = self._load_categories(reverse=True)
+        self._load_categories()
         self.games_categories = get_all_games_categories()
 
-    def _load_categories(self, reverse=False):
-        """Create a mapping of category ID to name or name to ID if reverse is used"""
-        key = "name" if reverse else "id"
-        value = "id" if reverse else "name"
-        return {r[key]: r[value] for r in get_categories()}
+    def _load_categories(self) -> None:
+        """Load the mappings of category ID to name, and of name to ID"""
+        categories = get_categories()
+        self.categories: dict[int, str] = {c.id: c.name for c in categories}
+        self.category_ids: dict[str, int] = {c.name: c.id for c in categories}
 
     def _get_request(self, since=None):
         """Return a request object and ensures authentication to the Lutris API"""
@@ -108,13 +107,12 @@ class LibrarySyncer:
     def _ensure_category(self, category):
         """Make sure a given category exists in the database, create it if not"""
         if category not in self.categories.values():
-            add_category(category, no_signal=True)
-            self.categories = self._load_categories()
-            self.category_ids = self._load_categories(reverse=True)
+            add_category(category, "", no_signal=True)
+            self._load_categories()
 
     def _update_categories(self, game: Game, remote_game: dict):
         """Update the categories of a local game"""
-        game_categories: list[str] = game.get_categories()
+        game_categories: list[str] = game.get_category_names()
         remote_categories: list[str] = remote_game["categories"]
         for category in game_categories:
             if category not in remote_categories and category in self.category_ids:
@@ -295,7 +293,7 @@ class LibrarySyncer:
                     if remote_game["lastplayed"] > game.lastplayed:
                         game.lastplayed = remote_game["lastplayed"]
                         changed = True
-                    if set(remote_game["categories"]) != set(game.get_categories()):
+                    if set(remote_game["categories"]) != set(game.get_category_names()):
                         self._update_categories(game, remote_game)
                     if changed:
                         any_local_changes = True

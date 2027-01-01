@@ -34,12 +34,14 @@ class ScummvmService(BaseService):
         if not system.path_exists(SCUMMVM_CONFIG_FILE):
             return
 
-        config = ConfigParser()
+        # Values are used as they are, "%" has no special meaning in this file
+        config = ConfigParser(interpolation=None)
         config.read(SCUMMVM_CONFIG_FILE)
-        config_sections = config.sections()
 
-        for section in config_sections:
-            if section == "scummvm":
+        for section in config.sections():
+            # ScummVM also stores its own settings here, in sections like "scummvm", "keymapper"
+            # or "cloud". Like ScummVM, tell the games apart by their game ID.
+            if "gameid" not in config[section]:
                 continue
             game = ScummvmGame()
             game.name = config[section]["description"]

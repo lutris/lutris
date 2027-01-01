@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from gettext import gettext as _
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -25,6 +26,7 @@ from lutris.util.ubisoft import consts
 from lutris.util.ubisoft.client import UbisoftConnectClient
 from lutris.util.ubisoft.helpers import get_ubisoft_registry
 from lutris.util.ubisoft.parser import UbisoftParser
+from lutris.util.ubisoft.vdat import VdatError, VdatUnavailableError, iter_protobuf_fields, read_vdat
 from lutris.util.wine.prefix import WinePrefixManager
 
 
@@ -147,6 +149,8 @@ class UbisoftConnectService(OnlineService):
             "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/cache/configuration/configurations",
             "drive_c/users/*/AppData/Local/Ubisoft Game Launcher/cache/configuration/configurations",
         ]
+        # Ubisoft Connect 175 and later encrypt the file, and add an extension
+        possible_paths += [path + ".vdat" for path in possible_paths]
 
         all_valid_files = []
 
@@ -164,17 +168,76 @@ class UbisoftConnectService(OnlineService):
         for f in all_valid_files:
             logger.debug("Found config file candidate: %s", f)
 
-        """If any valid files were found, select and read the most recently modified one"""
-        if all_valid_files:
-            latest_file = max(all_valid_files, key=os.path.getmtime)
-
-            logger.debug("Loading configuration from: %s", latest_file)
-            with open(latest_file, "rb") as f:
+        """Read the most recently modified file. If it can't be decrypted, an older one is better than nothing"""
+        for path in sorted(all_valid_files, key=os.path.getmtime, reverse=True):
+            logger.debug("Loading configuration from: %s", path)
+            if path.endswith(".vdat"):
+                content = self._read_vdat(path, base_dir)
+                if content is None:
+                    continue
+                return content
+            with open(path, "rb") as f:
                 return f.read()
 
-        """Fallback if no configuration files were detected"""
-        logger.info("Ubisoft configuration file not found in %s", base_dir)
+        """Fallback if no readable configuration files were detected"""
+        logger.info("No readable Ubisoft configuration file found in %s", base_dir)
         return None
+
+    def _read_vdat(self, path: str, base_dir: str) -> bytes | None:
+        """Decrypt a cache file of Ubisoft Connect. If that fails, it's logged and None is
+        returned, so the games from the web API are still listed."""
+        # The key depends on the Windows user, whose name is that of the folder
+        pattern = os.path.join(base_dir, "drive_c/users/*/AppData/Local/Ubisoft Game Launcher")
+        launcher_dirs = [(Path(launcher_dir).parts[-4], launcher_dir) for launcher_dir in glob.glob(pattern)]
+        try:
+            return read_vdat(path, launcher_dirs)
+        except VdatUnavailableError as ex:
+            # Expected without the optional cryptography package, so a traceback would only be noise
+            logger.warning("Can't decrypt %s: %s", path, ex)
+            return None
+        except VdatError as ex:
+            logger.exception("Can't decrypt %s: %s", path, ex)
+            return None
+
+    def get_owned_install_ids(self) -> set[str] | None:
+        """Return the install IDs of everything the user owns according to Ubisoft Connect, or None
+        if that's unknown. The configuration file has games the user doesn't own, too."""
+        ubi_game = get_game_by_field("ubisoft-connect", "slug")
+        if not ubi_game:
+            return None
+
+        base_dir = ubi_game["directory"]
+        launcher_dirs = (
+            "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher",
+            "drive_c/users/*/AppData/Local/Ubisoft Game Launcher",
+        )
+        ownership_files = []
+        for launcher_dir in launcher_dirs:
+            # There is one file per account
+            file_path = os.path.join(base_dir, launcher_dir, "cache/ownership", f"{self.client.user_id}.vdat")
+            ownership_files += glob.glob(file_path)
+        if not ownership_files:
+            return None
+
+        ownership_data = self._read_vdat(max(ownership_files, key=os.path.getmtime), base_dir)
+        if ownership_data is None:
+            return None
+        try:
+            install_ids = set()
+            for number, record in iter_protobuf_fields(ownership_data):
+                if number == 1 and isinstance(record, bytes):
+                    install_ids.add(str(dict(iter_protobuf_fields(record)).get(1)))
+            return install_ids
+        except (ValueError, IndexError) as ex:
+            logger.exception("Can't read the games owned on Ubisoft Connect: %s", ex)
+            return None
+
+    @staticmethod
+    def _is_pc_game(game: dict[str, Any]) -> bool:
+        """The web API also returns games that are only owned on a console"""
+        meta = (game.get("viewer") or {}).get("meta") or {}
+        platforms = [platform for group in meta.get("ownedPlatformGroups") or [] for platform in group]
+        return not platforms or any(platform.get("type") == "PC" for platform in platforms)
 
     def load(self):
         try:
@@ -185,21 +248,29 @@ class UbisoftConnectService(OnlineService):
         response = self.client.get_club_titles()
         games = response["data"]["viewer"]["ownedGames"].get("nodes", [])
         ubi_games = []
+        cover_urls = {}
         for game in games:
-            if "ownedPlatformGroups" in game:
-                is_pc = False
-                for platform_group in game["ownedPlatformGroups"]:
-                    for platform in platform_group:
-                        if platform["type"] == "PC":
-                            is_pc = True
-                if not is_pc:
-                    continue
+            if not self._is_pc_game(game):
+                continue
+            cover_urls[game["spaceId"]] = game.get("coverUrl")
             ubi_game = UbisoftGame.new_from_api(game)
             ubi_game.save()
             ubi_games.append(ubi_game)
         configuration_data = self.get_configurations()
-        config_parser = UbisoftParser()
-        for game in config_parser.parse_games(configuration_data):
+        owned_install_ids = self.get_owned_install_ids()
+        local_games = list(UbisoftParser().parse_games(configuration_data))
+        if owned_install_ids is not None:
+            # Editions of a game can share their space ID, which is our appid. The web API only tells
+            # us the space ID, so it can't tell which edition is owned if the ownership file does.
+            owned_games = [game for game in local_games if game["installId"] in owned_install_ids]
+            owned_space_ids = {game["spaceId"] for game in owned_games}
+            local_games = owned_games + [
+                game for game in local_games if game["spaceId"] in cover_urls and game["spaceId"] not in owned_space_ids
+            ]
+        for game in local_games:
+            space_id = game["spaceId"]
+            # This replaces the game from the web API, but the local file has no cover URL
+            game["coverUrl"] = cover_urls.get(space_id)
             ubi_game = UbisoftGame.new_from_api(game)
             ubi_game.save()
             ubi_games.append(ubi_game)

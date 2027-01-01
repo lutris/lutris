@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from lutris.gui.widgets import status_icon
 
@@ -36,3 +36,22 @@ class TestStatusIconHost(unittest.TestCase):
         self.icon.registered = False
         self.assertFalse(self.icon.is_visible())
         self.connection.call_sync.assert_not_called()
+
+    def test_invalid_non_boolean_property_is_not_an_active_host(self):
+        self.connection.call_sync.return_value = GLib.Variant("(v)", (GLib.Variant("s", "false"),))
+        with patch.object(status_icon.Gio, "bus_get_sync", return_value=self.connection):
+            self.assertFalse(status_icon.supports_status_icon())
+        self.assertFalse(self.icon.is_visible())
+
+    def test_watcher_timeout_is_not_an_active_host(self):
+        self.connection.call_sync.side_effect = GLib.Error.new_literal(
+            Gio.io_error_quark(), "Timeout", Gio.IOErrorEnum.TIMED_OUT
+        )
+        with patch.object(status_icon.Gio, "bus_get_sync", return_value=self.connection):
+            self.assertFalse(status_icon.supports_status_icon())
+        self.assertFalse(self.icon.is_visible())
+
+    def test_missing_session_bus_is_not_an_active_host(self):
+        error = GLib.Error.new_literal(Gio.io_error_quark(), "No session bus", Gio.IOErrorEnum.FAILED)
+        with patch.object(status_icon.Gio, "bus_get_sync", side_effect=error):
+            self.assertFalse(status_icon.supports_status_icon())
