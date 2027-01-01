@@ -108,6 +108,7 @@ class BattleNetService(BaseService):
     id = "battlenet"
     name = _("Battle.net")
     icon = "battlenet"
+    sidebar_icon = "battlenet-symbolic"
     runner = "wine"
     medias = {"coverart": BattleNetCover}
     default_format = "coverart"

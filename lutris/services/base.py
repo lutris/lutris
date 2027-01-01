@@ -90,6 +90,7 @@ class BaseService:
     name = NotImplemented
     description = ""
     icon = NotImplemented
+    sidebar_icon = None
     online = False
     local = False
     drm_free = False  # DRM free games can be added to Lutris from an existing install
