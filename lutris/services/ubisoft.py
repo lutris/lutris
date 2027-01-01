@@ -249,10 +249,12 @@ class UbisoftConnectService(OnlineService):
         games = response["data"]["viewer"]["ownedGames"].get("nodes", [])
         ubi_games = []
         cover_urls = {}
+        names = {}
         for game in games:
             if not self._is_pc_game(game):
                 continue
             cover_urls[game["spaceId"]] = game.get("coverUrl")
+            names[game["spaceId"]] = game["name"]
             ubi_game = UbisoftGame.new_from_api(game)
             ubi_game.save()
             ubi_games.append(ubi_game)
@@ -271,6 +273,10 @@ class UbisoftConnectService(OnlineService):
             space_id = game["spaceId"]
             # This replaces the game from the web API, but the local file has no cover URL
             game["coverUrl"] = cover_urls.get(space_id)
+            # The local file can lack a usable name, and a game can't be listed without one
+            game["name"] = game["name"] or names.get(space_id)
+            if not game["name"]:
+                continue
             ubi_game = UbisoftGame.new_from_api(game)
             ubi_game.save()
             ubi_games.append(ubi_game)

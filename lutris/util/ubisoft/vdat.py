@@ -38,6 +38,8 @@ def iter_protobuf_fields(data: bytes) -> Iterator[tuple[int, int | bytes]]:
             if byte < 0x80:
                 return value
             shift += 7
+            if shift >= 70:  # 64 bits take 10 bytes at most
+                raise ValueError("Invalid protobuf varint")
 
     while offset < len(data):
         tag = read_varint()

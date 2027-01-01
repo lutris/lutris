@@ -4,6 +4,7 @@ import math
 import yaml
 
 from lutris.util.ubisoft.consts import UBISOFT_CONFIGURATIONS_BLACKLISTED_NAMES
+from lutris.util.ubisoft.vdat import iter_protobuf_fields
 
 
 class UbisoftParser(object):
@@ -22,66 +23,6 @@ class UbisoftParser(object):
             if data > 256:
                 data = data - (128 * math.ceil(data / 256))
         return data
-
-    def _parse_configuration_header(self, header, second_eight=False):
-        try:
-            offset = 1
-            multiplier = 1
-            record_size = 0
-            tmp_size = 0
-
-            if second_eight:
-                while header[offset] != 0x08 or (header[offset] == 0x08 and header[offset + 1] == 0x08):
-                    record_size += header[offset] * multiplier
-                    multiplier *= 256
-                    offset += 1
-                    tmp_size += 1
-            else:
-                while header[offset] != 0x08 or record_size == 0:
-                    record_size += header[offset] * multiplier
-                    multiplier *= 256
-                    offset += 1
-                    tmp_size += 1
-
-            record_size = self._convert_data(record_size)
-
-            offset += 1  # skip 0x08
-
-            # look for launch_id
-            multiplier = 1
-            launch_id = 0
-
-            while header[offset] != 0x10 or header[offset + 1] == 0x10:
-                launch_id += header[offset] * multiplier
-                multiplier *= 256
-                offset += 1
-
-            launch_id = self._convert_data(launch_id)
-
-            offset += 1  # skip 0x10
-
-            multiplier = 1
-            launch_id_2 = 0
-            while header[offset] != 0x1A or (header[offset] == 0x1A and header[offset + 1] == 0x1A):
-                launch_id_2 += header[offset] * multiplier
-                multiplier *= 256
-                offset += 1
-
-            launch_id_2 = self._convert_data(launch_id_2)
-
-            # if object size is smaller than 128b, there might be a chance that secondary size will not occupy 2b
-            if record_size - offset < 128 <= record_size:
-                tmp_size -= 1
-                record_size += 1
-
-            # we end up in the middle of header, return values normalized
-            # to end of record as well real yaml size and game launch_id
-            return record_size - offset, launch_id, launch_id_2, offset + tmp_size + 1
-        except Exception:
-            # something went horribly wrong, do not crash it,
-            # just return 0s, this way it will be handled later in the code
-            # 10 is to step a little in configuration file in order to find next game
-            return 0, 0, 0, 10
 
     def _parse_ownership_header(self, header):
         offset = 1
@@ -125,33 +66,28 @@ class UbisoftParser(object):
             return None, None, None
 
     def _parse_configuration(self):
-        configuration_content = self.configuration_raw
-        global_offset = 0
-        records = {}
-        if configuration_content:
-            try:
-                while global_offset < len(configuration_content):
-                    data = configuration_content[global_offset:]
-                    object_size, install_id, launch_id, header_size = self._parse_configuration_header(data)
-
-                    launch_id = install_id if launch_id == 0 or launch_id == install_id else launch_id
-
-                    if object_size > 500:
-                        records[install_id] = {
-                            "size": object_size,
-                            "offset": global_offset + header_size,
-                            "install_id": install_id,
-                            "launch_id": launch_id,
-                        }
-                    global_offset_tmp = global_offset
-                    global_offset += object_size + header_size
-
-                    if global_offset < len(configuration_content) and configuration_content[global_offset] != 0x0A:
-                        object_size, _, _, header_size = self._parse_configuration_header(data, True)
-                        global_offset = global_offset_tmp + object_size + header_size
-            except Exception:
-                log.exception("parse_configuration failed with exception. Possibly 'configuration' file corrupted")
-        return records
+        """Yield the records of games in the configuration file. The file is a protobuf message
+        whose field 1 is repeated for every record, with these fields:
+        1: install ID, 2: launch ID (0 if it's the same), 3: description of the game as YAML"""
+        try:
+            for number, record in iter_protobuf_fields(self.configuration_raw or b""):
+                if number != 1 or not isinstance(record, bytes):
+                    continue
+                try:
+                    fields = dict(iter_protobuf_fields(record))
+                    install_id = fields[1]
+                    launch_id = fields.get(2, 0)
+                    content = fields.get(3, b"")
+                    if not (isinstance(install_id, int) and isinstance(launch_id, int) and isinstance(content, bytes)):
+                        raise ValueError("Unexpected type of field")
+                    # Most records are for DLCs and the like, which can't be started
+                    if b"start_game" in content:
+                        yield {"install_id": install_id, "launch_id": launch_id or install_id, "content": content}
+                except (KeyError, ValueError, IndexError):
+                    # The size of the record is known, so the next ones can still be read
+                    log.exception("Skipping a damaged record of the Ubisoft configuration")
+        except (ValueError, IndexError):
+            log.exception("The Ubisoft configuration is damaged, some games may be missing")
 
     def _parse_ownership(self):
         ownership_content = self.ownership_raw
@@ -245,22 +181,28 @@ class UbisoftParser(object):
         return fav, hidden
 
     def _get_field_from_yaml(self, game_yaml, field="name"):
+        def to_text(value):
+            # YAML reads a name like "1404" as a number. Other types, like booleans, are not a name.
+            return str(value) if type(value) in (str, int, float) else ""
+
+        def get_section(parent, key):
+            # A section can be present but empty, or not be a section at all
+            section = parent.get(key)
+            return section if isinstance(section, dict) else {}
+
         field_value = ""
 
         if field in game_yaml["root"]:
-            field_value = game_yaml["root"][field] or ""
+            field_value = to_text(game_yaml["root"][field])
         # Fallback 1
         if field == "name" and field_value.lower() in UBISOFT_CONFIGURATIONS_BLACKLISTED_NAMES:
-            if "installer" in game_yaml["root"] and "game_identifier" in game_yaml["root"]["installer"]:
-                field_value = game_yaml["root"]["installer"]["game_identifier"]
+            installer = get_section(game_yaml["root"], "installer")
+            field_value = to_text(installer.get("game_identifier")) or field_value
         # Fallback 2
         if field_value.lower() in UBISOFT_CONFIGURATIONS_BLACKLISTED_NAMES:
-            if (
-                "localizations" in game_yaml
-                and "default" in game_yaml["localizations"]
-                and field_value in game_yaml["localizations"]["default"]
-            ):
-                field_value = game_yaml["localizations"]["default"][field_value]
+            localizations = get_section(get_section(game_yaml, "localizations"), "default")
+            if field_value in localizations:
+                field_value = to_text(localizations[field_value])
         return field_value
 
     def _get_steam_game_properties_from_yaml(self, game_yaml):
@@ -281,15 +223,18 @@ class UbisoftParser(object):
                 exe = game_yaml["root"]["start_game"]["online"]["executables"][0]["path"]["relative"]
             except KeyError:
                 exe = game_yaml["root"]["start_game"]["online"]["executables"][0]["path"]["register"]
-            return registry_path, exe
-        except (KeyError, IndexError):
+        except (KeyError, IndexError, TypeError):
             return None, None
+        if isinstance(registry_path, str) and isinstance(exe, str):
+            return registry_path, exe
+        # YAML can also read a path as a date, which can't be saved as JSON later
+        return None, None
 
     def _parse_game(self, game_yaml, install_id, launch_id):
         space_id = ""
         launch_id = str(launch_id)
         install_id = str(install_id)
-        if "space_id" in game_yaml["root"]:
+        if isinstance(game_yaml["root"].get("space_id"), str):
             space_id = game_yaml["root"]["space_id"]
         game_name = self._get_field_from_yaml(game_yaml, "name")
         thumb_image = self._get_field_from_yaml(game_yaml, "thumb_image")
@@ -304,32 +249,28 @@ class UbisoftParser(object):
             "exe": exe,
         }
 
-    def _iter_configuration_items(self):
-        configuration_records = self._parse_configuration()
-        for _, game in configuration_records.items():
-            if game["size"]:
-                yield game
-
     def _parse_configuration_item(self, conf_item):
-        stream = self.configuration_raw[conf_item["offset"] : conf_item["offset"] + conf_item["size"]].decode(
-            "utf8", errors="ignore"
-        )
-        if stream and "start_game" in stream:
-            return yaml.load(stream.replace("\t", " "), Loader=yaml.FullLoader)
+        stream = conf_item["content"].decode("utf8", errors="ignore")
+        return yaml.load(stream.replace("\t", " "), Loader=yaml.FullLoader)
 
     def parse_games(self, configuration_data):
         self.configuration_raw = configuration_data
-        for game in self._iter_configuration_items():
+        games = {}  # by install ID, so a damaged record can't replace a good one with the same ID
+        for game in self._parse_configuration():
             try:
                 yaml_object = self._parse_configuration_item(game)
-                if not yaml_object:
+                # "start_game" can also be just a part of some text
+                if not yaml_object or "start_game" not in yaml_object["root"]:
                     continue
                 parsed_game = self._parse_game(yaml_object, game["install_id"], game["launch_id"])
             except Exception as ex:
                 # One game we can't read should not hide all the others
                 log.exception("Skipping unreadable Ubisoft game %s: %s", game["install_id"], ex)
                 continue
-            yield parsed_game
+            # A record without a name is still useful, but not if there's a better one
+            if parsed_game["name"] or game["install_id"] not in games:
+                games[game["install_id"]] = parsed_game
+        yield from games.values()
 
     def get_owned_local_games(self, ownership_data):
         self.ownership_raw = ownership_data
