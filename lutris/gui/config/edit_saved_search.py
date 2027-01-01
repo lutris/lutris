@@ -238,7 +238,7 @@ class SearchFiltersBox(Gtk.Box):
 
     def _add_category_widgets(self):
         for category in categories_db.get_categories():
-            category_name = category["name"]
+            category_name = category.name
             if not categories_db.is_reserved_category(category_name):
                 self._add_category_widget(category_name, category_name)
 

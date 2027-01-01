@@ -86,7 +86,7 @@ class Game:
         super().__init__()
 
         self.game_error = NotificationSource()
-        self._categories_cache: list[str] = []
+        self._categories_cache: list[categories_db.Category] = []
         self._categories_cache_generation = -1
 
         self._id = str(game_id) if game_id else None  # pylint: disable=invalid-name
@@ -190,33 +190,37 @@ class Game:
 
     def get_categories(self) -> list[str]:
         """Return the categories the game is in."""
+        return [c.name for c in self.get_category_objects()]
+
+    def get_category_objects(self) -> list[categories_db.Category]:
+        """Return the category objects the game is in."""
         if not self.is_db_stored:
             return []
         if self._categories_cache_generation != _categories_generation:
-            self._categories_cache = categories_db.get_categories_in_game(self.id)
+            self._categories_cache = categories_db.get_category_objects_in_games([self.id]).get(self.id, [])
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
     def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
-            self.add_category(added_category_name, no_signal=True)
+            self.add_category(added_category_name, "", no_signal=True)
 
         for removed_category_name in removed_category_names:
             self.remove_category(removed_category_name, no_signal=True)
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name: str, no_signal: bool = False) -> None:
+    def add_category(self, category_name: str, category_description: str, no_signal: bool = False) -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
 
         category = categories_db.get_category_by_name(category_name)
         if category is None:
-            category_id = categories_db.add_category(category_name)
+            category_id = categories_db.add_category(category_name, category_description=category_description)
         else:
-            category_id = category["id"]
+            category_id = category.id
         categories_db.add_game_to_category(self.id, category_id)
 
         if not no_signal:
@@ -230,7 +234,7 @@ class Game:
         category = categories_db.get_category_by_name(category_name)
         if category is None:
             return
-        category_id = category["id"]
+        category_id = category.id
         categories_db.remove_category_from_game(self.id, category_id)
 
         if not no_signal:
@@ -246,7 +250,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_favorite != bool(is_favorite):
             if is_favorite:
-                self.add_category("favorite")
+                self.add_category("favorite", "")
             else:
                 self.remove_category("favorite")
 
@@ -260,7 +264,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_hidden != bool(is_hidden):
             if is_hidden:
-                self.add_category(".hidden")
+                self.add_category(".hidden", "")
             else:
                 self.remove_category(".hidden")
 
