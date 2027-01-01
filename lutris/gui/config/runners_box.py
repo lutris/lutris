@@ -5,6 +5,7 @@ from gettext import gettext as _
 from gi.repository import Gtk
 
 from lutris import runners, settings
+from lutris.gui.config.add_runner_config_box import AddRunnerConfigBox
 from lutris.gui.config.base_config_box import BaseConfigBox
 from lutris.gui.config.runner_box import RunnerBox
 from lutris.gui.widgets.utils import open_uri
@@ -31,20 +32,50 @@ class RunnersBox(BaseConfigBox):
         self.runner_listbox = Gtk.ListBox()
         self.runner_list_frame.set_child(self.runner_listbox)
         self.append(self.runner_list_frame)
+        self.add_runner_config_box = AddRunnerConfigBox(visible=True)
+
+        # Trampoline from AddRunnerConfigBox "show-created" signal
+        # to allow the RunnersBox widget to listen to CreateRunnerConfigDialog runner-saved signal
+        def on_show_create_runner_dialog(widget, create_dialog_window):
+            create_dialog_window.connect("runner-saved", self._on_runner_saved)
+
+        self.add_runner_config_box.connect("show-created", on_show_create_runner_dialog)
+        self.append(self.add_runner_config_box)
 
     def populate_runners(self):
-        runner_count = 0
-        for runner_name in sorted(runners.__all__):
+        self.runner_count = 0
+        self.append_runners(runners.__all__)
+
+    def _on_runner_saved(self, _widget, runner_name):
+        self.append_runners([runner_name])
+
+    def append_runners(self, runners_list):
+        for runner_name in sorted(runners_list):
             list_box_row = Gtk.ListBoxRow()
             list_box_row.set_selectable(False)
             list_box_row.set_activatable(False)
-            list_box_row.set_child(RunnerBox(runner_name))
+            runner_box = RunnerBox(runner_name)
+            runner_box.connect("runner-deleted", self._on_runner_deleted)
+            list_box_row.set_child(runner_box)
             self.runner_listbox.append(list_box_row)
-            runner_count += 1
+            self.runner_count += 1
 
         self._update_row_visibility()
         # pretty sure there will always be many runners, so assume plural
-        self.search_entry_placeholder_text = _("Search %s runners") % runner_count
+        self.search_entry_placeholder_text = _("Search %s runners") % self.runner_count
+
+    def _on_runner_deleted(self, runner_box: RunnerBox):
+        row_idx = 0
+        while (list_box_row := self.runner_listbox.get_row_at_index(row_idx)) is not None:
+            if runner_box == list_box_row.get_child():
+                self.runner_count -= 1
+                self.runner_listbox.remove(list_box_row)
+                break
+            row_idx += 1
+
+        # Refresh the search entries after removal
+        self._update_row_visibility()
+        self.search_entry_placeholder_text = _("Search %s runners") % self.runner_count
 
     @staticmethod
     def on_folder_clicked(_widget):

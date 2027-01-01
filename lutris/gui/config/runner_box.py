@@ -1,12 +1,16 @@
 from gettext import gettext as _
+from pathlib import Path
 
 from gi.repository import GObject, Gtk
 
 from lutris import runners
+from lutris.gui.config.create_runner_config_dialog import EditRunnerConfigDialog, RunnerConfigEditMode
 from lutris.gui.config.runner import RunnerConfigDialog
 from lutris.gui.dialogs import QuestionDialog
 from lutris.gui.dialogs.runner_install import RunnerInstallDialog
 from lutris.gui.widgets.utils import get_runtime_icon_image
+from lutris.runners.json import JSON_RUNNER_USER_DIR
+from lutris.runners.yaml import YAML_RUNNER_USER_DIR
 from lutris.util.log import logger
 
 
@@ -14,6 +18,7 @@ class RunnerBox(Gtk.Box):
     __gsignals__ = {
         "runner-installed": (GObject.SIGNAL_RUN_FIRST, None, ()),
         "runner-removed": (GObject.SIGNAL_RUN_FIRST, None, ()),
+        "runner-deleted": (GObject.SIGNAL_RUN_FIRST, None, ()),
     }
 
     def __init__(self, runner_name):
@@ -56,14 +61,39 @@ class RunnerBox(Gtk.Box):
         self.configure_button.set_valign(Gtk.Align.CENTER)
         self.configure_button.set_margin_end(12)
         self.configure_button.connect("clicked", self.on_configure_clicked)
-        self.append(self.configure_button)
         if not self.runner.is_installed():
             self.runner_label_box.set_sensitive(False)
         self.action_button_box = Gtk.Box()
         self.action_button_box.set_halign(Gtk.Align.CENTER)
         self.action_button_box.set_valign(Gtk.Align.CENTER)
         self.action_button_box.append(self.get_action_button())
+
+        # Edit button is only shown for user created runners
+        self.edit_button = Gtk.Button.new_from_icon_name("document-edit-symbolic")
+        self.edit_button.set_visible(False)
+
+        self.edit_button.set_valign(Gtk.Align.CENTER)
+        self.edit_button.set_margin_end(12)
+
+        self.edit_button.connect("clicked", self.on_edit_clicked)
+        self.append(
+            self.edit_button,
+        )
+        self.append(self.configure_button)
         self.append(self.action_button_box)
+
+        # Provide a button to edit the runner if it is existing in the user writable runner directory
+        if hasattr(self.runner, "file_path"):
+            runner_file_path = Path(self.runner.file_path)
+            if (
+                runner_file_path
+                and runner_file_path.exists()
+                and (
+                    runner_file_path.is_relative_to(JSON_RUNNER_USER_DIR)
+                    or runner_file_path.is_relative_to(YAML_RUNNER_USER_DIR)
+                )
+            ):
+                self.edit_button.set_visible(True)
 
     # Fixed width for all action buttons so they don't shift the configure button beside them.
     ACTION_BUTTON_WIDTH = 36
@@ -137,6 +167,22 @@ class RunnerBox(Gtk.Box):
         window = self.get_root()
         application = window.get_application()
         application.show_window(RunnerConfigDialog, runner=self.runner, parent=window)
+
+    def on_edit_clicked(self, _widget):
+        window = self.get_root()
+        application = window.get_application()
+        edit_runner_dialog = application.show_window(
+            EditRunnerConfigDialog, runner=self.runner, parent=window, edit_mode=RunnerConfigEditMode.UPDATE
+        )
+
+        def runner_deleted(_edit_dialog, _runner_name):
+            self.emit("runner-deleted")
+
+        edit_runner_dialog.connect("runner-saved", self.on_runner_saved)
+        edit_runner_dialog.connect("runner-deleted", runner_deleted)
+
+    def on_runner_saved(self, widget, runner_name):
+        self.runner = runners.import_runner(runner_name)()
 
     def on_remove_clicked(self, widget):
         dialog = QuestionDialog(
