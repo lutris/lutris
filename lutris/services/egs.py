@@ -14,6 +14,7 @@ from lutris.config import LutrisConfig, write_game_config
 from lutris.database.games import add_game, get_game_by_field
 from lutris.database.services import ServiceGameCollection
 from lutris.game import Game
+from lutris.gui.dialogs import NoticeDialog
 from lutris.gui.widgets.utils import Image, paste_overlay, thumbnail_image
 from lutris.services.base import SERVICE_LOGIN, AuthTokenExpiredError, OnlineService
 from lutris.services.lutris import sync_media
@@ -21,6 +22,7 @@ from lutris.services.service_game import ServiceGame
 from lutris.services.service_media import ServiceMedia
 from lutris.util import system
 from lutris.util.egs.egs_launcher import EGSLauncher
+from lutris.util.egs.native_egs import NativeEGSInstallation, NativeEGSLauncher
 from lutris.util.log import logger
 from lutris.util.strings import slugify
 
@@ -143,6 +145,7 @@ class EpicGamesStoreService(OnlineService):
     online = True
     runner = "wine"
     client_installer = "epic-games-store"
+    launcher_setting = "egs_launcher"
     medias = {
         "game_box_small": DieselGameBoxSmall,
         "game_banner_small": DieselGameBannerSmall,
@@ -195,6 +198,40 @@ class EpicGamesStoreService(OnlineService):
     @property
     def http_basic_auth(self) -> requests.auth.HTTPBasicAuth:
         return self._http_basic_auth
+
+    @classmethod
+    def get_launcher_options(cls) -> list[tuple[str, str, bool]]:
+        return [
+            ("native", _("Native Linux launcher (experimental)"), NativeEGSLauncher.is_available()),
+            ("wine", _("Windows launcher (Wine)"), True),
+        ]
+
+    def get_native_launcher(self) -> NativeEGSLauncher | None:
+        """Return the native launcher when it is selected and installed."""
+        if self.get_launcher_mode() != "native":
+            return None
+        launcher = NativeEGSLauncher()
+        if not launcher.launcher_path:
+            logger.warning("The native Epic Games Launcher is not installed; falling back to Wine")
+            return None
+        return launcher
+
+    def is_launchable(self):
+        if self.get_native_launcher():
+            return True
+        return super().is_launchable()
+
+    def is_launcher_installed(self):
+        if self.get_native_launcher():
+            return True
+        return super().is_launcher_installed()
+
+    def run(self, launch_ui_delegate):
+        launcher = self.get_native_launcher()
+        if launcher and launcher.launcher_path:
+            system.spawn([launcher.launcher_path])
+            return
+        super().run(launch_ui_delegate)
 
     def is_connected(self) -> bool:
         return self.is_authenticated()
@@ -463,15 +500,33 @@ class EpicGamesStoreService(OnlineService):
 
     def add_installed_games(self) -> None:
         """Scan an existing EGS install for games"""
+        native_launcher = self.get_native_launcher()
+        if native_launcher:
+            logger.info("Scanning games installed by the native Epic Games Launcher")
+            installed_slugs = self._add_native_games(native_launcher)
+        else:
+            installed_slugs = self._add_wine_games()
+        sync_media(installed_slugs)
+        logger.debug("All EGS games imported")
+
+    def _add_native_games(self, launcher: NativeEGSLauncher) -> list[str]:
+        installed_slugs = []
+        for installation in launcher.iter_installations():
+            slug = self.install_from_native(installation, launcher)
+            if slug:
+                installed_slugs.append(slug)
+        return installed_slugs
+
+    def _add_wine_games(self) -> list[str]:
         egs_game = get_game_by_field("epic-games-store", "slug")
         if not egs_game:
             logger.error("EGS is not installed in Lutris")
-            return
+            return []
 
         egs_directory = egs_game.get("directory", "")
         if not egs_directory:
             logger.error("EGS install has no directory; cannot scan for games.")
-            return
+            return []
 
         # Find the Wine prefix root: look for "drive_c" in the path
         assert isinstance(egs_directory, str)
@@ -481,20 +536,90 @@ class EpicGamesStoreService(OnlineService):
                 "Could not determine Wine prefix from EGS directory '%s' (expected 'drive_c' in path).",
                 egs_directory,
             )
-            return
+            return []
         egs_prefix = egs_directory[:drive_c_index].rstrip("/\\")
         logger.info("EGS detected in %s", egs_prefix)
         if not system.path_exists(os.path.join(egs_prefix, "drive_c")):
             logger.error("Invalid install of EGS at %s", egs_prefix)
-            return
+            return []
         egs_launcher = EGSLauncher(egs_prefix)
         installed_slugs = []
         for manifest in egs_launcher.iter_manifests():
             slug = self.install_from_egs(egs_game, manifest)
             if slug:
                 installed_slugs.append(slug)
-        sync_media(installed_slugs)
-        logger.debug("All EGS games imported")
+        return installed_slugs
+
+    def get_service_game_for_installation(self, installation: NativeEGSInstallation) -> Optional[dict[str, Any]]:
+        """Find the service game record for a native launcher installation.
+
+        The launcher's artifact id is normally the Epic app name, but older
+        records may only agree on the namespace and catalog item id."""
+        service_game = ServiceGameCollection.get_game(self.id, installation.app_name)
+        if service_game:
+            return service_game
+        for candidate in ServiceGameCollection.get_for_service(self.id):
+            try:
+                details = json.loads(str(candidate.get("details") or "{}"))
+            except json.JSONDecodeError:
+                continue
+            if (details.get("namespace"), details.get("catalogItemId")) == (
+                installation.namespace,
+                installation.catalog_item_id,
+            ):
+                return candidate
+        return None
+
+    def install_from_native(self, installation: NativeEGSInstallation, launcher: NativeEGSLauncher) -> Optional[str]:
+        """Create a new Lutris game based on an install from the native launcher"""
+        service_game = self.get_service_game_for_installation(installation)
+        if not service_game:
+            logger.warning(
+                "Skipping %s: it is not in the Epic Games Store library; refresh the library first",
+                installation.app_name,
+            )
+            return None
+        launcher_path = launcher.launcher_path
+        if not launcher_path:
+            return None
+
+        app_name = cast(str, service_game["appid"])
+        lutris_game_id = slugify(cast(str, service_game["name"])) + "-" + self.id
+        if get_game_by_field(lutris_game_id, "installer_slug"):
+            return None
+
+        game_config = self.get_native_game_config(installation, launcher_path)
+        configpath = write_game_config(lutris_game_id, game_config)
+        slug = self.get_installed_slug(service_game)
+        add_game(
+            name=service_game["name"],
+            runner="linux",
+            slug=slug,
+            directory=installation.install_dir,
+            installed=1,
+            installer_slug=lutris_game_id,
+            configpath=configpath,
+            service=self.id,
+            service_id=app_name,
+        )
+        return slug
+
+    @staticmethod
+    def get_native_game_config(installation: NativeEGSInstallation, launcher_path: str) -> dict[str, Any]:
+        """Build the game configuration for a native launcher installation."""
+        game_config: dict[str, Any] = {
+            "game": {
+                "exe": installation.executable_path,
+                "working_dir": installation.install_dir,
+            },
+            "system": {},
+        }
+        if not installation.is_native:
+            # Windows builds are started by the native launcher, which runs them
+            # with its own Proton build.
+            game_config["game"]["exe"] = launcher_path
+            game_config["game"]["args"] = installation.launch_uri
+        return game_config
 
     def generate_installer(self, db_game: dict[str, Any], egs_db_game: dict[str, Any]) -> dict[str, Any]:  # type: ignore[override]
         egs_game = Game(egs_db_game["id"])
@@ -554,6 +679,19 @@ class EpicGamesStoreService(OnlineService):
         return self.runner
 
     def install(self, db_game: dict[str, Any]) -> None:  # type: ignore[override]
+        native_launcher = self.get_native_launcher()
+        if native_launcher and native_launcher.launcher_path:
+            NoticeDialog(
+                _("Use the native Epic Games Launcher to install this game."),
+                _(
+                    'Install or manage "%s" in the Epic Games Launcher. Lutris will add it to '
+                    "your library the next time the Epic Games Store is reloaded."
+                )
+                % db_game["name"],
+            )
+            system.spawn([native_launcher.launcher_path])
+            return
+
         egs_game = get_game_by_field(self.client_installer, "slug")
         application = Gio.Application.get_default()
         assert application is not None
