@@ -1,3 +1,4 @@
+import configparser
 import os
 import shutil
 from gettext import gettext as _
@@ -6,6 +7,9 @@ from lutris.exceptions import UnavailableRunnerError
 from lutris.util import cache_single
 from lutris.util.log import logger
 from lutris.util.system import read_process_output
+
+# The service that "flatpak-spawn --host" needs access to
+HOST_COMMAND_BUS_NAME = "org.freedesktop.Flatpak"
 
 
 def is_sandboxed() -> bool:
@@ -107,6 +111,31 @@ def is_app_installed(appid: str | None) -> bool:
     for app in get_installed_apps():
         if app["appid"] == appid:
             return True
+    return False
+
+
+def can_run_host_commands(appid: str) -> bool | None:
+    """Return whether an app may start programs outside its sandbox with 'flatpak-spawn --host'.
+    None if we can't tell, for instance because the app is not installed."""
+    if not is_installed():
+        return None
+    # This includes the permissions the user has changed. Not cached, as that can happen at any time.
+    output = read_process_output(get_command() + ["info", "--show-permissions", appid])
+    if not output:
+        return None
+    permissions = configparser.ConfigParser(delimiters=("=",), interpolation=None, strict=False)
+    permissions.optionxform = str  # bus names are case-sensitive
+    try:
+        permissions.read_string(output)
+    except configparser.Error as ex:
+        logger.error("Not able to parse the permissions of %s: %s", appid, ex)
+        return None
+    if "session-bus" in permissions.get("Context", "sockets", fallback="").split(";"):
+        return True  # The app can use the entire bus, so there is no policy for single names
+    for name in (HOST_COMMAND_BUS_NAME, "org.freedesktop.*", "org.*"):
+        policy = permissions.get("Session Bus Policy", name, fallback=None)
+        if policy:  # The most specific name decides
+            return policy in ("talk", "own")
     return False
 
 

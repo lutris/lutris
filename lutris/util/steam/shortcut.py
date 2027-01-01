@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from lutris.api import format_installer_url
-from lutris.util import resources, system
+from lutris.util import flatpak, resources, system
 from lutris.util.log import logger
 from lutris.util.steam import vdf
 from lutris.util.steam.config import convert_steamid64_to_steamid32, get_active_steamid64, get_user_data_dirs
@@ -18,6 +18,15 @@ if TYPE_CHECKING:
     from lutris.game import Game
 
 SteamShortcut: TypeAlias = dict[str, Any]
+
+FLATPAK_STEAM_ID = "com.valvesoftware.Steam"
+FLATPAK_LUTRIS_ID = "net.lutris.Lutris"
+
+# When a game is stopped from Steam, the signal only reaches the process we start. If that was
+# 'flatpak run', it would end, but Lutris and the game would keep running in their own sandbox.
+# So this passes the signal on to the entire process group, and Lutris can stop the game properly
+# and save the playtime. The inner 'trap' keeps the shell from handling its own signal again.
+RUN_FLATPAK_LUTRIS_SCRIPT = f'trap "trap - INT TERM; kill 0" INT TERM; flatpak run {FLATPAK_LUTRIS_ID} "$@" & wait'
 
 
 def get_config_path() -> str:
@@ -40,6 +49,32 @@ def get_shortcuts_vdf_path() -> str:
     if not config_path:
         return ""
     return os.path.join(config_path, "shortcuts.vdf")
+
+
+def is_flatpak_steam() -> bool:
+    """Whether the Steam we create shortcuts for is a Flatpak."""
+    app_path = os.path.realpath(os.path.expanduser("~/.var/app/" + FLATPAK_STEAM_ID))
+    return os.path.realpath(get_config_path()).startswith(app_path + os.sep)
+
+
+def lacks_write_permission() -> bool:
+    """Whether our own sandbox keeps us from creating shortcuts. The Lutris Flatpak
+    may only read the files of a Flatpak Steam, unless the user changes that."""
+    return is_flatpak_lutris() and is_flatpak_steam() and not os.access(get_config_path(), os.W_OK)
+
+
+def get_missing_permission_commands() -> list[str]:
+    """Return the commands that allow Lutris to create shortcuts, and Steam to start them.
+
+    We don't run these ourselves, since they weaken the sandboxes of both. In particular,
+    the one for Steam lets it start any program outside its sandbox."""
+    commands = []
+    if lacks_write_permission():
+        userdata_path, _user_ids = get_user_data_dirs()
+        commands.append(f"flatpak override --user --filesystem={shlex.quote(userdata_path)} {FLATPAK_LUTRIS_ID}")
+    if is_flatpak_steam() and flatpak.can_run_host_commands(FLATPAK_STEAM_ID) is False:
+        commands.append(f"flatpak override --user --talk-name={flatpak.HOST_COMMAND_BUS_NAME} {FLATPAK_STEAM_ID}")
+    return commands
 
 
 def vdf_file_exists() -> bool:
@@ -93,6 +128,9 @@ def create_shortcut(game: "Game", launch_config_name: str | None = None, standal
     if not shortcut_path:
         logger.warning("No Steam user configuration found, not creating a shortcut for %s", game)
         return None
+    if lacks_write_permission():
+        logger.warning("Lutris has no permission to add shortcuts to Steam, not creating a shortcut for %s", game)
+        return None
     if os.path.exists(shortcut_path):
         with open(shortcut_path, "rb") as shortcut_file:
             shortcuts = vdf.binary_loads(shortcut_file.read())["shortcuts"].values()
@@ -144,6 +182,13 @@ def generate_shortcut_id(game: "Game") -> int:
     return (generate_preliminary_id(game) >> 32) - 0x100000000
 
 
+def _get_host_command(command: list[str], launch_options: str) -> tuple[str, str]:
+    """Return the executable and launch options to run a command outside the sandbox of Steam.
+    Neither Lutris nor the 'flatpak' command exist inside of it."""
+    # Without --watch-bus, the game would keep running when it is stopped from Steam
+    return "/usr/bin/flatpak-spawn", shlex.join(["--host", "--watch-bus"] + command) + " " + launch_options
+
+
 def generate_shortcut(game: "Game", launch_config_name: str | None) -> SteamShortcut:
     lutris_binary = "lutris"
 
@@ -153,7 +198,12 @@ def generate_shortcut(game: "Game", launch_config_name: str | None) -> SteamShor
 
     launch_options = shlex.quote(launch_options)
 
-    if is_flatpak_lutris():
+    if is_flatpak_steam():
+        command = ["lutris"]
+        if is_flatpak_lutris():
+            command = ["--env=LC_ALL=C.UTF-8", "sh", "-c", RUN_FLATPAK_LUTRIS_SCRIPT, "lutris"]
+        lutris_binary, launch_options = _get_host_command(command, launch_options)
+    elif is_flatpak_lutris():
         lutris_binary = "/usr/bin/flatpak"
         launch_options = "LC_ALL=C.UTF-8 %command% run net.lutris.Lutris " + launch_options
     return {
@@ -186,11 +236,19 @@ def generate_standalone_shortcut(game: "Game", launch_config_name: str | None) -
         lutris_binary = "/usr/bin/flatpak"
         launch_options = "run net.lutris.Lutris " + launch_options
 
+    script_dir = f"{Path.home()!s}/.local/share/applications/"
+    script_path = f"{script_dir}lutris-{game.slug}.sh"
+    if is_flatpak_steam():
+        # The script is not visible inside the sandbox either. It ignores its arguments, but we
+        # recognize the shortcut by the URL.
+        script_path, launch_options = _get_host_command([script_path], launch_options)
+        script_dir = str(Path.home())
+
     return {
         "appid": generate_shortcut_id(game),
         "AppName": game.name,
-        "Exe": f'"{Path.home()!s}/.local/share/applications/lutris-{game.slug}.sh"',
-        "StartDir": f'"{Path.home()!s}/.local/share/applications/"',
+        "Exe": f'"{script_path}"',
+        "StartDir": f'"{script_dir}"',
         "icon": resources.get_icon_path(game.slug),
         "LaunchOptions": launch_options,
         "IsHidden": 0,

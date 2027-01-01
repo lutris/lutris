@@ -15,8 +15,9 @@ from lutris.exceptions import LutrisError
 from lutris.gui.widgets.log_text_view import LogTextView
 from lutris.gui.widgets.utils import get_widget_window
 from lutris.util import datapath
-from lutris.util.jobs import schedule_at_idle
+from lutris.util.jobs import AsyncCall, schedule_at_idle
 from lutris.util.log import get_log_contents, logger
+from lutris.util.steam import shortcut as steam_shortcut
 from lutris.util.strings import gtk_safe
 
 if TYPE_CHECKING:
@@ -469,6 +470,52 @@ class NoticeDialog(MessageBox):
         self.add_default_button(_("_OK"), Gtk.ResponseType.OK)
         self.connect("response", lambda d, r: d.destroy())
         self.run()
+
+
+class SteamPermissionDialog(MessageBox):
+    """Tells the user how to let a sandboxed Steam start games through Lutris."""
+
+    def __init__(self, commands: list[str], is_shortcut_created: bool, parent: Gtk.Widget | None = None):
+        if is_shortcut_created:
+            message = _("Steam is not allowed to start Lutris")
+            instructions = _("To make the shortcut work, run this command and restart Steam:")
+        else:
+            message = _("Lutris is not allowed to add shortcuts to Steam")
+            instructions = _(
+                "No shortcut was created. Run the following, restart Lutris and Steam, and create the shortcut again:"
+            )
+        super().__init__(
+            "info",
+            message_markup=message,
+            secondary_markup="%s\n\n<tt>%s</tt>\n\n%s"
+            % (
+                instructions,
+                gtk_safe("\n\n".join(commands)),
+                _("Note that this weakens the Flatpak sandbox: Steam will be able to run any program outside of it."),
+            ),
+            parent=parent,
+        )
+        self.add_default_button(_("_OK"), Gtk.ResponseType.OK)
+        self.connect("response", lambda d, r: d.destroy())
+        self.run()
+
+    @classmethod
+    def show_if_needed(cls, parent: Gtk.Widget | None = None) -> None:
+        """Show this dialog if a permission is missing, after trying to create a shortcut.
+        This must be checked on another thread, as it runs a command."""
+
+        def check() -> tuple[list[str], bool]:
+            return steam_shortcut.get_missing_permission_commands(), not steam_shortcut.lacks_write_permission()
+
+        def on_checked(result: tuple[list[str], bool] | None, error: Exception | None) -> None:
+            if error or not result:
+                logger.error("Failed to check the permissions of Steam: %s", error)
+                return
+            commands, is_shortcut_created = result
+            if commands:
+                cls(commands, is_shortcut_created, parent=parent)
+
+        AsyncCall(check, on_checked, callback_target=parent)
 
 
 class WarningDialog(MessageBox):
