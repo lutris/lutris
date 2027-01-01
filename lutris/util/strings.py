@@ -36,9 +36,11 @@ def slugify(value: str) -> str:
     _value = _value.decode("utf-8")
     _value = str(re.sub(r"[^\w\s-]", "", _value)).strip().lower()
     slug = re.sub(r"[-\s]+", "-", _value)
-    if not slug:
-        # The slug is empty, likely because the string contains only non-latin
-        # characters
+    had_letters = any(c.isalpha() for c in str(value))
+    has_letters = any(c.isalpha() for c in slug)
+    if not slug or (had_letters and not has_letters):
+        # Non-latin letters are dropped, and numbers alone can't tell titles apart:
+        # "Ведьмак 3" and "Готика 3" would both be "3"
         slug = get_uuid_from_string(value)
     return slug
 
