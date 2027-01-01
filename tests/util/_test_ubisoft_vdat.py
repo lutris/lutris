@@ -66,6 +66,10 @@ class TestWithoutCryptography(TestCase):
         expected = [(1, 300), (20, b"abc"), (2, b""), (3, bytes(8)), (4, bytes(4))]
         self.assertEqual(list(iter_protobuf_fields(data)), expected)
 
+    def test_endless_varint(self):
+        with self.assertRaises(ValueError):
+            list(iter_protobuf_fields(b"\x08" + b"\xff" * 100 + b"\x01"))
+
 
 @skipUnless(HAS_CRYPTOGRAPHY, "The optional cryptography package is not installed")
 class TestUbisoftVdat(TestCase):

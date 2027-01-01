@@ -65,6 +65,13 @@ class TestUbisoftLoad(TestCase):
         self.assertEqual(games["game"]["installId"], "7")
         self.assertEqual(games["game"]["coverUrl"], "https://example.com/game.jpg")
 
+    def test_local_game_without_a_name_gets_it_from_api(self):
+        unnamed = {**local_game("game", "1"), "name": ""}
+        editions = [dict(unnamed), {**local_game("game", "2"), "name": "Other edition"}]
+        games = self.load([api_game("game", "PC")], editions, {"1"})
+        self.assertEqual((games["game"]["name"], games["game"]["installId"]), ("game", "1"))
+        self.assertEqual(self.load([], [unnamed], {"1"}), {})
+
 
 class TestUbisoftCacheFiles(TestCase):
     def setUp(self):
