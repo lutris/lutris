@@ -188,16 +188,16 @@ class Game:
         """Return whether the game can be upgraded"""
         return self.is_installed and self.service in ["gog", "itchio"]
 
-    def get_categories(self) -> list[str]:
-        """Return the categories the game is in."""
-        return [c.name for c in self.get_category_objects()]
+    def get_category_names(self) -> list[str]:
+        """Return the names of the categories the game is in."""
+        return [c.name for c in self.get_categories()]
 
-    def get_category_objects(self) -> list[categories_db.Category]:
-        """Return the category objects the game is in."""
+    def get_categories(self) -> list[categories_db.Category]:
+        """Return the categories the game is in."""
         if not self.is_db_stored:
             return []
         if self._categories_cache_generation != _categories_generation:
-            self._categories_cache = categories_db.get_category_objects_in_games([self.id]).get(self.id, [])
+            self._categories_cache = categories_db.get_categories_in_games([self.id]).get(self.id, [])
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
@@ -243,7 +243,7 @@ class Game:
     @property
     def is_favorite(self) -> bool:
         """Return whether the game is in the user's favorites"""
-        return "favorite" in self.get_categories()
+        return "favorite" in self.get_category_names()
 
     def mark_as_favorite(self, is_favorite: bool) -> None:
         """Place the game in the favorite's category, or remove it.
@@ -257,7 +257,7 @@ class Game:
     @property
     def is_hidden(self) -> bool:
         """Return whether the game is hidden"""
-        return ".hidden" in self.get_categories()
+        return ".hidden" in self.get_category_names()
 
     def mark_as_hidden(self, is_hidden: bool) -> None:
         """Place the game in the hidden category, or remove it.

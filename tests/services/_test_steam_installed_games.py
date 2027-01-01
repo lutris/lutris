@@ -126,7 +126,7 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertEqual(game["name"], "Renamed Game")
         self.assertEqual(game["slug"], "renamed-game")
         self.assertIsNotNone(game["installed_at"])
-        self.assertEqual(categories.get_categories_in_game(game_id), ["Shooters"])
+        self.assertEqual(categories.get_category_names_in_game(game_id), ["Shooters"])
         self.assertEqual(self.sync_media.call_args.args[0], ["renamed-game"])
 
     def test_uninstalled_duplicate_is_left_alone_when_another_entry_is_installed(self):
@@ -251,7 +251,7 @@ class TestImportInstalledSteamGames(TestCase):
         self.assertEqual(game["playtime"], 5.0)
         self.assertEqual(game["lastplayed"], 200)
         self.assertEqual(game["notes"], "From the user\n\nFrom the import")
-        self.assertEqual(sorted(categories.get_categories_in_game(user_id)), ["Coop", "Shooters"])
+        self.assertEqual(sorted(categories.get_category_names_in_game(user_id)), ["Coop", "Shooters"])
 
     def test_oldest_of_two_played_imports_is_kept(self):
         oldest_id = self.add_steam_import(playtime=PLAYTIME)
@@ -330,7 +330,7 @@ class TestImportInstalledSteamGames(TestCase):
                     categories.add_game_to_category(import_id, hidden)
 
                 self.assertEqual(self.sync(), [user_id])
-                self.assertEqual(".hidden" in categories.get_categories_in_game(user_id), import_is_hidden)
+                self.assertEqual(".hidden" in categories.get_category_names_in_game(user_id), import_is_hidden)
                 games.delete_game(user_id)
 
     def test_wine_install_is_not_a_duplicate(self):

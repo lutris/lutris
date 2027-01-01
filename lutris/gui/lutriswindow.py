@@ -1438,10 +1438,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
             search = self.get_game_search()
             enforce_hidden = not search.has_component("hidden")
             if row.type == "dynamic_category" and row.id in ("recent", "missing"):
-                if enforce_hidden and ".hidden" in game.get_categories():
+                if enforce_hidden and ".hidden" in game.get_category_names():
                     return False
             elif row.type in ("category", "user_category", "saved_search"):
-                categories = game.get_categories()
+                categories = game.get_category_names()
                 if enforce_hidden and row.id != ".hidden" and ".hidden" in categories:
                     return False
 

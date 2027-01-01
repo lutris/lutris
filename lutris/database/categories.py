@@ -142,22 +142,21 @@ def get_uncategorized_games() -> list[Any]:
     return games_db.get_games_by_ids(get_uncategorized_game_ids())
 
 
-def get_categories_in_game(game_id: str) -> list[str]:
-    """Get the categories of a game in database."""
-    return get_categories_in_games([game_id]).get(game_id, [])
+def get_category_names_in_game(game_id: str) -> list[str]:
+    """Get the names of the categories of a game in database."""
+    return get_category_names_in_games([game_id]).get(game_id, [])
 
 
-def get_categories_in_games(game_ids: list[str]) -> dict[str, list[str]]:
+def get_category_names_in_games(game_ids: list[str]) -> dict[str, list[str]]:
     """Get the categories of multiple games in database, returned as a dict mapping game ID to category names."""
-    game_id_to_cat_tables = get_category_objects_in_games(game_ids)
     return {
-        game_id: [category_table.name for category_table in category_tables]
-        for game_id, category_tables in game_id_to_cat_tables.items()
+        game_id: [category.name for category in categories]
+        for game_id, categories in get_categories_in_games(game_ids).items()
     }
 
 
-def get_category_objects_in_games(game_ids: list[str]) -> dict[str, list[Category]]:
-    """Get the categories of multiple games in database, returned as a dict mapping game ID to category name + desc."""
+def get_categories_in_games(game_ids: list[str]) -> dict[str, list[Category]]:
+    """Get the categories of multiple games in database, returned as a dict mapping game ID to categories."""
     if not game_ids:
         return {}
     placeholders = ", ".join(repeat("?", len(game_ids)))

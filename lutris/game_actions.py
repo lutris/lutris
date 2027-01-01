@@ -458,7 +458,7 @@ class SingleGameActions(GameActions):
             new_config_id = duplicate_game_config(slugify(new_name), old_config_id)
         else:
             new_config_id = None
-        categories = game.get_categories()
+        categories = game.get_category_names()
 
         duplicate_game_dialog.destroy()
         db_game = get_game_by_field(game.id, "id")

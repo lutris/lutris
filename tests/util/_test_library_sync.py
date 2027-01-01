@@ -87,7 +87,7 @@ class TestSyncLocalLibrary(TestCase):
         game = self.get_local_games()[0]
         self.assertEqual(game["playtime"], 5.0)
         self.assertEqual(game["lastplayed"], 100)
-        self.assertEqual(categories.get_categories_in_game(oldest_id), ["Shooters"])
+        self.assertEqual(categories.get_category_names_in_game(oldest_id), ["Shooters"])
 
     def test_record_is_merged_into_the_installed_game(self):
         self.add_record(runner="wine", platform="Windows", playtime=5.0)

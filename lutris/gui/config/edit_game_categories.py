@@ -58,7 +58,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
         def add_game(game):
             # Adds a single game to the dialog, and checks or unchecks
             # boxes as appropriate.
-            categories = categories_db.get_categories_in_game(game.id)
+            categories = categories_db.get_category_names_in_game(game.id)
             other_checkboxes = set(self.category_checkboxes.values())
             for category in categories:
                 category_checkbox = self.category_checkboxes.get(category)
@@ -131,7 +131,7 @@ class EditGameCategoriesDialog(SavableModelessDialog):
     def on_save(self, _button):
         """Save category changes and destroy widget."""
 
-        all_game_categories = categories_db.get_categories_in_games([game.id for game in self.games])
+        all_game_categories = categories_db.get_category_names_in_games([game.id for game in self.games])
         changes = []
 
         for game in self.games:

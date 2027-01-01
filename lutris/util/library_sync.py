@@ -112,7 +112,7 @@ class LibrarySyncer:
 
     def _update_categories(self, game: Game, remote_game: dict):
         """Update the categories of a local game"""
-        game_categories: list[str] = game.get_categories()
+        game_categories: list[str] = game.get_category_names()
         remote_categories: list[str] = remote_game["categories"]
         for category in game_categories:
             if category not in remote_categories and category in self.category_ids:
@@ -293,7 +293,7 @@ class LibrarySyncer:
                     if remote_game["lastplayed"] > game.lastplayed:
                         game.lastplayed = remote_game["lastplayed"]
                         changed = True
-                    if set(remote_game["categories"]) != set(game.get_categories()):
+                    if set(remote_game["categories"]) != set(game.get_category_names()):
                         self._update_categories(game, remote_game)
                     if changed:
                         any_local_changes = True

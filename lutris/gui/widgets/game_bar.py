@@ -97,7 +97,7 @@ class GameBar(Gtk.Box):
             hbox.append(self.get_last_played_label())
         if self.game.playtime:
             hbox.append(self.get_playtime_label())
-        visible_categories = [c for c in self.game.get_category_objects() if not is_reserved_category(c.name)]
+        visible_categories = [c for c in self.game.get_categories() if not is_reserved_category(c.name)]
         if visible_categories:
             hbox.append(self.get_categories_label(visible_categories))
 
