@@ -113,7 +113,8 @@ class TestStringUtils(TestCase):
     def test_slugify_keeps_numbers_and_latin_letters(self):
         for name, slug in (
             ("1942", "1942"),
-            ("720º", "720"),
+            ("2048™", "2048"),
+            ("720°", "720"),
             ("Quake™ 3", "quake-3"),
             ("Pokémon 3", "pokemon-3"),
             ("Half-Life 2: Эпизод 1", "half-life-2-1"),

@@ -36,11 +36,11 @@ def slugify(value: str) -> str:
     _value = _value.decode("utf-8")
     _value = str(re.sub(r"[^\w\s-]", "", _value)).strip().lower()
     slug = re.sub(r"[-\s]+", "-", _value)
-    has_nonlatin_letters = any(c.isalpha() and not c.isascii() for c in unicodedata.normalize("NFKD", str(value)))
-    if not slug or (has_nonlatin_letters and not re.search("[a-z]", slug)):
-        # The slug is empty or has lost all of its letters, likely because the string
-        # contains only non-latin characters. Numbers alone can't tell such titles
-        # apart: "Ведьмак 3" and "Готика 3" would both be "3".
+    had_letters = any(c.isalpha() for c in str(value))
+    has_letters = any(c.isalpha() for c in slug)
+    if not slug or (had_letters and not has_letters):
+        # Non-latin letters are dropped, and numbers alone can't tell titles apart:
+        # "Ведьмак 3" and "Готика 3" would both be "3"
         slug = get_uuid_from_string(value)
     return slug
 
