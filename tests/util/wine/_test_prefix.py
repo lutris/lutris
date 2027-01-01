@@ -2,8 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import PureWindowsPath
-from unittest.mock import PropertyMock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
+from lutris.exceptions import MissingExecutableError
 from lutris.runners.wine import wine
 from lutris.util.wine import prefix
 from lutris.util.wine.prefix import WinePrefixManager
@@ -355,3 +356,109 @@ class TestDpi(unittest.TestCase):
         self.assertEqual(self.prefix.get_registry_key(self.key, "LogPixels"), 120)
         self.prefix.set_dpi(self.get_dpi({"Dpi": False}))
         self.assertEqual(self.prefix.get_registry_key(self.key, "LogPixels"), 96)
+
+
+class TestUserDirs(unittest.TestCase):
+    """The profile directory in use must be real: Chromium's sandbox refuses links in its path"""
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.users = os.path.join(temp_dir.name, "drive_c/users")
+        os.makedirs(self.users)
+        self.wine_dir = os.path.join(self.users, "lutrisuser")
+        self.proton_dir = os.path.join(self.users, "steamuser")
+        self.prefix = WinePrefixManager(temp_dir.name)
+        patcher = patch.dict(os.environ, {"USER": "lutrisuser"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_profile(self, path, save="save"):
+        os.makedirs(os.path.join(path, "Documents"))
+        with open(os.path.join(path, "Documents", "save.dat"), "w", encoding="utf-8") as save_file:
+            save_file.write(save)
+
+    def read_save(self, path):
+        with open(os.path.join(path, "Documents", "save.dat"), encoding="utf-8") as save_file:
+            return save_file.read()
+
+    def launch(self, is_proton):
+        self.prefix.create_user_symlinks()
+        self.prefix.make_user_dir_real(is_proton)
+
+    def assert_real(self, real, link):
+        self.assertTrue(os.path.isdir(real) and not os.path.islink(real))
+        self.assertTrue(os.path.islink(link) and os.path.samefile(real, link))
+        self.assertEqual(self.read_save(real), "save")
+        self.assertEqual(self.read_save(link), "save")
+        self.assertEqual(sorted(os.listdir(self.users)), ["lutrisuser", "steamuser"])
+
+    def test_switching_between_wine_and_proton(self):
+        self.make_profile(self.wine_dir)
+        self.launch(is_proton=False)
+        self.assert_real(self.wine_dir, self.proton_dir)
+        for _attempt in range(2):
+            self.launch(is_proton=True)
+            self.assert_real(self.proton_dir, self.wine_dir)
+        self.launch(is_proton=False)
+        self.assert_real(self.wine_dir, self.proton_dir)
+
+    def test_repairs_prefix_that_was_linked_and_moved(self):
+        """Links made by Lutris are absolute, so they are broken after moving the prefix"""
+        self.make_profile(self.wine_dir)
+        os.symlink("/nonexistent/drive_c/users/lutrisuser", self.proton_dir)
+        self.launch(is_proton=True)
+        self.assert_real(self.proton_dir, self.wine_dir)
+
+    def test_separate_profiles_are_kept(self):
+        self.make_profile(self.wine_dir, "wine")
+        self.make_profile(self.proton_dir, "proton")
+        for is_proton in (True, False):
+            self.launch(is_proton)
+            self.assertFalse(os.path.islink(self.wine_dir) or os.path.islink(self.proton_dir))
+            self.assertEqual(self.read_save(self.wine_dir), "wine")
+            self.assertEqual(self.read_save(self.proton_dir), "proton")
+
+    def test_links_to_elsewhere_are_kept(self):
+        elsewhere = os.path.join(self.prefix.path, "elsewhere")
+        self.make_profile(elsewhere)
+        self.make_profile(self.wine_dir, "wine")
+        os.symlink(elsewhere, self.proton_dir)
+        self.launch(is_proton=True)
+        self.assertEqual(os.readlink(self.proton_dir), elsewhere)
+        self.assertEqual(self.read_save(self.wine_dir), "wine")
+
+    def test_same_user_name(self):
+        """A user can be called 'steamuser', too"""
+        self.make_profile(self.proton_dir)
+        with patch.dict(os.environ, {"USER": "steamuser"}):
+            for is_proton in (True, False):
+                self.launch(is_proton)
+        self.assertEqual(os.listdir(self.users), ["steamuser"])
+        self.assertEqual(self.read_save(self.proton_dir), "save")
+
+    def test_failed_rename_restores_the_link(self):
+        self.make_profile(self.wine_dir)
+        with patch("lutris.util.wine.prefix.os.rename", side_effect=OSError("busy")):
+            self.launch(is_proton=True)
+        self.assert_real(self.wine_dir, self.proton_dir)
+
+    def test_interrupted_rename_is_completed(self):
+        self.make_profile(self.wine_dir)
+        with patch.object(WinePrefixManager, "create_user_symlinks"):
+            os.symlink(self.wine_dir, self.proton_dir)
+            self.prefix.make_user_dir_real(is_proton=True)
+        self.assertEqual(os.listdir(self.users), ["steamuser"])
+        self.launch(is_proton=True)
+        self.assert_real(self.proton_dir, self.wine_dir)
+
+    def test_uses_the_configured_wine_version(self):
+        manager = Mock()
+        for wine_exe, is_proton in (("/runtime/umu/umu-run", True), ("/usr/bin/wine", False)):
+            with patch.object(wine, "get_executable", return_value=wine_exe):
+                wine().configure_user_dir(manager)
+            manager.make_user_dir_real.assert_called_with(is_proton)
+        manager.reset_mock()
+        with patch.object(wine, "get_executable", side_effect=MissingExecutableError("missing")):
+            wine().configure_user_dir(manager)
+        manager.make_user_dir_real.assert_not_called()
