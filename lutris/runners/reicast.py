@@ -24,6 +24,7 @@ class reicast(Runner):
     game_options = [
         {
             "option": "iso",
+            "required": True,
             "type": "file",
             "label": _("Disc image file"),
             "help": _("The game data.\nSupported formats: ISO, CDI"),

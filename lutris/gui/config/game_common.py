@@ -3,12 +3,12 @@
 # pylint: disable=not-an-iterable
 from collections.abc import Callable
 from gettext import gettext as _
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from gi.repository import Gtk
 
 from lutris import settings
-from lutris.config import LutrisConfig, find_option, make_game_config_id, rename_config
+from lutris.config import LutrisConfig, find_option, is_option_required, make_game_config_id, rename_config
 from lutris.game import Game
 from lutris.gui.config import DIALOG_HEIGHT, DIALOG_WIDTH
 from lutris.gui.config.boxes import RunnerBox, SystemConfigBox
@@ -35,6 +35,16 @@ from lutris.util.strings import parse_playtime, slugify
 
 if TYPE_CHECKING:
     from lutris.gui.config.boxes import ConfigBox
+
+
+def _is_option_value_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, dict)):
+        return len(value) == 0
+    return False
 
 
 # pylint: disable=too-many-instance-attributes, no-member
@@ -406,9 +416,6 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
         if not game_info_box.name_entry.get_text():
             ErrorDialog(_("Please fill in the name"), parent=self)
             return False
-        if self.runner_name == "steam" and not self.lutris_config.game_config.get("appid"):
-            ErrorDialog(_("Steam AppID not provided"), parent=self)
-            return False
         playtime_text = game_info_box.playtime_entry.get_text()
         if playtime_text and (not self.game or playtime_text != self.game.formatted_playtime):
             try:
@@ -417,6 +424,7 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
                 display_error(ex, parent=self)
                 return False
 
+        missing_fields = []
         invalid_fields = []
         runner_class = import_runner(self.runner_name)
         runner_instance = runner_class()
@@ -424,6 +432,14 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
             (self.lutris_config.game_config, runner_instance.game_options),
             (self.lutris_config.runner_config, runner_instance.runner_options),
         ]:
+            for option in options:
+                option_key = option.get("option")
+                if not option_key:
+                    continue
+                if is_option_required(options, option_key, self.lutris_config) and _is_option_value_missing(
+                    config_values.get(option_key)
+                ):
+                    missing_fields.append(option.get("label") or option_key)
             for k, v in config_values.items():
                 option = find_option(options, k)
                 if option is None:
@@ -434,7 +450,10 @@ class GameDialogCommon(SavableModelessDialog, DialogInstallUIDelegate):
                         res = validator(v)
                         logger.debug("%s validated successfully: %s", k, res)
                     except Exception:
-                        invalid_fields.append(option.get("label"))
+                        invalid_fields.append(option.get("label") or k)
+        if missing_fields:
+            ErrorDialog(_("The following required fields are missing: ") + ", ".join(missing_fields), parent=self)
+            return False
         if invalid_fields:
             ErrorDialog(_("The following fields have invalid values: ") + ", ".join(invalid_fields), parent=self)
             return False

@@ -76,6 +76,20 @@ def is_option_visible(options: Iterable[dict[str, Any]], option_name: str, confi
     return bool(visible)
 
 
+def is_option_required(options: Iterable[dict[str, Any]], option_name: str, config: "LutrisConfig") -> bool:
+    """True if an option must be set before saving in the configuration dialogs.
+    An option that is not visible to the user is never required."""
+    option = find_option(options, option_name)
+    if not option:
+        return False
+    required = option.get("required", False)
+    if callable(required):
+        required = required(option_name, config)
+    if not required:
+        return False
+    return is_option_visible(options, option_name, config)
+
+
 class LutrisConfig:
     """Class where all the configuration handling happens.
 

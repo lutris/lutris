@@ -265,9 +265,10 @@ class libretro(Runner):
     platform_dict = NotImplemented
 
     game_options = [
-        {"option": "main_file", "type": "file", "label": _("ROM file")},
+        {"option": "main_file", "required": True, "type": "file", "label": _("ROM file")},
         {
             "option": "core",
+            "required": True,
             "type": "choice",
             "label": _("Core"),
             "choices": get_core_choices,

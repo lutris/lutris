@@ -17,6 +17,7 @@ class jzintv(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("ROM file"),
             "help": _(

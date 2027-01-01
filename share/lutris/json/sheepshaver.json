@@ -9,6 +9,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "SheepShaver",
             "help": "SheepShaver pref/config file"

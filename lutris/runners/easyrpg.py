@@ -20,6 +20,7 @@ class easyrpg(Runner):
     game_options = [
         {
             "option": "project_path",
+            "required": True,
             "type": "directory",
             "label": _("Game directory"),
             "help": _("Select the directory of the game. <b>(required)</b>"),

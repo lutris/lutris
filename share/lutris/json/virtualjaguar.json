@@ -7,6 +7,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "ROM file",
             "help": "A DS ROM"

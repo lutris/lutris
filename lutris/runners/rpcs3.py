@@ -18,6 +18,7 @@ class rpcs3(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("Path to EBOOT.BIN"),
         }

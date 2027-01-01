@@ -22,6 +22,7 @@ class dosbox(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("Main file"),
             "help": _(

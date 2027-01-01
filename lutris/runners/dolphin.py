@@ -25,6 +25,7 @@ class dolphin(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("ISO file"),
         },
