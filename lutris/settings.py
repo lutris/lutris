@@ -46,14 +46,22 @@ ICON_PATH = os.path.join(GLib.get_user_data_dir(), "icons", "hicolor", "128x128"
 
 DB_PATH = sio.read_setting("pga_path") or os.path.join(DATA_DIR, "pga.db")
 
-test_modules = ["unittest", "nosetests", "nose2", "nose", "pytest"]
-for test_module in test_modules:
-    if test_module in sys.modules.keys():
+_TEST_TEMP_DIR: TemporaryDirectory[str] | None = None
+
+
+def use_temporary_database() -> None:
+    """Point DB_PATH at a new database in a temporary directory, unless it already is,
+    so that tests and test scripts never touch the user's library."""
+    global DB_PATH, _TEST_TEMP_DIR
+    if _TEST_TEMP_DIR is None:
         # This must be a module attribute: the directory is deleted when the
         # TemporaryDirectory is garbage collected, so it has to live as long as DB_PATH.
         _TEST_TEMP_DIR = TemporaryDirectory()
         DB_PATH = os.path.join(_TEST_TEMP_DIR.name, "pga.db")
-        break
+
+
+if any(test_module in sys.modules for test_module in ("unittest", "nosetests", "nose2", "nose", "pytest")):
+    use_temporary_database()
 
 
 SITE_URL = sio.read_setting("website") or "https://lutris.net"

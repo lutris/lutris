@@ -37,6 +37,7 @@ Requires:       cabextract
 Requires:       glib-networking
 Requires:       mesa-vulkan-drivers
 Requires:       vulkan-loader
+Recommends:     python3-cryptography
 Recommends:     wine-core
 
 %ifarch x86_64

@@ -30,6 +30,11 @@ dependencies = [
     "moddb"
 ]
 
+[project.optional-dependencies]
+# Reads the encrypted game cache of Ubisoft Connect. Without it, only the games
+# from the web API are listed.
+ubisoft = ["cryptography"]
+
 [project.urls]
 Homepage = "https://lutris.net/"
 Repository = "https://github.com/lutris/lutris"

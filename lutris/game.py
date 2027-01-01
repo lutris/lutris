@@ -19,7 +19,7 @@ from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import sql
 from lutris.exception_backstops import watch_game_errors
-from lutris.exceptions import GameConfigError, InvalidGameMoveError, MissingExecutableError
+from lutris.exceptions import GameConfigError, InvalidGameMoveError, LutrisError, MissingExecutableError
 from lutris.gui.widgets import NotificationSource
 from lutris.installer import InstallationKind, get_entry_point_path
 from lutris.monitored_command import MonitoredCommand
@@ -86,7 +86,7 @@ class Game:
         super().__init__()
 
         self.game_error = NotificationSource()
-        self._categories_cache: list[str] = []
+        self._categories_cache: list[categories_db.Category] = []
         self._categories_cache_generation = -1
 
         self._id = str(game_id) if game_id else None  # pylint: disable=invalid-name
@@ -190,33 +190,37 @@ class Game:
 
     def get_categories(self) -> list[str]:
         """Return the categories the game is in."""
+        return [c.name for c in self.get_category_objects()]
+
+    def get_category_objects(self) -> list[categories_db.Category]:
+        """Return the category objects the game is in."""
         if not self.is_db_stored:
             return []
         if self._categories_cache_generation != _categories_generation:
-            self._categories_cache = categories_db.get_categories_in_game(self.id)
+            self._categories_cache = categories_db.get_category_objects_in_games([self.id]).get(self.id, [])
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
     def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
-            self.add_category(added_category_name, no_signal=True)
+            self.add_category(added_category_name, "", no_signal=True)
 
         for removed_category_name in removed_category_names:
             self.remove_category(removed_category_name, no_signal=True)
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name: str, no_signal: bool = False) -> None:
+    def add_category(self, category_name: str, category_description: str, no_signal: bool = False) -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
 
         category = categories_db.get_category_by_name(category_name)
         if category is None:
-            category_id = categories_db.add_category(category_name)
+            category_id = categories_db.add_category(category_name, category_description=category_description)
         else:
-            category_id = category["id"]
+            category_id = category.id
         categories_db.add_game_to_category(self.id, category_id)
 
         if not no_signal:
@@ -230,7 +234,7 @@ class Game:
         category = categories_db.get_category_by_name(category_name)
         if category is None:
             return
-        category_id = category["id"]
+        category_id = category.id
         categories_db.remove_category_from_game(self.id, category_id)
 
         if not no_signal:
@@ -246,7 +250,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_favorite != bool(is_favorite):
             if is_favorite:
-                self.add_category("favorite")
+                self.add_category("favorite", "")
             else:
                 self.remove_category("favorite")
 
@@ -260,7 +264,7 @@ class Game:
         This change is applied at once, and does not need to be saved."""
         if self.is_hidden != bool(is_hidden):
             if is_hidden:
-                self.add_category(".hidden")
+                self.add_category(".hidden", "")
             else:
                 self.remove_category(".hidden")
 
@@ -1012,7 +1016,9 @@ class Game:
             return True
         if self.game_thread.error:
             self.on_game_quit()
-            raise RuntimeError(_("<b>Error lauching the game:</b>\n") + self.game_thread.error)
+            heading = _("<b>Error launching the game:</b>\n")
+            error = self.game_thread.error
+            raise LutrisError(error, message_markup=heading + strings.gtk_safe(error))
 
         # The killswitch file should be set to a device (ie. /dev/input/js0)
         # When that device is unplugged, the game is forced to quit.
@@ -1157,13 +1163,28 @@ class Game:
             error = "error while loading shared lib"
             error_lines = strings.lookup_strings_in_text(error, self.game_thread.stdout)
             if error_lines:
-                raise RuntimeError(_("<b>Error: Missing shared library.</b>\n\n%s") % error_lines[0])
+                message = error_lines[0]
+                message_markup = _("<b>Error: Missing shared library.</b>\n\n%s") % strings.gtk_safe(message)
+                if self.runner and self.runner.get_runtime().is_container:
+                    hint = _(
+                        "The game ran in a Steam Linux Runtime container, which may not provide this library. "
+                        "You can add it under '%(libraries)s', an advanced system option, or set '%(runtime)s' "
+                        "to '%(host)s'."
+                    ) % {
+                        "libraries": _("Additional libraries"),
+                        "runtime": _("Runtime"),
+                        "host": _("None (run on the host system)"),
+                    }
+                    message += "\n\n" + hint
+                    message_markup += "\n\n" + strings.gtk_safe(hint)
+                raise LutrisError(message, message_markup=message_markup)
 
         if self.game_thread.return_code == "1":
             # Error Wine version conflict
             error = "maybe the wrong wineserver"
             if strings.lookup_strings_in_text(error, self.game_thread.stdout):
-                raise RuntimeError(_("<b>Error: A different Wine version is already using the same Wine prefix.</b>"))
+                message = _("Error: A different Wine version is already using the same Wine prefix.")
+                raise LutrisError(message, message_markup=f"<b>{message}</b>")
 
     def write_script(self, script_path: str, launch_ui_delegate: "LaunchUIDelegate") -> None:
         """Output the launch argument in a bash script"""
