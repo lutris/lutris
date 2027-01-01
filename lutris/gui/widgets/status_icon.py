@@ -94,7 +94,7 @@ def _has_status_icon_host(connection: Gio.DBusConnection) -> bool:
             "Get",
             GLib.Variant("(ss)", (WATCHER_NAME, "IsStatusNotifierHostRegistered")),
             GLib.VariantType("(v)"),
-            Gio.DBusCallFlags.NONE,
+            Gio.DBusCallFlags.NO_AUTO_START,
             1000,
         )
         # Only a valid boolean property can confirm there is a rendering host.
@@ -109,7 +109,7 @@ def supports_status_icon() -> bool:
     try:
         return _has_status_icon_host(Gio.bus_get_sync(Gio.BusType.SESSION))
     except GLib.Error as ex:
-        logger.debug("No session bus for status icons: %s", ex.message)
+        logger.exception("No session bus for status icons: %s", ex.message)
         return False
 
 

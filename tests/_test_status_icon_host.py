@@ -23,6 +23,13 @@ class TestStatusIconHost(unittest.TestCase):
             self.assertFalse(status_icon.supports_status_icon())
         self.assertFalse(self.icon.is_visible())
 
+    def test_host_check_does_not_activate_watcher(self):
+        self.connection.call_sync.return_value = GLib.Variant("(v)", (GLib.Variant("b", True),))
+        with patch.object(status_icon.Gio, "bus_get_sync", return_value=self.connection):
+            self.assertTrue(status_icon.supports_status_icon())
+        self.connection.call_sync.assert_called_once()
+        self.assertEqual(self.connection.call_sync.call_args.args[6], Gio.DBusCallFlags.NO_AUTO_START)
+
     def test_icon_visible_if_host_arrives_and_hidden_when_host_leaves(self):
         for present in (True, False, True):
             with self.subTest(present=present):
@@ -53,5 +60,9 @@ class TestStatusIconHost(unittest.TestCase):
 
     def test_missing_session_bus_is_not_an_active_host(self):
         error = GLib.Error.new_literal(Gio.io_error_quark(), "No session bus", Gio.IOErrorEnum.FAILED)
-        with patch.object(status_icon.Gio, "bus_get_sync", side_effect=error):
+        with (
+            patch.object(status_icon.Gio, "bus_get_sync", side_effect=error),
+            patch.object(status_icon.logger, "exception") as log_exception,
+        ):
             self.assertFalse(status_icon.supports_status_icon())
+        log_exception.assert_called_once()
