@@ -1548,6 +1548,11 @@ class wine(Runner):
         except Exception as ex:
             logger.exception("Failed to setup desktop integration, the prefix may not be valid: %s", ex)
 
+    def validate_game(self) -> None:
+        game_exe = self.game_exe
+        if not game_exe or not system.path_exists(game_exe):
+            raise MissingGameExecutableError(filename=game_exe)
+
     def play(self) -> dict[str, Any]:  # pylint: disable=too-many-return-statements
         game_exe = self.game_exe
         arguments: str = self.game_config.get("args", "")
@@ -1560,8 +1565,7 @@ class wine(Runner):
             if LINUX_SYSTEM.is_32_bit_vulkan_missing():
                 logger.warning("The 32-bit Vulkan libraries are missing; 32-bit games may fail to start with DXVK")
 
-        if not game_exe or not system.path_exists(game_exe):
-            raise MissingGameExecutableError(filename=game_exe)
+        self.validate_game()
 
         if launch_info["env"].get("WINEESYNC") == "1":
             limit_set = is_esync_limit_set()
