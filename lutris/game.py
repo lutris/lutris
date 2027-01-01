@@ -7,7 +7,6 @@ import re
 import shlex
 import shutil
 import signal
-import subprocess
 import time
 from gettext import gettext as _
 from typing import TYPE_CHECKING, Any, cast
@@ -20,7 +19,7 @@ from lutris.database import categories as categories_db
 from lutris.database import games as games_db
 from lutris.database import sql
 from lutris.exception_backstops import watch_game_errors
-from lutris.exceptions import GameConfigError, InvalidGameMoveError, MissingExecutableError
+from lutris.exceptions import GameConfigError, InvalidGameMoveError, LutrisError, MissingExecutableError
 from lutris.gui.widgets import NotificationSource
 from lutris.installer import InstallationKind, get_entry_point_path
 from lutris.monitored_command import MonitoredCommand
@@ -29,10 +28,10 @@ from lutris.runners import import_runner, is_valid_runner_name
 from lutris.runners.runner import Runner, kill_processes
 from lutris.util import busy, discord, extract, jobs, linux, strings, system, xdgshortcuts
 from lutris.util.display import (
-    DISPLAY_MANAGER,
     SCREEN_SAVER_INHIBITOR,
     disable_compositing,
     enable_compositing,
+    get_display_manager,
     is_display_x11,
 )
 from lutris.util.graphics.xrandr import turn_off_except
@@ -87,7 +86,7 @@ class Game:
         super().__init__()
 
         self.game_error = NotificationSource()
-        self._categories_cache: list[str] = []
+        self._categories_cache: list[categories_db.Category] = []
         self._categories_cache_generation = -1
 
         self._id = str(game_id) if game_id else None  # pylint: disable=invalid-name
@@ -189,35 +188,39 @@ class Game:
         """Return whether the game can be upgraded"""
         return self.is_installed and self.service in ["gog", "itchio"]
 
-    def get_categories(self) -> list[str]:
+    def get_category_names(self) -> list[str]:
+        """Return the names of the categories the game is in."""
+        return [c.name for c in self.get_categories()]
+
+    def get_categories(self) -> list[categories_db.Category]:
         """Return the categories the game is in."""
         if not self.is_db_stored:
             return []
         if self._categories_cache_generation != _categories_generation:
-            self._categories_cache = categories_db.get_categories_in_game(self.id)
+            self._categories_cache = categories_db.get_categories_in_games([self.id]).get(self.id, [])
             self._categories_cache_generation = _categories_generation
         return self._categories_cache
 
     def update_game_categories(self, added_category_names: list[str], removed_category_names: list[str]) -> None:
         """add to / remove from categories"""
         for added_category_name in added_category_names:
-            self.add_category(added_category_name, no_signal=True)
+            self.add_category(added_category_name, "", no_signal=True)
 
         for removed_category_name in removed_category_names:
             self.remove_category(removed_category_name, no_signal=True)
 
         GAME_UPDATED.fire(self)
 
-    def add_category(self, category_name: str, no_signal: bool = False) -> None:
+    def add_category(self, category_name: str, category_description: str, no_signal: bool = False) -> None:
         """add game to category"""
         if not self.is_db_stored:
             raise RuntimeError("Games that do not have IDs cannot belong to categories.")
 
         category = categories_db.get_category_by_name(category_name)
         if category is None:
-            category_id = categories_db.add_category(category_name)
+            category_id = categories_db.add_category(category_name, category_description=category_description)
         else:
-            category_id = category["id"]
+            category_id = category.id
         categories_db.add_game_to_category(self.id, category_id)
 
         if not no_signal:
@@ -231,7 +234,7 @@ class Game:
         category = categories_db.get_category_by_name(category_name)
         if category is None:
             return
-        category_id = category["id"]
+        category_id = category.id
         categories_db.remove_category_from_game(self.id, category_id)
 
         if not no_signal:
@@ -240,28 +243,28 @@ class Game:
     @property
     def is_favorite(self) -> bool:
         """Return whether the game is in the user's favorites"""
-        return "favorite" in self.get_categories()
+        return "favorite" in self.get_category_names()
 
     def mark_as_favorite(self, is_favorite: bool) -> None:
         """Place the game in the favorite's category, or remove it.
         This change is applied at once, and does not need to be saved."""
         if self.is_favorite != bool(is_favorite):
             if is_favorite:
-                self.add_category("favorite")
+                self.add_category("favorite", "")
             else:
                 self.remove_category("favorite")
 
     @property
     def is_hidden(self) -> bool:
         """Return whether the game is hidden"""
-        return ".hidden" in self.get_categories()
+        return ".hidden" in self.get_category_names()
 
     def mark_as_hidden(self, is_hidden: bool) -> None:
         """Place the game in the hidden category, or remove it.
         This change is applied at once, and does not need to be saved."""
         if self.is_hidden != bool(is_hidden):
             if is_hidden:
-                self.add_category(".hidden")
+                self.add_category(".hidden", "")
             else:
                 self.remove_category(".hidden")
 
@@ -576,7 +579,7 @@ class Game:
         return True
 
     def restrict_to_display(self, display: str) -> bool:
-        outputs = DISPLAY_MANAGER.get_config()
+        outputs = get_display_manager().get_config()
         if display == "primary":
             display = ""
             for output in outputs:
@@ -682,12 +685,18 @@ class Game:
             gameplay_info["working_dir"] = self.runner.working_dir
 
         config = launch_ui_delegate.select_game_launch_config(self)
+        if "append_args" not in gameplay_info:
+            gameplay_info["append_args"] = launch_ui_delegate.get_extra_game_launch_append_args()
 
         if config is None:
             return {}  # no error here- the user cancelled out
 
         if config:  # empty dict for primary configuration
             self.runner.apply_launch_config(gameplay_info, config)
+        elif command := gameplay_info.get("command", []):
+            # For primary configuration, append_args are added to the end of the command
+            gameplay_info["command"] = list(command)
+            gameplay_info["command"] += gameplay_info["append_args"]
 
         return gameplay_info
 
@@ -762,7 +771,7 @@ class Game:
             system.set_keyboard_layout("us")
 
         # Display control
-        self.original_outputs = DISPLAY_MANAGER.get_config()
+        self.original_outputs = get_display_manager().get_config()
 
         if self.runner.system_config.get("disable_compositor"):
             self.set_desktop_compositing(False)
@@ -775,7 +784,7 @@ class Game:
 
         resolution: str = self.runner.system_config.get("resolution")
         if resolution != "off":
-            DISPLAY_MANAGER.set_resolution(resolution)
+            get_display_manager().set_resolution(resolution)
             time.sleep(3)
             self.resolution_changed = True
 
@@ -850,7 +859,11 @@ class Game:
                     raise error
                 self.configure_game(launch_ui_delegate)
 
-            jobs.AsyncCall(self.runner.prelaunch, configure_game)
+            def prelaunch() -> None:
+                self.runner.install_libraries()
+                self.runner.prelaunch()
+
+            jobs.AsyncCall(prelaunch, configure_game)
 
         launch_ui_delegate.wait_for_component_updates(self, proceed)
         return True
@@ -1003,7 +1016,9 @@ class Game:
             return True
         if self.game_thread.error:
             self.on_game_quit()
-            raise RuntimeError(_("<b>Error lauching the game:</b>\n") + self.game_thread.error)
+            heading = _("<b>Error launching the game:</b>\n")
+            error = self.game_thread.error
+            raise LutrisError(error, message_markup=heading + strings.gtk_safe(error))
 
         # The killswitch file should be set to a device (ie. /dev/input/js0)
         # When that device is unplugged, the game is forced to quit.
@@ -1120,15 +1135,14 @@ class Game:
 
         if self.resolution_changed or self.runner.system_config.get("reset_desktop"):
             if self.original_outputs:
-                DISPLAY_MANAGER.set_resolution(self.original_outputs)
+                get_display_manager().set_resolution(self.original_outputs)
 
         if self.compositor_disabled:
             self.set_desktop_compositing(True)
 
         # The layout is only changed on X11 (see configure_game), so only reset it there
         if self.runner.system_config.get("use_us_layout") and is_display_x11():
-            with subprocess.Popen(["setxkbmap"], env=os.environ) as setxkbmap:
-                setxkbmap.communicate()
+            system.execute(["setxkbmap"], timeout=5)
 
         # Clear Discord Client Status
         if settings.read_setting("discord_rpc") == "True" and self.discord_id:
@@ -1149,13 +1163,28 @@ class Game:
             error = "error while loading shared lib"
             error_lines = strings.lookup_strings_in_text(error, self.game_thread.stdout)
             if error_lines:
-                raise RuntimeError(_("<b>Error: Missing shared library.</b>\n\n%s") % error_lines[0])
+                message = error_lines[0]
+                message_markup = _("<b>Error: Missing shared library.</b>\n\n%s") % strings.gtk_safe(message)
+                if self.runner and self.runner.get_runtime().is_container:
+                    hint = _(
+                        "The game ran in a Steam Linux Runtime container, which may not provide this library. "
+                        "You can add it under '%(libraries)s', an advanced system option, or set '%(runtime)s' "
+                        "to '%(host)s'."
+                    ) % {
+                        "libraries": _("Additional libraries"),
+                        "runtime": _("Runtime"),
+                        "host": _("None (run on the host system)"),
+                    }
+                    message += "\n\n" + hint
+                    message_markup += "\n\n" + strings.gtk_safe(hint)
+                raise LutrisError(message, message_markup=message_markup)
 
         if self.game_thread.return_code == "1":
             # Error Wine version conflict
             error = "maybe the wrong wineserver"
             if strings.lookup_strings_in_text(error, self.game_thread.stdout):
-                raise RuntimeError(_("<b>Error: A different Wine version is already using the same Wine prefix.</b>"))
+                message = _("Error: A different Wine version is already using the same Wine prefix.")
+                raise LutrisError(message, message_markup=f"<b>{message}</b>")
 
     def write_script(self, script_path: str, launch_ui_delegate: "LaunchUIDelegate") -> None:
         """Output the launch argument in a bash script"""
@@ -1197,26 +1226,46 @@ class Game:
                 raise InvalidGameMoveError(
                     _("Lutris can't move the game, because '%s' already exists.") % target_directory
                 )
-            shutil.move(old_location, new_location)
+            # shutil.move() renames the folder itself when the destination does not
+            # exist, so move to the full target path, creating its parent if needed.
+            os.makedirs(new_location, exist_ok=True)
+            shutil.move(old_location, target_directory)
         else:
             logger.warning("Initial location %s does not exist, files may have already been moved.", old_location)
 
         self.directory = target_directory
         self.save(no_signal=no_signal)
+        self._replace_location_in_config(config_path, old_location, target_directory)
+        return target_directory
 
+    def set_directory(self, new_directory: str, no_signal: bool = False) -> None:
+        """Points the game at a directory its files are already in, without moving
+        anything, and updates the paths in its configuration to match."""
+        old_location = self.directory
+        self.directory = new_directory
+        # Save first: the paths are replaced in the saved config file, so any
+        # unsaved configuration changes must be in it already.
+        self.save(no_signal=no_signal)
+        config_path = self.config.game_config_path if self.config else None
+        if old_location and old_location != new_directory and config_path:
+            self._replace_location_in_config(config_path, old_location, new_directory)
+
+    def _replace_location_in_config(self, config_path: str, old_location: str, new_location: str) -> None:
+        """Rewrites the game's saved config file, replacing paths in the old location
+        with the same paths in the new one, and reloads the config from it."""
         # Only replace the old location as a whole path, not where it is just the
         # start of a longer name ('/games/doom' must not match '/games/doom2').
         old_path = re.compile(re.escape(old_location) + r"(?=/|$|[\s'\"])")
         with open(config_path, encoding="utf-8") as config_file:
             new_config = ""
             for line in config_file.readlines():
-                if target_directory in line:
+                if new_location in line:
                     new_config += line
                 else:
-                    new_config += old_path.sub(lambda _match: target_directory, line)
+                    new_config += old_path.sub(lambda _match: new_location, line)
         with open(config_path, "w", encoding="utf-8") as config_file:
             config_file.write(new_config)
-        return target_directory
+        self.reload_config()
 
     def set_location(self, new_location: str) -> str:
         target_directory = self._get_move_target_directory(new_location)

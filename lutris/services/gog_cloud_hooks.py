@@ -22,6 +22,7 @@ from lutris.services.gog_cloud import (
     get_game_scoped_token,
     resolve_save_path,
 )
+from lutris.util.gog import find_gog_config_dir, get_gog_game_path
 from lutris.util.log import logger
 
 if TYPE_CHECKING:
@@ -58,16 +59,19 @@ def _get_game_runner_info(game: "Game") -> dict:
     # Use lowercase platform names for GOG APIs (builds API expects lowercase)
     platform = "linux" if is_native else "windows"
 
+    install_path = getattr(game, "directory", "") or ""
     wine_prefix = None
     wine_user = None
 
-    if not is_native and hasattr(game, "runner") and game.runner:
-        wine_prefix = getattr(game.runner, "prefix_path", None)
-        # Wine user defaults to the OS user
-        if wine_prefix:
-            wine_user = os.environ.get("USER")
+    if not is_native:
+        if hasattr(game, "runner") and game.runner:
+            wine_prefix = getattr(game.runner, "prefix_path", None)
+            # Wine user defaults to the OS user
+            if wine_prefix:
+                wine_user = os.environ.get("USER")
 
-    install_path = getattr(game, "directory", "") or ""
+        if install_path:
+            install_path = _find_windows_game_path(install_path)
 
     return {
         "is_native": is_native,
@@ -76,6 +80,18 @@ def _get_game_runner_info(game: "Game") -> dict:
         "wine_user": wine_user,
         "install_path": install_path,
     }
+
+
+def _find_windows_game_path(directory: str) -> str:
+    """Return the directory GOG installed a Windows game to, which GOG's save
+    locations are relative to. This is not the game's directory in Lutris: depot
+    downloads put the game in a folder of its own inside it, and the offline
+    installers put it in the Wine prefix. If neither is found, it's the
+    directory itself."""
+    game_path = find_gog_config_dir(directory)
+    if not game_path and os.path.isdir(os.path.join(directory, "drive_c", "GOG Games")):
+        game_path = get_gog_game_path(directory)
+    return game_path or directory
 
 
 def _resolve_save_locations(
@@ -155,16 +171,17 @@ def _show_conflict_dialog(game_name: str, location_name: str) -> str | None:
     Returns:
         ``"download"``, ``"upload"``, or ``None`` (skip).
     """
-    result_holder: list[str | None] = [None]
+    result: str | None = None
     event = threading.Event()
 
     def _create_dialog() -> bool:
         """Run on the GTK main thread."""
+        nonlocal result
         try:
             from lutris.gui.dialogs.cloud_sync import CloudSyncConflictDialog  # noqa: PLC0415
 
             dialog = CloudSyncConflictDialog(game_name, location_name)
-            result_holder[0] = dialog.action
+            result = dialog.action
         except Exception as ex:
             logger.debug("Could not show conflict dialog: %s", ex)
         finally:
@@ -175,7 +192,7 @@ def _show_conflict_dialog(game_name: str, location_name: str) -> str | None:
 
     GLib.idle_add(_create_dialog)
     event.wait()
-    return result_holder[0]
+    return result
 
 
 def _sync_location(

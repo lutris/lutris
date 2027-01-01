@@ -2,6 +2,7 @@
 
 import os
 import signal
+import subprocess
 import time
 from collections import OrderedDict
 from gettext import gettext as _
@@ -48,11 +49,12 @@ def detect_arch(prefix_path: str | None = None, wine_path: str | None = None) ->
     asks for one. Older Wine builds shipped a separate 'wine64' binary, but modern
     builds using the new WoW64 mode ship a single 'wine' binary, so the absence of
     'wine64' no longer implies a 32-bit-only build."""
+    # An existing prefix's registry is authoritative, even with 64-bit Wine.
+    if prefix_path and is_prefix_directory(prefix_path):
+        return detect_prefix_arch(prefix_path)
     if wine_path:
         if proton.is_proton_path(wine_path) or system.path_exists(wine_path + "64"):
             return "win64"
-    if prefix_path and is_prefix_directory(prefix_path):
-        return detect_prefix_arch(prefix_path)
     return WINE_DEFAULT_ARCH
 
 
@@ -302,7 +304,12 @@ def is_esync_limit_set() -> bool:
 
 def is_fsync_supported() -> bool:
     """Checks if the running kernel has Valve's futex patch applied."""
-    return fsync.get_fsync_support()
+    try:
+        return fsync.get_fsync_support()
+    except subprocess.TimeoutExpired as ex:
+        # This is not cached, so we check again the next time
+        logger.warning("Unable to check for fsync support: %s", ex)
+        return False
 
 
 def get_default_wine_version() -> str:

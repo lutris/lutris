@@ -1,9 +1,61 @@
 import glob
 import json
 import os
+import zlib
 
 from lutris.util import system
+from lutris.util.http import DEFAULT_TIMEOUT, HTTPError, Request
 from lutris.util.log import logger
+
+GOG_CONTENT_SYSTEM_URL = "https://content-system.gog.com"
+
+
+def get_build_manifest(product_id: str, platform: str = "windows", timeout: int = DEFAULT_TIMEOUT) -> dict | None:
+    """Return the manifest of the newest build of a GOG game for a platform, or None if
+    there's no build for it. GOG's content system publishes these without the need to log
+    in. The manifests of the first generation of builds are in a format of their own: they
+    have a 'product' instead of 'depots'. Raises HTTPError if they can't be fetched, and
+    ValueError if what is fetched is not one."""
+    request = Request(
+        "%s/products/%s/os/%s/builds?generation=2" % (GOG_CONTENT_SYSTEM_URL, product_id, platform), timeout=timeout
+    )
+    request.get()
+    builds = request.json
+    if not builds or not builds.get("items"):
+        return None
+
+    build = builds["items"][0]
+    manifest_url = build.get("link")
+    if not manifest_url and build.get("urls"):
+        manifest_url = build["urls"][0].get("url")
+    if not manifest_url:
+        raise ValueError("No manifest URL found for GOG game %s" % product_id)
+
+    manifest_request = Request(manifest_url, timeout=timeout)
+    manifest_request.get()
+    # The manifests of the second generation are compressed
+    try:
+        return json.loads(zlib.decompress(manifest_request.content))
+    except zlib.error:
+        return json.loads(manifest_request.content)
+
+
+def uses_gog_scummvm(product_id: str) -> bool:
+    """True if the newest Windows build of a GOG game comes with GOG's ScummVM, as its
+    build manifest says; False too if that can't be found out. Games that ship their own
+    copy of ScummVM aren't recognized: they come with other ways to run them, which we
+    aren't prepared for."""
+    try:
+        manifest = get_build_manifest(product_id, timeout=10)
+    except (HTTPError, ValueError):
+        logger.exception("Unable to find out whether GOG game %s uses ScummVM", product_id)
+        return False
+    if not manifest:
+        return False
+    if "product" in manifest:
+        # Builds of the first generation have ScummVM as a redistributable depot
+        return any(depot.get("redist") == "ScummVM" for depot in manifest["product"].get("depots", []))
+    return "ScummVM" in (manifest.get("dependencies") or [])
 
 
 def get_gog_game_path(target_path):

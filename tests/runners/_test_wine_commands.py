@@ -179,6 +179,93 @@ class TestWineexecArguments(TestCase):
         self.assertEqual(command, ["/opt/wine/bin/wine", "/games/setup.exe", "/S", "/VERYSILENT"])
 
 
+class TestWineexecMsiFolder(TestCase):
+    """Umu can't tell where the .msi given to msiexec is, so its folder must be named."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(folder.name, "with space")
+        os.makedirs(self.folder)
+        self.msi = os.path.join(self.folder, "setup.msi")
+        with open(self.msi, "w", encoding="utf-8"):
+            pass
+
+    def get_install_path(self, executable, args="", is_proton=True, env=None, wine_path="/opt/proton/files/bin/wine"):
+        runner = SimpleNamespace(
+            system_config={"disable_runtime": True, "prefer_system_libs": True},
+            get_env=lambda disable_runtime: {},
+            prelaunch=lambda executable=None: None,
+        )
+        with (
+            patch.object(wine_commands, "is_prefix_directory", return_value=True),
+            patch.object(wine_commands.proton, "is_proton_path", return_value=is_proton),
+            patch.object(wine_commands.proton, "get_umu_path", return_value="umu-run"),
+            patch.object(wine_commands.system, "execute_with_error", return_value=("", "")) as execute,
+        ):
+            wine_commands.wineexec(
+                executable,
+                prefix="/tmp/prefix",
+                args=args,
+                wine_path=wine_path,
+                runner=runner,
+                env=env,
+                blocking=True,
+            )
+        return execute.call_args.kwargs["env"].get("STEAM_COMPAT_INSTALL_PATH")
+
+    def test_folder_of_the_msi_is_set(self):
+        args = '/i "%s" /q' % self.msi
+        self.assertEqual(self.get_install_path("msiexec", args), self.folder)
+        self.assertEqual(self.get_install_path(self.msi), self.folder)
+
+    def test_folder_of_the_msi_is_set_for_the_default_version(self):
+        """'ge-proton' is started through umu-run, it has no Proton path yet."""
+        args = '/i "%s" /q' % self.msi
+        self.assertEqual(self.get_install_path("msiexec", args, False, wine_path="/opt/umu/umu-run"), self.folder)
+
+    def test_folder_of_a_log_is_not_used(self):
+        log = os.path.join(os.path.dirname(self.folder), "setup.log")
+        with open(log, "w", encoding="utf-8"):
+            pass
+        args = '/l*v "%s" /i "%s"' % (log, self.msi)
+        self.assertEqual(self.get_install_path("msiexec", args), self.folder)
+
+    def test_folder_from_the_configuration_is_kept(self):
+        env = {"STEAM_COMPAT_INSTALL_PATH": "/games"}
+        self.assertEqual(self.get_install_path("msiexec", '/i "%s"' % self.msi, env=env), "/games")
+
+    def test_folder_is_left_to_umu_for_other_programs(self):
+        self.assertIsNone(self.get_install_path("/games/setup.exe", '"%s"' % self.msi))
+
+    def test_folder_is_not_set_without_proton(self):
+        self.assertIsNone(self.get_install_path("msiexec", '/i "%s"' % self.msi, is_proton=False))
+
+
+class TestWineexecUmuEnv(TestCase):
+    def test_umu_run_gets_the_proton_environment(self):
+        """'ge-proton' is started through umu-run, which is not a Proton path, but still needs
+        the Proton environment; without PROTONPATH, umu would download UMU-Proton instead."""
+        runner = SimpleNamespace(
+            system_config={"disable_runtime": True, "prefer_system_libs": True},
+            get_env=lambda disable_runtime: {},
+            prelaunch=lambda executable=None: None,
+        )
+        with (
+            patch.object(wine_commands, "is_prefix_directory", return_value=True),
+            patch.object(wine_commands.proton, "is_proton_path", return_value=False),
+            patch.object(wine_commands.system, "execute_with_error", return_value=("", "")) as execute,
+        ):
+            wine_commands.wineexec(
+                "winecfg.exe", prefix="/tmp/prefix", wine_path="/opt/umu/umu-run", runner=runner, blocking=True
+            )
+
+        env = execute.call_args.kwargs["env"]
+        self.assertEqual(env["PROTONPATH"], "GE-Proton")
+        self.assertIn("GAMEID", env)
+        self.assertEqual(execute.call_args.args[0][0], "/opt/umu/umu-run")
+
+
 class TestWineexecWithoutPrefix(TestCase):
     def test_wine_uses_its_default_prefix(self):
         runner = SimpleNamespace(

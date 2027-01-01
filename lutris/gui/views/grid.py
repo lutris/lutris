@@ -1,118 +1,186 @@
-"""Grid view for the main window"""
+"""Gtk.GridView based game grid."""
 
 # pylint: disable=no-member
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
-from lutris import settings
-from lutris.gui.views import COL_ID, COL_INSTALLED, COL_MEDIA_PATHS, COL_NAME, COL_PLATFORM
-from lutris.gui.views.base import GameView
-from lutris.gui.widgets.cellrenderers import GridViewCellRendererImage, GridViewCellRendererText
+from lutris.gui.views.base import CoverCell, GameView
+from lutris.gui.widgets.game_cover import GameCoverWidget
 from lutris.util.log import logger
 
 
-class GameGridView(Gtk.IconView, GameView):  # type:ignore[misc]
+class GameGridView(Gtk.GridView, GameView):  # type:ignore[misc]
+    """Main games grid as a Gtk.GridView."""
+
     __gsignals__ = GameView.__gsignals__
 
-    min_width = 70  # Minimum width for a cell
+    # Floor for the per-cell width so labels don't collapse to the cover's
+    # natural width at icon zoom levels (where covers can be as narrow as 32px).
+    MIN_CELL_WIDTH = 70
 
-    def __init__(self, store, hide_text=False):
-        Gtk.IconView.__init__(self)
+    def __init__(self, store, hide_text: bool = False) -> None:
+        Gtk.GridView.__init__(self)
         GameView.__init__(self)
 
-        Gtk.IconView.set_selection_mode(self, Gtk.SelectionMode.MULTIPLE)
+        self.hide_text = hide_text
+        self.add_css_class("lutris-game-grid")
 
-        self.set_column_spacing(6)
         self._show_badges = True
+        self.sort_model: Gtk.SortListModel | None = None
+        self.selection: Gtk.MultiSelection | None = None
 
-        if settings.SHOW_MEDIA:
-            self.image_renderer = GridViewCellRendererImage()
-            self.pack_start(self.image_renderer, False)
-            self._initialize_image_renderer_attributes()
-        else:
-            self.image_renderer = None
-        self.set_item_padding(1)
-        if hide_text:
-            self.text_renderer = None
-        else:
-            self.text_renderer = GridViewCellRendererText()
-            self.pack_end(self.text_renderer, False)
-            self.add_attribute(self.text_renderer, "markup", COL_NAME)
-
-        self.set_game_store(store)
+        GameView.set_game_store(self, store)
+        self.set_factory(self.make_cover_factory(self._create_cell))
+        self._rebind_model(store)
 
         self.connect_signals()
-        self.connect("item-activated", self.on_item_activated)
-        self.connect("selection-changed", self.on_selection_changed)
-        self.connect("style-updated", self.on_style_updated)
+        self.connect("activate", self._on_activate)
 
     def set_game_store(self, game_store):
         super().set_game_store(game_store)
-        self.model = game_store.store
-        self.set_model(self.model)
-
+        self._rebind_model(game_store)
+        # Cell dimensions come from the current service_media, so every bound
+        # cover widget needs to track it on zoom changes; the enclosing box
+        # also gets its size pinned to a fixed (width, height) so GridView's
+        # row measurement stays consistent regardless of which captions
+        # happen to be sampled.
         size = game_store.service_media.size
-        if self.image_renderer:
-            self.image_renderer.set_expected_size(size[0], size[1])
-        if self.text_renderer:
-            cell_width = max(size[0], self.min_width)
-            self.text_renderer.set_width(cell_width)
+        cell_width = self._cell_width(size[0])
+        for cover in self._bound_covers:
+            cover.set_expected_size(size[0], size[1])
+            box = cover.get_parent()
+            if box is None:
+                continue
+            label = cover.get_next_sibling()
+            cell_height = size[1]
+            if isinstance(label, Gtk.Label):
+                two_line_height = self._label_two_line_height(label)
+                label.set_size_request(-1, two_line_height)
+                cell_height += box.get_spacing() + two_line_height
+            box.set_size_request(cell_width, cell_height)
 
-    @property
-    def show_badges(self):
-        return self._show_badges
+    def _cell_width(self, media_width: int) -> int:
+        if self.hide_text:
+            return media_width
+        return max(media_width, self.MIN_CELL_WIDTH)
 
-    @show_badges.setter
-    def show_badges(self, value):
-        if self._show_badges != value:
-            self._show_badges = value
-            self._initialize_image_renderer_attributes()
-            self.queue_draw()
+    @staticmethod
+    def _label_two_line_height(label: Gtk.Label) -> int:
+        """Pixel height for two lines of this label's font as the label
+        itself would actually report it. We need this to match the
+        label's own natural-height measurement *exactly* — any
+        underestimate leaves a min/nat gap on the cell box, which kicks
+        GridView into a high-frequency remeasure loop that manifests as
+        flicker on scrollbar drag.
 
-    def _initialize_image_renderer_attributes(self):
-        if self.image_renderer:
-            self.image_renderer.show_badges = self.show_badges
-            self.clear_attributes(self.image_renderer)
-            self.add_attribute(self.image_renderer, "game_id", COL_ID)
-            self.add_attribute(self.image_renderer, "media_paths", COL_MEDIA_PATHS)
-            self.add_attribute(self.image_renderer, "platform", COL_PLATFORM)
-            self.add_attribute(self.image_renderer, "is_installed", COL_INSTALLED)
+        Computing from Pango font metrics (ascent+descent or get_height)
+        comes out a few pixels short of what Gtk.Label.measure()
+        actually returns, presumably because the label/Pango layout
+        adds line padding we don't account for. Easier to just give the
+        label two lines of text, ask it for its natural vertical size,
+        and use that."""
+        saved = label.get_label()
+        label.set_label("M\nM")
+        _, natural, _, _ = label.measure(Gtk.Orientation.VERTICAL, -1)
+        label.set_label(saved)
+        return natural
 
-    def get_path_at(self, x, y):
-        return self.get_path_at_pos(x, y)
+    def _rebind_model(self, game_store) -> None:
+        self.sort_model = Gtk.SortListModel.new(game_store.list_store, None)
+        self.selection = Gtk.MultiSelection(model=self.sort_model)
+        self.selection.connect("selection-changed", self._on_selection_changed)
+        self.set_model(self.selection)
 
-    def set_selected(self, paths, scroll_into_view=False):
-        self.unselect_all()
+    def _create_cell(self) -> CoverCell:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.START)
 
-        for idx, path in enumerate(paths):
-            self.select_path(path)
-            if scroll_into_view and idx == 0:
-                self.scroll_to_path(path, False, 0.0, 0.0)
+        cover = GameCoverWidget()
+        cover.set_halign(Gtk.Align.CENTER)
+        size = self.game_store.service_media.size
+        cover.set_expected_size(size[0], size[1])
+        box.append(cover)
+
+        cell_width = self._cell_width(size[0])
+        cell_height = size[1]
+        label = None
+        if not self.hide_text:
+            label = Gtk.Label(xalign=0.5, yalign=0, use_markup=True)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_wrap(True)
+            label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            label.set_lines(2)
+            label.set_justify(Gtk.Justification.CENTER)
+            label.set_max_width_chars(1)
+            label.set_hexpand(True)
+            # Pin the label to a 2-line area: short titles render in
+            # line 1 with line 2 left empty, long titles wrap. Pinning
+            # to the label's own measured 2-line natural keeps min and
+            # natural equal — see _label_two_line_height for why that
+            # matters.
+            two_line_height = self._label_two_line_height(label)
+            label.set_size_request(-1, two_line_height)
+            box.append(label)
+            cell_height += box.get_spacing() + two_line_height
+        box.set_size_request(cell_width, cell_height)
+
+        return box, cover, label
+
+    # ---- GameView API ------------------------------------------------
+
+    def _on_activate(self, _grid_view, position) -> None:
+        assert self.selection is not None
+        item = self.selection.get_item(position)
+        if item:
+            logger.debug("Item activated: %s", item.id)
+            self.emit("game-activated", item.id)
+
+    def _on_selection_changed(self, _model, _position, _n_items) -> None:
+        self.emit("game-selected", self.get_selected())
 
     def get_selected(self):
-        """Return list of all selected items"""
-        return self.get_selected_items()
+        if self.selection is None:
+            return []
+        bitset = self.selection.get_selection()
+        return [bitset.get_nth(i) for i in range(bitset.get_size())]
+
+    def set_selected(self, positions, scroll_into_view: bool = False) -> None:
+        if self.selection is None:
+            return
+        positions = list(positions)
+        self.selection.unselect_all()
+        for pos in positions:
+            self.selection.select_item(pos, False)
+        if scroll_into_view and positions:
+            self.scroll_to(positions[0], Gtk.ListScrollFlags.NONE, None)
 
     def get_game_id_for_path(self, path):
-        iterator = self.get_model().get_iter(path)
-        return self.get_model().get_value(iterator, COL_ID)
+        if self.selection is None:
+            return None
+        item = self.selection.get_item(path)
+        return item.id if item else None
 
     def get_path_for_game_id(self, game_id):
-        if self.game_store:
-            return self.game_store.get_path_by_id(game_id)
+        if not game_id or not self.game_store:
+            return None
+        item = self.game_store._items_by_id.get(str(game_id))
+        if item is None:
+            return None
+        found, pos = self.game_store.list_store.find(item)
+        return pos if found else None
+
+    def set_selected_game(self, game_id) -> None:
+        pos = self.get_path_for_game_id(game_id)
+        if pos is not None:
+            self.set_selected([pos], scroll_into_view=True)
+
+    def get_path_at(self, x, y):
+        picked = self.pick(x, y, Gtk.PickFlags.DEFAULT)
+        widget = picked
+        while widget is not None:
+            item = getattr(widget, "_bound_item", None)
+            if item is not None:
+                found, pos = self.game_store.list_store.find(item)
+                return pos if found else None
+            widget = widget.get_parent()
         return None
-
-    def on_item_activated(self, _view, _path):
-        """Handles double clicks"""
-        selected_id = self.get_selected_game_id()
-        if selected_id:
-            logger.debug("Item activated: %s", selected_id)
-            self.emit("game-activated", selected_id)
-
-    def on_selection_changed(self, _view):
-        """Handles selection changes"""
-        selected_items = self.get_selected()
-        self.emit("game-selected", selected_items)
-
-    def on_style_updated(self, widget):
-        if self.text_renderer:
-            self.text_renderer.clear_caches()

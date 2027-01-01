@@ -1,15 +1,18 @@
 """XrandR based display management"""
 
 import re
-import subprocess
 from collections import namedtuple
 from collections.abc import Iterable
 
 from lutris.settings import DEFAULT_RESOLUTION_HEIGHT, DEFAULT_RESOLUTION_WIDTH
 from lutris.util import cache_single
+from lutris.util.display import DisplayManager
 from lutris.util.linux import LINUX_SYSTEM
 from lutris.util.log import logger
-from lutris.util.system import read_process_output
+from lutris.util.system import execute, read_process_output
+
+# In seconds. This is longer than for reading the modes, so that slow displays have time to switch.
+XRANDR_CHANGE_TIMEOUT = 15
 
 Output = namedtuple("Output", ("name", "mode", "position", "rotation", "primary", "rate", "preferred_mode"))
 
@@ -127,8 +130,7 @@ def turn_off_except(display: str) -> None:
     for output in get_outputs():
         if output.name != display:
             logger.info("Turning off %s", output[0])
-            with subprocess.Popen([xrandr_command, "--output", output.name, "--off"]) as xrandr:
-                xrandr.communicate()
+            execute([xrandr_command, "--output", output.name, "--off"], timeout=XRANDR_CHANGE_TIMEOUT)
 
 
 def get_resolutions() -> list[str]:
@@ -167,8 +169,7 @@ def change_resolution(resolution: str | Iterable[Output]) -> None:
             output_name = get_outputs()[0].name
             logger.info("Changing resolution on %s to %s", output_name, resolution)
             args = [xrandr_command, "--output", output_name, "--mode", resolution]
-            with subprocess.Popen(args) as xrandr:
-                xrandr.communicate()
+            execute(args, timeout=XRANDR_CHANGE_TIMEOUT)
     else:
         for display in resolution:
             logger.debug("Switching to %s on %s", display.mode, display.name)
@@ -183,7 +184,7 @@ def change_resolution(resolution: str | Iterable[Output]) -> None:
             else:
                 rotation = "normal"
             logger.info("Switching resolution of %s to %s", display.name, display.mode)
-            with subprocess.Popen(
+            execute(
                 [
                     xrandr_command,
                     "--output",
@@ -196,28 +197,25 @@ def change_resolution(resolution: str | Iterable[Output]) -> None:
                     rotation,
                     "--rate",
                     display.rate,
-                ]
-            ) as xrandr:
-                xrandr.communicate()
+                ],
+                timeout=XRANDR_CHANGE_TIMEOUT,
+            )
 
 
-class LegacyDisplayManager:  # pylint: disable=too-few-public-methods
+class LegacyDisplayManager(DisplayManager):
     """Legacy XrandR based display manager.
     Does not work on Wayland.
     """
 
-    @staticmethod
-    def get_display_names() -> list[str]:
+    def get_display_names(self) -> list[str]:
         """Return output names from XrandR"""
         return [output.name for output in get_outputs()]
 
-    @staticmethod
-    def get_resolutions() -> list[str]:
+    def get_resolutions(self) -> list[str]:
         """Return available resolutions"""
         return get_resolutions()
 
-    @staticmethod
-    def get_current_resolution() -> tuple[str, str]:
+    def get_current_resolution(self) -> tuple[str, str]:
         """Return the current resolution for the desktop"""
         outputs = get_outputs()
         if not outputs:
@@ -235,12 +233,10 @@ class LegacyDisplayManager:  # pylint: disable=too-few-public-methods
             mode = primary.preferred_mode
         return tuple(mode.split("x"))
 
-    @staticmethod
-    def set_resolution(resolution: str | Iterable[Output]) -> None:
+    def set_resolution(self, resolution: str | Iterable[Output]) -> None:
         """Change the current resolution"""
         change_resolution(resolution)
 
-    @staticmethod
-    def get_config() -> list[Output]:
+    def get_config(self) -> list[Output]:
         """Return the current display configuration"""
         return get_outputs()

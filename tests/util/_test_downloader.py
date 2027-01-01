@@ -2,10 +2,12 @@
 
 import io
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -120,11 +122,117 @@ class NoFileDownloader(SimpleDownloader):
         pass
 
 
+class FailedFlush(io.BytesIO):
+    def close(self):
+        if not self.closed:
+            super().close()
+            raise OSError("flush failed")
+
+
 class TestJoinWakesUp(TestCase):
     """join() waits on the progress event; every way a download ends must set it."""
 
     def make_downloader(self):
         return NoFileDownloader("https://example.com/game.zip", "/nonexistent/game.zip")
+
+    def test_completion_waits_for_the_destination_to_close(self):
+        downloader = self.make_downloader()
+        downloader.state = downloader.DOWNLOADING
+        downloader.full_size = downloader.downloaded_size = 100
+
+        # Observe what join() would see while close() is still flushing the file.
+        states = []
+        with patch.object(downloader, "_release_resources", lambda: states.append(downloader.state)):
+            downloader.on_download_completed()
+        self.assertEqual(states, [downloader.DOWNLOADING])
+        self.assertEqual(downloader.state, downloader.COMPLETED)
+
+    def test_blocking_progress_waits_even_after_the_last_byte(self):
+        downloader = self.make_downloader()
+        downloader.state = downloader.DOWNLOADING
+        downloader.full_size = downloader.downloaded_size = 100
+        downloader.get_stats()
+
+        with patch.object(downloader.progress_event, "wait", side_effect=downloader.on_download_completed):
+            downloader.check_progress(blocking=True)
+        self.assertEqual(downloader.state, downloader.COMPLETED)
+
+    @contextmanager
+    def waiting_at_full_progress(self):
+        """The joiner has consumed the final chunk's event and is waiting for cleanup."""
+        downloader = self.make_downloader()
+        downloader.state = downloader.DOWNLOADING
+        downloader.full_size = downloader.downloaded_size = 100
+        downloader.get_stats()
+        waiting = threading.Event()
+        wait = downloader.progress_event.wait
+
+        def signal_wait():
+            waiting.set()
+            return wait()
+
+        with patch.object(downloader.progress_event, "wait", signal_wait), ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(downloader.join)
+            try:
+                self.assertTrue(waiting.wait(timeout=2))
+                yield downloader, result
+            finally:
+                # Release the joiner even if the code under test missed a wakeup.
+                if not result.done():
+                    downloader.state = downloader.CANCELLED
+                    downloader.progress_event.set()
+
+    def test_failed_reopen_after_close_error_wakes_join(self):
+        with self.waiting_at_full_progress() as (downloader, result):
+            downloader.RETRY_DELAY = 0
+            downloader.file_pointer = FailedFlush()
+            with (
+                patch.object(downloader, "_do_download"),
+                patch("lutris.util.downloader.open", side_effect=PermissionError("cannot reopen")),
+            ):
+                downloader.async_download()
+            with self.assertRaisesRegex(PermissionError, "cannot reopen"):
+                result.result(timeout=2)
+            self.assertEqual(downloader.state, downloader.ERROR)
+
+    def test_successful_retry_after_close_error_wakes_join(self):
+        with self.waiting_at_full_progress() as (downloader, result):
+            downloader.RETRY_DELAY = 0
+            downloader.file_pointer = FailedFlush()
+            with patch.object(downloader, "_do_download") as transfer, patch("lutris.util.downloader.open") as reopen:
+                downloader.async_download()
+            self.assertTrue(result.result(timeout=2))
+            self.assertEqual(transfer.call_count, 2)
+            reopen.return_value.close.assert_called_once()
+
+    def test_cancel_wakes_join_even_if_unlink_fails(self):
+        with self.waiting_at_full_progress() as (downloader, result):
+            with patch("os.path.isfile", return_value=True), patch("os.remove", side_effect=OSError("unlink failed")):
+                with self.assertRaisesRegex(OSError, "unlink failed"):
+                    downloader.cancel()
+            downloader.on_download_completed()
+            self.assertFalse(result.result(timeout=2))
+
+    def test_failure_wakes_join_even_if_close_fails(self):
+        with self.waiting_at_full_progress() as (downloader, result):
+            downloader.file_pointer = FailedFlush()
+            with self.assertRaisesRegex(OSError, "flush failed"):
+                downloader.on_download_failed(RuntimeError("download failed"))
+            with self.assertRaisesRegex(RuntimeError, "download failed"):
+                result.result(timeout=2)
+
+    def test_cancellation_during_close_is_preserved(self):
+        downloader = self.make_downloader()
+        downloader.state = downloader.DOWNLOADING
+
+        def cancel_during_close():
+            downloader.file_pointer = None
+            downloader.cancel()
+
+        downloader.file_pointer = Mock()
+        downloader.file_pointer.close.side_effect = cancel_during_close
+        downloader.on_download_completed()
+        self.assertEqual(downloader.state, downloader.CANCELLED)
 
     def test_completion_failure_and_cancel_all_set_the_event(self):
         for finish in (

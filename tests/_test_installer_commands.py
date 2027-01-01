@@ -1,13 +1,16 @@
+import json
 import os
 import sys
+import tempfile
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import yaml
 
-from lutris.installer.commands import normalize_accepted_return_code
+from lutris.installer.commands import get_scummvm_game_config, normalize_accepted_return_code
 from lutris.installer.errors import ScriptingError
 from lutris.installer.interpreter import ScriptInterpreter
+from lutris.util.strings import split_arguments
 from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
@@ -100,6 +103,78 @@ class TestExecuteCommand(TestCase):
         self.process.assert_not_called()
 
 
+class TestWineTask(TestCase):
+    def test_eject_disc_accepts_injected_wine_arguments(self):
+        """task() gives every wine task wine_path, prefix and arch; eject_disc must accept them."""
+        installer = {
+            "script": {"game": {"arch": "win32"}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        with (
+            patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+            patch("lutris.runners.commands.wine.wineexec") as wineexec,
+        ):
+            interpreter.task({"name": "eject_disc"})
+        wineexec.assert_called_once()
+        self.assertEqual(wineexec.call_args.kwargs["arch"], "win32")
+
+    def test_task_env_merges_over_script_env(self):
+        """Every wine task gets system/env from the script, with the task's 'env' overriding it."""
+        installer = {
+            "script": {"game": {"arch": "win64"}, "system": {"env": {"SHARED": "script", "SCRIPT_ONLY": "$GAMEDIR"}}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        for task_name in ("wineexec", "winecfg", "set_regedit"):
+            with (
+                self.subTest(task=task_name),
+                patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                patch.object(interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", "/g")),
+                patch("lutris.installer.commands.import_task") as import_task,
+            ):
+                interpreter.task({"name": task_name, "env": {"SHARED": "task", "TASK_ONLY": "$GAMEDIR"}})
+                self.assertEqual(
+                    import_task.return_value.call_args.kwargs["env"],
+                    {"SHARED": "task", "SCRIPT_ONLY": "/g", "TASK_ONLY": "/g"},
+                )
+
+    def test_detects_architecture_after_prefix_substitution(self):
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "wine",
+        }
+        interpreter = ScriptInterpreter(installer)
+        with tempfile.TemporaryDirectory() as prefix:
+            with open(os.path.join(prefix, "system.reg"), "w", encoding="utf-8") as registry:
+                registry.write("WINE REGISTRY Version 2\n#arch=win32\n")
+
+            for params, expected in (({}, "win32"), ({"arch": "auto"}, "win32"), ({"arch": "win64"}, "win64")):
+                with (
+                    self.subTest(params=params),
+                    patch.object(ScriptInterpreter, "get_wine_path", return_value="/usr/bin/wine"),
+                    patch.object(
+                        interpreter, "_substitute", side_effect=lambda value: value.replace("$GAMEDIR", prefix)
+                    ),
+                    patch("lutris.runners.commands.wine.wineexec") as wineexec,
+                ):
+                    interpreter.task({"name": "eject_disc", **params})
+                    self.assertEqual(wineexec.call_args.kwargs["prefix"], prefix)
+                    self.assertEqual(wineexec.call_args.kwargs["arch"], expected)
+
+
 class TestMonitorTaskReturnCode(TestCase):
     def setUp(self):
         installer = {
@@ -182,6 +257,54 @@ class TestGogdlSetupPath(TestCase):
         post_patch = patch.object(ScriptInterpreter, "_apply_gogdl_post_install")
         self.post_install = post_patch.start()
         self.addCleanup(post_patch.stop)
+        setup_patch = patch(
+            "lutris.installer.commands.get_setup_commands", return_value=[("setup.exe", ["/DIR=Z:\\a b"])]
+        )
+        self.get_setup_commands = setup_patch.start()
+        self.addCleanup(setup_patch.stop)
+        task_patch = patch.object(ScriptInterpreter, "task")
+        self.task = task_patch.start()
+        self.addCleanup(task_patch.stop)
+
+    def test_download_runs_game_setup(self):
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.get_setup_commands.assert_called_once_with("1", self.game_dir, {"1"})
+        task = self.task.call_args.args[0]
+        self.assertEqual(task["executable"], "setup.exe")
+        self.assertEqual(split_arguments(task["args"]), ["/DIR=Z:\\a b"])
+
+    def test_dlc_download_sets_up_only_the_dlc(self):
+        self.interpreter.gogdl_setup({"game_id": "1", "dlcs": "2", "preserve_manifest": True})
+        self.get_setup_commands.assert_called_once_with("1", self.game_dir, {"2"})
+
+    def test_update_and_repair_do_not_repeat_setup(self):
+        for command in ("update", "repair"):
+            self.interpreter.gogdl_setup({"game_id": "1", "command": command})
+        self.get_setup_commands.assert_not_called()
+
+    def test_setup_comes_before_the_configuration(self):
+        # GOG's setup can put the game's executable in place
+        self.task.side_effect = lambda _task: self.post_install.assert_not_called()
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.task.assert_called_once()
+        self.post_install.assert_called_once()
+
+    def test_without_wine_only_the_support_files_are_copied(self):
+        self.interpreter.installer.runner = "dosbox"
+        support_path = os.path.join(self.game_dir, "gog-support", "1", "app", "DOSBOX")
+        os.makedirs(support_path)
+        open(os.path.join(support_path, "dosbox.exe"), "w", encoding="utf-8").close()
+        self.post_install.side_effect = lambda game_path, _platform: self.assertTrue(
+            os.path.isfile(os.path.join(game_path, "DOSBOX", "dosbox.exe"))
+        )
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.get_setup_commands.assert_not_called()
+        self.post_install.assert_called_once()
+
+    def test_setup_failure_does_not_fail_the_install(self):
+        self.get_setup_commands.side_effect = RuntimeError("no interpreter")
+        self.interpreter.gogdl_setup({"game_id": "1"})
+        self.task.assert_not_called()
 
     def test_download_targets_parent_directory(self):
         self.interpreter.gogdl_setup({"game_id": "1", "command": "download"})
@@ -275,3 +398,179 @@ class TestCheckPathWithinTarget(TestCase):
         self.assertEqual(self.delegate.prompt_for_external_path.call_count, 1)
         self.check("/home/user/.local/share/other-game", is_directory=True)
         self.assertEqual(self.delegate.prompt_for_external_path.call_count, 2)
+
+
+class TestScummvmGameConfig(TestCase):
+    """GOG ScummVM games are run with the ScummVM runner, using GOG's configuration."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.install_path = os.path.join(self.tmp.name, "Some Game")
+
+    def get_config(self, arguments):
+        gog_config = {
+            "playTasks": [
+                {"category": "document", "path": "Manual.pdf"},
+                {"category": "game", "path": "ScummVM\\scummvm.exe", "arguments": arguments},
+            ]
+        }
+        return get_scummvm_game_config(gog_config, self.install_path)
+
+    def test_gog_configuration_is_left_out(self):
+        game_config = self.get_config('--fullscreen -c "..\\atlantis.ini" atlantis')
+        self.assertEqual(game_config["game_id"], "atlantis")
+        self.assertEqual(game_config["path"], self.install_path)
+        self.assertEqual(split_arguments(game_config["args"]), ["--fullscreen"])
+
+    def test_other_arguments_are_kept(self):
+        game_config = self.get_config("--subtitles sq5")
+        self.assertEqual(game_config["game_id"], "sq5")
+        self.assertEqual(split_arguments(game_config["args"]), ["--subtitles"])
+
+    def test_no_game_task_gives_no_configuration(self):
+        self.assertIsNone(get_scummvm_game_config({"playTasks": []}, self.install_path))
+
+
+class TestFinishInstallEntryPoint(TestCase):
+    """The installer warns when the game's entry point is missing, but some are directories."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": "scummvm",
+        }
+        self.interpreter = ScriptInterpreter(installer)
+        self.interpreter.target_path = self.tmp.name
+        self.interpreter.interpreter_ui_delegate = Mock()
+        for mock_patch in (
+            patch("lutris.installer.interpreter.AsyncCall"),
+            patch.object(ScriptInterpreter, "_update_cache_locks_state"),
+        ):
+            mock_patch.start()
+            self.addCleanup(mock_patch.stop)
+
+    def finish(self, game_config):
+        with patch.object(self.interpreter.installer, "save", return_value=(1, {"game": game_config})):
+            self.interpreter._finish_install()
+        return self.interpreter.interpreter_ui_delegate.report_finished.call_args.args[1]
+
+    def test_directory_entry_point_is_found(self):
+        self.assertNotIn("can't be found", self.finish({"game_id": "sq5", "path": self.tmp.name}))
+
+    def test_missing_entry_point_is_reported(self):
+        missing_path = os.path.join(self.tmp.name, "missing")
+        self.assertIn("can't be found", self.finish({"game_id": "sq5", "path": missing_path}))
+
+
+LAUNCHER_TASK = {"category": "game", "isPrimary": True, "path": "Launcher.exe", "type": "FileTask"}
+SCUMMVM_TASK = {
+    "category": "game",
+    "path": "ScummVM\\scummvm.exe",
+    "arguments": '-c "..\\atlantis.ini" atlantis',
+    "workingDir": "ScummVM",
+    "type": "FileTask",
+}
+
+
+class TestScummvmFromDepot(TestCase):
+    """Only the ScummVM installer of a GOG game turns it into a ScummVM game."""
+
+    def install(self, runner, play_tasks):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "goggame-1.info"), "w", encoding="utf-8") as info_file:
+            json.dump({"playTasks": play_tasks}, info_file)
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": runner,
+        }
+        interpreter = ScriptInterpreter(installer)
+        interpreter._apply_gogdl_post_install(tmp.name, "windows")
+        return interpreter.installer, tmp.name
+
+    def test_scummvm_installer_uses_the_scummvm_task(self):
+        installer, install_path = self.install("scummvm", [LAUNCHER_TASK, SCUMMVM_TASK])
+        self.assertEqual(installer.runner, "scummvm")
+        self.assertEqual(installer.script["game"], {"game_id": "atlantis", "path": install_path, "args": ""})
+
+    def test_wine_installer_stays_wine(self):
+        installer, _install_path = self.install("wine", [SCUMMVM_TASK])
+        self.assertEqual(installer.runner, "wine")
+        self.assertNotIn("game_id", installer.script["game"])
+
+    def test_scummvm_installer_needs_a_scummvm_task(self):
+        with self.assertRaises(ScriptingError):
+            self.install("scummvm", [LAUNCHER_TASK])
+
+
+DOSBOX_TASK = {
+    "category": "game",
+    "isPrimary": True,
+    "path": "DOSBOX\\dosbox.exe",
+    "arguments": '-conf "..\\dosboxTH.conf" -conf "..\\dosboxTH_single.conf" -noconsole -c "exit"',
+    "workingDir": "DOSBOX",
+    "type": "FileTask",
+}
+
+
+class TestDosboxFromDepot(TestCase):
+    """Only the DOSBox installer of a GOG game turns it into a DOSBox game."""
+
+    def install(self, runner, play_tasks, conf_files=("dosboxTH.conf", "dosboxTH_single.conf")):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "goggame-1.info"), "w", encoding="utf-8") as info_file:
+            json.dump({"playTasks": play_tasks}, info_file)
+        os.makedirs(os.path.join(tmp.name, "DOSBOX"))
+        for conf_file in (os.path.join("DOSBOX", "dosbox.exe"),) + conf_files:
+            with open(os.path.join(tmp.name, conf_file), "w", encoding="utf-8"):
+                pass
+        installer = {
+            "script": {"game": {}},
+            "version": "test",
+            "game_slug": "test",
+            "name": "test",
+            "slug": "test",
+            "runner": runner,
+        }
+        interpreter = ScriptInterpreter(installer)
+        interpreter._apply_gogdl_post_install(tmp.name, "windows")
+        return interpreter.installer, tmp.name
+
+    def test_dosbox_installer_uses_the_dosbox_task(self):
+        launcher_task = dict(LAUNCHER_TASK, isPrimary=False)
+        installer, install_path = self.install("dosbox", [launcher_task, DOSBOX_TASK])
+        self.assertEqual(installer.runner, "dosbox")
+        self.assertEqual(
+            installer.script["game"],
+            {
+                "main_file": os.path.join(install_path, "dosboxTH_single.conf"),
+                "config_file": os.path.join(install_path, "dosboxTH.conf"),
+                "working_dir": os.path.join(install_path, "DOSBOX"),
+            },
+        )
+
+    def test_wine_installer_stays_wine(self):
+        installer, install_path = self.install("wine", [DOSBOX_TASK])
+        self.assertEqual(installer.runner, "wine")
+        self.assertNotIn("main_file", installer.script["game"])
+        self.assertEqual(installer.script["game"]["exe"], os.path.join(install_path, "DOSBOX", "dosbox.exe"))
+
+    def test_dosbox_installer_needs_a_dosbox_task(self):
+        with self.assertRaises(ScriptingError):
+            self.install("dosbox", [LAUNCHER_TASK])
+
+    def test_dosbox_installer_needs_the_configuration(self):
+        with self.assertRaises(ScriptingError):
+            self.install("dosbox", [DOSBOX_TASK], conf_files=())

@@ -1,5 +1,4 @@
 # Standard Library
-import subprocess
 from gettext import gettext as _
 
 from lutris.exceptions import MissingGameExecutableError
@@ -7,7 +6,7 @@ from lutris.exceptions import MissingGameExecutableError
 # Lutris Modules
 from lutris.runners.runner import Runner
 from lutris.util import system
-from lutris.util.display import DISPLAY_MANAGER
+from lutris.util.display import get_display_manager
 from lutris.util.joypad import get_controller_mappings
 from lutris.util.log import logger
 
@@ -118,12 +117,9 @@ class mednafen(Runner):
         joy_ids = []
         if not self.is_installed(suppress_allowed=False):
             return []
-        with subprocess.Popen(
-            [self.get_executable(), "dummy"],
-            stdout=subprocess.PIPE,
-            universal_newlines=True,
-        ) as mednafen_process:
-            output = mednafen_process.communicate()[0].split("\n")
+        # Mednafen lists the joysticks while it starts, and then exits because there is no game
+        # called "dummy". Without a list, the game still starts, just without mapped controllers.
+        output = system.execute([self.get_executable(), "dummy"], timeout=10).split("\n")
         found = False
         joy_list = []
         for line in output:
@@ -464,7 +460,7 @@ class mednafen(Runner):
         scaler = self.runner_config.get("scaler") or DEFAULT_MEDNAFEN_SCALER
         sound_device = self.runner_config.get("sound_device")
 
-        xres, yres = DISPLAY_MANAGER.get_current_resolution()
+        xres, yres = get_display_manager().get_current_resolution()
         options = [
             "-fs",
             fullscreen,

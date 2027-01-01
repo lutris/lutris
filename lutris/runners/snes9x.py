@@ -1,6 +1,5 @@
 # Standard Library
 import os
-import subprocess
 import xml.etree.ElementTree as etree
 from gettext import gettext as _
 
@@ -10,6 +9,7 @@ from lutris.exceptions import MissingGameExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
 from lutris.util.log import logger
+from lutris.util.steam_runtime import Runtime
 
 SNES9X_DIR = os.path.join(settings.DATA_DIR, "runners/snes9x")
 
@@ -20,8 +20,9 @@ class snes9x(Runner):
     platform_dict = Runner.to_platform_dict([_("Nintendo SNES")])
     runnable_alone = True
     runner_executable = "snes9x/bin/snes9x-gtk"
+    # The interface uses GTK 3, which the Steam Linux Runtime 4 doesn't have
+    versioned_build_runtime = Runtime.STEAMRT3
     flatpak_id = "com.snes9x.Snes9x"
-    use_sniper_runtime = True
     game_options = [
         {
             "option": "main_file",
@@ -57,11 +58,24 @@ class snes9x(Runner):
         },
     ]
 
+    @staticmethod
+    def _remove_incomplete_config(config_file):
+        """If Snes9x was killed by the timeout while it wrote its new config file, no game would
+        start with what is left. Without the file, Snes9x creates it again."""
+        try:
+            etree.parse(config_file)
+        except FileNotFoundError:
+            pass
+        except etree.ParseError as ex:
+            logger.error("Snes9x created an invalid config file: %s", ex)
+            os.remove(config_file)
+
     def set_option(self, option, value):
         config_file = os.path.expanduser("~/.snes9x/snes9x.xml")
         if not system.path_exists(config_file):
-            with subprocess.Popen(self.get_command() + ["-help"]) as snes9x_process:
-                snes9x_process.communicate()
+            # We don't need the help text; this is only to have Snes9x create its config file
+            system.execute(self.get_command() + ["-help"], timeout=10)
+            self._remove_incomplete_config(config_file)
         if not system.path_exists(config_file):
             logger.error("Snes9x config file creation failed")
             return

@@ -5,7 +5,7 @@ from datetime import datetime
 from gettext import gettext as _
 from typing import TYPE_CHECKING
 
-from gi.repository import Gdk, GObject, Gtk, Pango
+from gi.repository import Gdk, GObject, Gtk
 
 from lutris.gui.dialogs import FileDialog
 from lutris.gui.widgets.log_text_view import LogTextView
@@ -22,7 +22,6 @@ class LogWindow(GObject.Object):
         ui_filename = os.path.join(datapath.get(), "ui/log-window.ui")
         builder = Gtk.Builder()
         builder.add_from_file(ui_filename)
-        builder.connect_signals(self)
         self.window: Gtk.ApplicationWindow = builder.get_object("log_window")
 
         self.title = _("Log for {}").format(game)
@@ -30,14 +29,20 @@ class LogWindow(GObject.Object):
 
         self.buffer = buffer
         self.logtextview = LogTextView(self.buffer)
+        self.font_size = 10
+        self.font_css_provider = Gtk.CssProvider()
+        self.logtextview.get_style_context().add_provider(
+            self.font_css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
 
         scrolled_window: Gtk.ScrolledWindow = builder.get_object("scrolled_window")
-        scrolled_window.add(self.logtextview)
+        scrolled_window.set_child(self.logtextview)
 
         self.search_entry: Gtk.SearchEntry = builder.get_object("search_entry")
         self.search_entry.connect("search-changed", self.logtextview.find_first)
         self.search_entry.connect("next-match", self.logtextview.find_next)
         self.search_entry.connect("previous-match", self.logtextview.find_previous)
+        self.search_entry.connect("activate", self.on_search_entry_activate)
 
         save_button: Gtk.Button = builder.get_object("save_button")
         save_button.connect("clicked", self.on_save_clicked)
@@ -48,16 +53,24 @@ class LogWindow(GObject.Object):
         zoom_in_button.connect("clicked", self.on_zoom_in_clicked)
         zoom_out_button.connect("clicked", self.on_zoom_out_clicked)
 
-        self.window.connect("key-press-event", self.on_key_press_event)
-        self.window.show_all()
+        key_controller = Gtk.EventControllerKey()
+        key_controller.connect("key-pressed", self.on_key_pressed)
+        self.search_entry.add_controller(key_controller)
 
-    def on_key_press_event(self, widget: Gtk.ApplicationWindow, event: Gdk.EventKey) -> None:
-        shift = event.state & Gdk.ModifierType.SHIFT_MASK
-        if event.keyval == Gdk.KEY_Return:
-            if shift:
-                self.search_entry.emit("previous-match")
-            else:
-                self.search_entry.emit("next-match")
+        if application:
+            self.window.set_application(application)
+        self.window.present()
+
+    def on_search_entry_activate(self, entry: Gtk.SearchEntry) -> None:
+        entry.emit("next-match")
+
+    def on_key_pressed(
+        self, _controller: Gtk.EventControllerKey, keyval: int, _keycode: int, state: Gdk.ModifierType
+    ) -> bool:
+        if keyval == Gdk.KEY_Return and state & Gdk.ModifierType.SHIFT_MASK:
+            self.search_entry.emit("previous-match")
+            return True
+        return False
 
     def on_save_clicked(self, _button: Gtk.Button) -> None:
         """Handler to save log to a file"""
@@ -74,16 +87,16 @@ class LogWindow(GObject.Object):
         with open(log_path, "w", encoding="utf-8") as log_file:
             log_file.write(text)
 
+    def _update_font_size(self):
+        css = "textview { font-size: %dpt; }" % self.font_size
+        self.font_css_provider.load_from_string(css)
+
     def on_zoom_in_clicked(self, _button: Gtk.Button) -> None:
         """Increase font size"""
-        font = self.logtextview.get_style_context().get_font(Gtk.StateFlags.NORMAL)
-        size = font.get_size() / Pango.SCALE
-        if size < 48:  # Maximum size
-            self.logtextview.override_font(Pango.FontDescription.from_string(f"monospace {size + 1}"))
+        self.font_size = min(self.font_size + 1, 36)
+        self._update_font_size()
 
     def on_zoom_out_clicked(self, _button: Gtk.Button) -> None:
         """Decrease font size"""
-        font = self.logtextview.get_style_context().get_font(Gtk.StateFlags.NORMAL)
-        size = font.get_size() / Pango.SCALE
-        if size > 6:  # Minimum size
-            self.logtextview.override_font(Pango.FontDescription.from_string(f"monospace {size - 1}"))
+        self.font_size = max(self.font_size - 1, 6)
+        self._update_font_size()

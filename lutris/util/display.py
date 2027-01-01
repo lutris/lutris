@@ -3,26 +3,11 @@
 from __future__ import annotations
 
 # isort:skip_file
+import abc
 import enum
 import os
 import subprocess
-from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
-
-import gi
-
-try:
-    gi.require_version("GnomeDesktop", "3.0")
-    from gi.repository import GnomeDesktop  # type: ignore
-
-    # check for AttributeError on newer systems on which the
-    # deprecated attributes have been removed
-    GnomeDesktop.RRScreen  # type: ignore  # noqa: B018
-
-    LIB_GNOME_DESKTOP_AVAILABLE = True
-except (ValueError, AttributeError):
-    LIB_GNOME_DESKTOP_AVAILABLE = False
-    GnomeDesktop = None
+from typing import Any
 
 try:
     from dbus.exceptions import DBusException
@@ -31,16 +16,12 @@ try:
 except ImportError:
     DBUS_AVAILABLE = False
 
-from gi.repository import Gdk, GLib, Gio, Gtk
+from gi.repository import Gdk, GLib, Gio
 
 from lutris.util import cache_single
 from lutris.settings import DEFAULT_RESOLUTION_HEIGHT, DEFAULT_RESOLUTION_WIDTH
-from lutris.util.graphics.displayconfig import MutterDisplayManager
-from lutris.util.graphics.xrandr import LegacyDisplayManager, change_resolution, get_outputs, Output
 from lutris.util.log import logger
-
-if TYPE_CHECKING:
-    from lutris.gui.application import LutrisApplication
+from lutris.util.suspend_inhibitor import SuspendInhibitor
 
 
 def get_default_dpi() -> int:
@@ -48,8 +29,11 @@ def get_default_dpi() -> int:
     which we pass to WINE."""
     display = Gdk.Display.get_default()
     if display:
-        monitor = display.get_primary_monitor()
-        if monitor:
+        monitors = display.get_monitors()
+        if monitors.get_n_items() > 0:
+            monitor = monitors.get_item(0)
+            if not monitor:
+                return 96
             scale = monitor.get_scale_factor()
             dpi = 96 * scale
             return int(dpi)
@@ -58,70 +42,81 @@ def get_default_dpi() -> int:
 
 @cache_single
 def is_display_x11() -> bool:
-    """True if"""
+    """True if the default GDK display is X11-based (native X11 or XWayland)."""
     display = Gdk.Display.get_default()
     return "x11" in type(display).__name__.casefold()
 
 
-class DisplayManager:
-    """Get display and resolution using GnomeDesktop"""
+class DisplayManager(abc.ABC):
+    """Abstract interface implemented by the supported display backends:
+    MutterDisplayManager (DBus, Wayland-aware) and LegacyDisplayManager (xrandr, X11).
 
-    def __init__(self, screen: Gdk.Screen):
-        if GnomeDesktop:
-            self.rr_screen = GnomeDesktop.RRScreen.new(screen)
-            self.rr_config = GnomeDesktop.RRConfig.new_current(self.rr_screen)
-            self.rr_config.load_current()
+    Default implementations of get_display_names and get_current_resolution use
+    GDK; the concrete backends override both to stay self-consistent with the
+    same data source they use for the abstract methods below."""
 
     def get_display_names(self) -> list[str]:
-        """Return names of connected displays"""
-        return [output_info.get_display_name() for output_info in self.rr_config.get_outputs()]
+        """Return connector names of connected displays."""
+        display = Gdk.Display.get_default()
+        if not display:
+            return []
+        monitors = display.get_monitors()
+        names: list[str] = []
+        for i in range(monitors.get_n_items()):
+            monitor = monitors.get_item(i)
+            if monitor and (connector := monitor.get_connector()):
+                names.append(connector)
+        return names
 
+    @abc.abstractmethod
     def get_resolutions(self) -> list[str]:
-        """Return available resolutions"""
-        resolutions = ["%sx%s" % (mode.get_width(), mode.get_height()) for mode in self.rr_screen.list_modes()]
-        if not resolutions:
-            logger.error("Failed to generate resolution list from default GdkScreen")
-            return ["%sx%s" % (DEFAULT_RESOLUTION_WIDTH, DEFAULT_RESOLUTION_HEIGHT)]
-        return sorted(set(resolutions), key=lambda x: int(x.split("x")[0]), reverse=True)
-
-    def _get_primary_output(self) -> GnomeDesktop.RROutput | None:
-        """Return the RROutput used as a primary display"""
-        for output in self.rr_screen.list_outputs():
-            if output.get_is_primary():
-                return output
-        return None
+        """Return available resolutions, formatted "WIDTHxHEIGHT"."""
 
     def get_current_resolution(self) -> tuple[str, str]:
-        """Return the current resolution for the primary display"""
-        output = self._get_primary_output()
-        if not output:
-            logger.error("Failed to get a default output")
-            return str(DEFAULT_RESOLUTION_WIDTH), str(DEFAULT_RESOLUTION_HEIGHT)
-        current_mode = output.get_current_mode()
-        return str(current_mode.get_width()), str(current_mode.get_height())
+        """Return the current resolution (width, height) of the primary display.
 
-    @staticmethod
-    def set_resolution(resolution: str | Iterable[Output]) -> None:
-        """Set the resolution of one or more displays.
-        The resolution can either be a string, which will be applied to the
-        primary display or a list of configurations as returned by `get_config`.
-        This method uses XrandR and will not work on Wayland.
-        """
-        return change_resolution(resolution)
+        BUG: under fractional desktop scaling this reports the wrong number.
+        GDK 4.10 exposes only the integer scale_factor (Gdk.Monitor.get_scale,
+        a float, was added in GDK 4.14). For 125% scaling on a 1080p panel,
+        get_geometry returns a 1536x864 logical size and get_scale_factor
+        returns 1, so width*scale_factor = 1536x864 instead of the physical
+        1920x1080. KDE/Wayland exposes the same bug from the other side via
+        XWayland's upscaled virtual canvas. Both concrete subclasses override
+        this with backend-specific logic that recovers the physical mode
+        (xrandr uses XWayland's EDID preferred_mode; Mutter pulls the current
+        mode list from DBus)."""
+        display = Gdk.Display.get_default()
+        if display:
+            monitors = display.get_monitors()
+            if monitors.get_n_items() > 0:
+                monitor = monitors.get_item(0)
+                if monitor:
+                    geom = monitor.get_geometry()
+                    scale = monitor.get_scale_factor()
+                    return str(geom.width * scale), str(geom.height * scale)
+        return str(DEFAULT_RESOLUTION_WIDTH), str(DEFAULT_RESOLUTION_HEIGHT)
 
-    @staticmethod
-    def get_config() -> list[Output]:
-        """Return the current display resolution
-        This method uses XrandR and will not work on wayland
-        The output can be fed in `set_resolution`
-        """
-        return get_outputs()
+    @abc.abstractmethod
+    def set_resolution(self, resolution: Any) -> None:
+        """Apply a resolution string to the primary display, or a backend-specific
+        config list (as returned by get_config) to all displays."""
+
+    @abc.abstractmethod
+    def get_config(self) -> list[Any]:
+        """Return the current display configuration; can be passed back to set_resolution."""
 
 
-def get_display_manager() -> MutterDisplayManager | DisplayManager | LegacyDisplayManager:
-    """Return the appropriate display manager instance.
-    Defaults to Mutter if available. This is the only one to support Wayland.
+@cache_single
+def get_display_manager() -> DisplayManager:
+    """Return the appropriate display manager instance, lazily constructed and
+    cached. Defaults to Mutter if available — this is the only backend that
+    supports Wayland.
     """
+    # Imported here to avoid a circular import: the concrete classes inherit from
+    # DisplayManager defined above, so they import this module at their top level.
+    from lutris.util.graphics.displayconfig import MutterDisplayManager
+    from lutris.util.graphics.xrandr import LegacyDisplayManager
+
     if DBUS_AVAILABLE:
         try:
             return MutterDisplayManager()
@@ -132,17 +127,7 @@ def get_display_manager() -> MutterDisplayManager | DisplayManager | LegacyDispl
     else:
         logger.error("DBus is not available, Lutris was not properly installed.")
 
-    if LIB_GNOME_DESKTOP_AVAILABLE:
-        try:
-            screen = Gdk.Screen.get_default()
-            if screen:
-                return DisplayManager(screen)
-        except GLib.Error:
-            pass
     return LegacyDisplayManager()
-
-
-DISPLAY_MANAGER = get_display_manager()
 
 
 class DesktopEnvironment(enum.Enum):
@@ -238,11 +223,10 @@ def get_desktop_environment() -> DesktopEnvironment | None:
 
 
 def _get_command_output(command: list[str]) -> bytes | None:
-    """Some rogue function that gives no shit about residing in the correct module"""
+    """Some rogue function that gives no shit about residing in the correct module.
+    Raises TimeoutExpired if the command hangs."""
     try:
-        return subprocess.Popen(  # pylint: disable=consider-using-with
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, close_fds=True
-        ).communicate()[0]
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=5).stdout
     except FileNotFoundError:
         logger.error("Unable to run command, %s not found", command[0])
 
@@ -252,17 +236,20 @@ def _get_command_output(command: list[str]) -> bytes | None:
 def is_compositing_enabled() -> bool:
     """Checks whether compositing is currently disabled or enabled.
     Returns True for enabled, False for disabled or if we didn't recognize
-    the compositor.
+    the compositor, or if it doesn't answer.
     """
 
     desktop_environment = get_desktop_environment()
-    if desktop_environment in _compositor_commands_by_de:
-        command_set = _compositor_commands_by_de[desktop_environment]
-        return _check_compositor_active(command_set)
+    try:
+        if desktop_environment in _compositor_commands_by_de:
+            command_set = _compositor_commands_by_de[desktop_environment]
+            return _check_compositor_active(command_set)
 
-    for command_set in _non_de_compositor_commands:
-        if _check_compositor_active(command_set):
-            return True
+        for command_set in _non_de_compositor_commands:
+            if _check_compositor_active(command_set):
+                return True
+    except subprocess.TimeoutExpired as ex:
+        logger.error("Unable to check if compositing is enabled: %s", ex)
 
     # No compositor detected
     return False
@@ -293,6 +280,8 @@ def _get_compositor_commands() -> tuple[list[str] | None, list[str] | None, bool
     """Returns the commands to enable/disable compositing on the current
     desktop environment as a 3-tuple: start command, stop-command and
     a flag to indicate if we need to run the commands in the background.
+
+    Raises TimeoutExpired if a check hangs, so that "no compositor" is not cached in that case.
     """
     desktop_environment = get_desktop_environment()
     command_set = None
@@ -343,10 +332,15 @@ def disable_compositing() -> None:
     compositing_enabled = is_compositing_enabled()
     if any(_COMPOSITING_DISABLED_STACK):
         compositing_enabled = False
+    stop_compositor = None
+    if compositing_enabled:
+        try:
+            _, stop_compositor, background = _get_compositor_commands()
+        except subprocess.TimeoutExpired as ex:
+            # Compositing stays on, so enable_compositing() must not start a second compositor
+            logger.error("Unable to find out how to disable compositing: %s", ex)
+            compositing_enabled = False
     _COMPOSITING_DISABLED_STACK.append(compositing_enabled)
-    if not compositing_enabled:
-        return
-    _, stop_compositor, background = _get_compositor_commands()
     if stop_compositor:
         _run_command(*stop_compositor, run_in_background=background)
 
@@ -367,36 +361,33 @@ def enable_compositing() -> None:
 
 
 class DBusScreenSaverInhibitor:
-    """Inhibit and uninhibit the suspend using DBus.
+    """Keeps the screen on and the computer awake while a game is running.
 
-    It will use the Gtk.Application's inhibit and uninhibit methods to
-    prevent the computer from going to sleep.
-
-    For enviroments which don't support either org.freedesktop.ScreenSaver or
-    org.gnome.ScreenSaver interfaces one can declare a DBus interface which
-    requires the Inhibit() and UnInhibit() methods to be exposed."""
+    This is separate from SuspendInhibitor on purpose: that one can let the desktop lock while it
+    prevents suspending, which is what downloads need. Games need the screen on as well, and GTK
+    doesn't achieve that on every desktop. For those, one can declare a D-Bus interface which
+    requires the Inhibit() and UnInhibit() methods to be exposed. Without one, or if it fails,
+    this falls back to a SuspendInhibitor that also keeps the screen on."""
 
     def __init__(self) -> None:
         self.proxy: Any = None
-        self._used_gtk_fallback = False
 
     def set_dbus_iface(self, name: str, path: str, interface: str, bus_type: Gio.BusType = Gio.BusType.SESSION) -> None:
-        """Sets a dbus proxy to be used instead of Gtk.Application methods, this
+        """Sets a dbus proxy to be used instead of the SuspendInhibitor, this
         method can raise an exception."""
         self.proxy = Gio.DBusProxy.new_for_bus_sync(
             bus_type, Gio.DBusProxyFlags.NONE, None, name, path, interface, None
         )
 
-    def inhibit(self, game_name: str) -> int | None:
-        """Inhibit suspend.
-        Returns a cookie that must be passed to the corresponding uninhibit() call.
-        If an error occurs, None is returned instead."""
+    def inhibit(self, game_name: str) -> int | SuspendInhibitor:
+        """Inhibit the screensaver and suspend.
+        Returns a cookie that must be passed to the corresponding uninhibit() call: a number
+        from D-Bus, or the SuspendInhibitor if that is used."""
         reason = "Running game: %s" % game_name
-        self._used_gtk_fallback = False
 
         if self.proxy:
             try:
-                cookie = self.proxy.Inhibit("(ss)", "Lutris", reason)
+                cookie: int = self.proxy.Inhibit("(ss)", "Lutris", reason)
                 if cookie:
                     return cookie
                 # D-Bus call succeeded but returned no cookie
@@ -404,40 +395,25 @@ class DBusScreenSaverInhibitor:
             except Exception as ex:
                 logger.warning("Failed to inhibit screensaver via D-Bus, falling back to GTK: %s", ex)
 
-        # GTK fallback
-        app: "LutrisApplication" = Gio.Application.get_default()
+        # One for each game, as several can run at the same time
+        suspend_inhibitor = SuspendInhibitor(reason, keep_screen_on=True)
+        suspend_inhibitor.start()
+        return suspend_inhibitor
 
-        window = app.window
-        flags = Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.IDLE
-        cookie = app.inhibit(window, flags, reason)
-
-        # Gtk.Application.inhibit returns 0 if there was an error.
-        if cookie == 0:
-            return None
-
-        self._used_gtk_fallback = True
-        return cookie
-
-    def uninhibit(self, cookie: int | None) -> None:
-        """Uninhibit suspend.
-        Takes a cookie as returned by inhibit. If cookie is None, no action is taken."""
-        if not cookie:
+    def uninhibit(self, cookie: int | SuspendInhibitor) -> None:
+        """Undo a call of inhibit(). Takes the cookie it returned."""
+        if isinstance(cookie, SuspendInhibitor):
+            cookie.stop()
             return
 
-        if self.proxy and not self._used_gtk_fallback:
-            try:
-                self.proxy.UnInhibit("(u)", cookie)
-                return
-            except Exception as ex:
-                logger.warning("Failed to uninhibit screensaver via D-Bus: %s", ex)
-
-        # GTK fallback
-        app: "LutrisApplication" = Gio.Application.get_default()
-        app.uninhibit(cookie)
+        try:
+            self.proxy.UnInhibit("(u)", cookie)
+        except Exception as ex:
+            logger.warning("Failed to uninhibit screensaver via D-Bus: %s", ex)
 
 
 def _get_suspend_inhibitor() -> DBusScreenSaverInhibitor:
-    """Return the appropriate suspend inhibitor instance.
+    """Return the inhibitor for running games, set up for the current desktop.
     If the required interface isn't available, it will default to GTK's
     implementation."""
     desktop_environment = get_desktop_environment()

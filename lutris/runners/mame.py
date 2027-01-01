@@ -15,7 +15,20 @@ from lutris.util.log import logger
 from lutris.util.mame.database import get_supported_systems
 from lutris.util.strings import split_arguments
 
-MAME_RUNNER_DIR = os.path.join(settings.RUNNER_DIR, "mame")
+# MAME's own folder for the user's settings and saves. Nothing of the user's may be kept
+# in the runner directory, which is deleted on updates and uninstalls.
+MAME_CONFIG_DIR = os.path.expanduser("~/.mame")
+MAME_INI_FILE = "mame.ini"
+INI_FILES = (MAME_INI_FILE, "ui.ini", "plugin.ini")
+# Default folders of MAME's output directory options. They are relative to the working
+# directory, like the search paths below.
+OUTPUT_DIRECTORIES = ("cfg", "nvram", "inp", "sta", "snap", "diff", "comments", "share")
+# Search path options whose files come with the MAME build and must match it, with their folder.
+BUILD_PATH_OPTIONS = {"hashpath": "hash", "pluginspath": "plugins", "languagepath": "language", "bgfx_path": "bgfx"}
+# Search path options the user's own files are looked up in before those of the build.
+USER_PATH_OPTIONS = {"artpath": "artwork", "samplepath": "samples", "ctrlrpath": "ctrlr"}
+PATH_SEPARATOR = ";"
+SHADERS_DIR = "shaders"
 
 DEVICE_CHOICES: list[tuple[str, str]] = [
     (_("Floppy disk"), "flop"),
@@ -142,7 +155,6 @@ class mame(Runner):  # pylint: disable=invalid-name
     runner_executable = "mame/mame"
     flatpak_id = "org.mamedev.MAME"
     runnable_alone = True
-    config_dir = os.path.expanduser("~/.mame")
     cache_dir = os.path.join(settings.CACHE_DIR, "mame")
     xml_path = os.path.join(cache_dir, "mame.xml")
     SYSTEMS_PATH = os.path.join(cache_dir, "systems.json")
@@ -271,8 +283,22 @@ class mame(Runner):  # pylint: disable=invalid-name
     ]
 
     @property
+    def has_working_dir(self) -> bool:
+        return True
+
+    @property
     def working_dir(self) -> str:
-        return MAME_RUNNER_DIR
+        """MAME runs from its config folder: the folders it writes to (cfg, nvram, snap...) are
+        relative to the working directory by default, so they stay out of the runner directory."""
+        return MAME_CONFIG_DIR
+
+    @property
+    def config_dir(self) -> str:
+        """Return the folder MAME reads its ini files from."""
+        return MAME_CONFIG_DIR
+
+    def get_legacy_user_files(self) -> dict[str, str]:
+        return {name: os.path.join(MAME_CONFIG_DIR, name) for name in INI_FILES + OUTPUT_DIRECTORIES}
 
     @property
     def default_path(self) -> str | None:
@@ -291,7 +317,9 @@ class mame(Runner):  # pylint: disable=invalid-name
         listxml_command = self.get_command() + ["-listxml"]
         os.makedirs(self.cache_dir, exist_ok=True)
         try:
-            output, error_output = system.execute_with_error(listxml_command, env=env)
+            # The list is over 300 MB, so this can take minutes on a slow computer. The timeout is
+            # only there to stop a MAME that hangs.
+            output, error_output = system.execute_with_error(listxml_command, env=env, timeout=300)
         except OSError as ex:
             logger.warning("Failed to run mame -listxml: %s", ex)
             return
@@ -319,23 +347,40 @@ class mame(Runner):  # pylint: disable=invalid-name
 
     def prelaunch(self) -> None:
         """Ensure MAME config is created before launching."""
-        if not system.path_exists(os.path.join(self.config_dir, "mame.ini")):
-            try:
-                os.makedirs(self.config_dir, exist_ok=True)
-            except OSError as ex:
-                logger.warning("Failed to create MAME config directory %s: %s", self.config_dir, ex)
-                return
+        self.migrate_legacy_user_files()
+        try:
+            os.makedirs(self.config_dir, exist_ok=True)
+        except OSError as ex:
+            logger.warning("Failed to create MAME config directory %s: %s", self.config_dir, ex)
+            return
+        if not system.path_exists(os.path.join(self.config_dir, MAME_INI_FILE)):
+            # -createconfig writes mame.ini to the working directory, not to -inipath.
+            # This runs right before the game starts, so don't let it block the launch for long.
             system.execute(
                 self.get_command() + ["-createconfig", "-inipath", self.config_dir],
                 env=runtime.get_env(),
-                cwd=self.working_dir,
+                cwd=self.config_dir,
+                timeout=30,
             )
 
-    @staticmethod
-    def get_shader_params(shader_dir: str, shaders: list[str]) -> list[str]:
+    def _get_build_path_params(self) -> list[str]:
+        """Point MAME to the files of its build, which it would otherwise look for in the
+        working directory."""
+        build_dir = self.get_build_dir()
+        if not build_dir:
+            # Another MAME (e.g. the Flatpak) finds its own files.
+            return []
+        params: list[str] = []
+        for option, folder in BUILD_PATH_OPTIONS.items():
+            params += [f"-{option}", os.path.join(build_dir, folder)]
+        for option, folder in USER_PATH_OPTIONS.items():
+            params += [f"-{option}", PATH_SEPARATOR.join((folder, os.path.join(build_dir, folder)))]
+        return params
+
+    def get_shader_params(self, shader_dir: str, shaders: list[str]) -> list[str]:
         """Returns a list of CLI parameters to apply a list of shaders"""
         params: list[str] = []
-        shader_path = os.path.join(MAME_RUNNER_DIR, "shaders", shader_dir)
+        shader_path = os.path.join(self.get_build_dir() or self.directory, SHADERS_DIR, shader_dir)
         for index, shader in enumerate(shaders):
             params += ["-gl_glsl", f"-glsl_shader_mame{index}", os.path.join(shader_path, shader)]
         return params
@@ -409,6 +454,7 @@ class mame(Runner):  # pylint: disable=invalid-name
 
     def play(self) -> dict[str, Any]:
         command = self.get_command() + ["-skip_gameinfo", "-inipath", self.config_dir]
+        command += self._get_build_path_params()
         command += self._get_graphics_params()
         command += self._get_debug_params()
         command += self._get_autoboot_params()

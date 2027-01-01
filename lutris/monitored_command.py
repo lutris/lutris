@@ -209,19 +209,24 @@ class MonitoredCommand:
         GLib.child_watch_add(self.game_process.pid, self.on_stop)  # type: ignore
 
         stdout = self.game_process.stdout
-        if stdout:
-            # make stdout nonblocking.
-            fileno = stdout.fileno()
-            fcntl.fcntl(fileno, fcntl.F_SETFL, fcntl.fcntl(fileno, fcntl.F_GETFL) | os.O_NONBLOCK)
+        if stdout is None:
+            return
 
-            # PyGObject accepts a file object here and passes it back to the callback, but the stubs
-            # only allow an IOChannel; they also mistype the condition as an IOChannel.
-            self.stdout_monitor = GLib.io_add_watch(
-                stdout,  # type: ignore[arg-type]
-                GLib.PRIORITY_DEFAULT,
-                GLib.IO_IN | GLib.IO_HUP,  # type: ignore[arg-type]
-                self.on_stdout_output,  # type: ignore[arg-type]
-            )
+        # Keep ownership and reading of the pipe with subprocess.Popen.
+        fileno = stdout.fileno()
+        fcntl.fcntl(fileno, fcntl.F_SETFL, fcntl.fcntl(fileno, fcntl.F_GETFL) | os.O_NONBLOCK)
+        channel = GLib.IOChannel.unix_new(fileno)
+        channel.set_close_on_unref(False)
+
+        def on_output(_channel: GLib.IOChannel, condition: GLib.IOCondition) -> bool:
+            return self.on_stdout_output(stdout, condition)
+
+        self.stdout_monitor = GLib.io_add_watch(
+            channel,
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition(GLib.IO_IN | GLib.IO_HUP),
+            on_output,
+        )
 
     def log_filter(self, line: str) -> bool:
         """Filter out some message we don't want to show to the user."""
@@ -282,16 +287,26 @@ class MonitoredCommand:
 
     def on_stdout_output(self, stdout: IO[bytes], condition: GLib.IOCondition) -> bool:
         """Called by the stdout monitor to dispatch output to log handlers"""
-        if condition == GLib.IO_HUP:
+        if not self.is_running:
             self.stdout_monitor = None
             return False
-        if not self.is_running:
-            return False
         try:
-            line = stdout.read(262144).decode("utf-8", errors="ignore")
+            data: bytes | None = stdout.read(262144)
+        except BlockingIOError:
+            data = None
         except ValueError:
-            # file_desc might be closed
+            # The stream has already been closed.
+            self.stdout_monitor = None
+            return False
+        if data is None and not (condition & GLib.IO_HUP):
             return True
+        if not data:
+            self.stdout_monitor = None
+            return False
+
+        # A readable event can arrive together with HUP. Drain pending data
+        # before removing the watch at EOF.
+        line = data.decode("utf-8", errors="ignore")
         if "winemenubuilder.exe" in line:
             return True
         for log_handler in self.log_handlers:

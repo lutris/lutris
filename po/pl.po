@@ -116,9 +116,10 @@ msgstr ""
 "Zaloguj się do <a href=\"https://lutris.net/\">Lutris.net</a>, by wyświetlić "
 "bibliotekę gier"
 
-#: share/lutris/ui/lutris-window.ui:126
-msgid "<a href=\"\">Login</a>"
-msgstr "<a href=\"\">Zaloguj</a>"
+#: share/lutris/ui/lutris-window.ui:63
+msgid "<a href=\"\">Login</a> to Lutris to sync your game library"
+msgstr ""
+"<a href=\"\">Zaloguj się</a> do Lutrisa, aby zsynchronizować bibliotekę gier"
 
 #: share/lutris/ui/lutris-window.ui:141
 msgid "<a href=\"\">Turn on Library Sync</a>"
@@ -2437,6 +2438,34 @@ msgstr "Szukaj w %s grach"
 #: lutris/gui/lutriswindow.py:748
 msgid "Search 1 game"
 msgstr "Szukaj 1 gry"
+
+#: lutris/gui/lutriswindow.py:962
+msgid "Click the <b>+</b> button to add a game."
+msgstr "Kliknij przycisk <b>+</b>, aby dodać grę."
+
+#: lutris/gui/lutriswindow.py:969
+msgid "Connect to services."
+msgstr "Połącz się z usługami."
+
+#: lutris/gui/lutriswindow.py:973
+msgid ""
+"Welcome to\n"
+"<b>Lutris</b>"
+msgstr ""
+"Witaj w\n"
+"<b>Lutrisie</b>"
+
+#: lutris/gui/lutriswindow.py:978
+msgid "Play all your games in Linux"
+msgstr "Graj we wszystkie swoje gry na Linuksie"
+
+#: lutris/gui/lutriswindow.py:988
+msgid ""
+"Add a game or connect to a service\n"
+"to begin using Lutris."
+msgstr ""
+"Dodaj grę lub połącz się z usługą,\n"
+"aby zacząć korzystać z Lutrisa."
 
 #: lutris/gui/lutriswindow.py:1001
 msgid "Unsupported Lutris Version"
