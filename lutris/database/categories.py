@@ -1,7 +1,7 @@
 import re
 from collections import defaultdict
 from itertools import repeat
-from typing import Any, NamedTuple, TypeAlias
+from typing import Any, NamedTuple
 
 from lutris import settings
 from lutris.database import games as games_db
@@ -9,8 +9,6 @@ from lutris.database import sql
 from lutris.gui.widgets import NotificationSource
 
 CATEGORIES_UPDATED = NotificationSource()
-
-DbCategoryDict: TypeAlias = dict[str, Any]
 
 
 class Category(NamedTuple):
@@ -39,7 +37,6 @@ def _row_to_category(row: dict[str, Any]) -> Category:
 
 def get_categories() -> list[Category]:
     """Get the list of every category in database."""
-    # Categories look like [{"id": 1, "name": "My Category"}, ...]
     categories = sql.db_select(settings.DB_PATH, "categories")
     return [_row_to_category(row) for row in categories]
 

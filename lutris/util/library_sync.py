@@ -1,7 +1,6 @@
 import json
 import time
 from collections import defaultdict
-from typing import Literal, overload
 
 from lutris import settings
 from lutris.api import read_api_key
@@ -37,28 +36,14 @@ def is_local_library_syncing():
 
 class LibrarySyncer:
     def __init__(self):
-        self.categories = self._load_categories()
-        self.category_ids = self._load_categories(reverse=True)
+        self._load_categories()
         self.games_categories = get_all_games_categories()
 
-    # Overload when True is explicitly passed as the second parameter
-    @overload
-    def _load_categories(self, reverse: Literal[True]) -> dict[str, int]:
-        pass
-
-    # Overload when False is explicitly passed as the second parameter
-    @overload
-    def _load_categories(self, reverse: Literal[False]) -> dict[int, str]:
-        pass
-
-    # Overload when the second parameter is omitted completely
-    @overload
-    def _load_categories(self) -> dict[int, str]:
-        pass
-
-    def _load_categories(self, reverse=False):
-        """Create a mapping of category ID to name or name to ID if reverse is used"""
-        return {c.id: c.name for c in get_categories()} if not reverse else {c.name: c.id for c in get_categories()}
+    def _load_categories(self) -> None:
+        """Load the mappings of category ID to name, and of name to ID"""
+        categories = get_categories()
+        self.categories: dict[int, str] = {c.id: c.name for c in categories}
+        self.category_ids: dict[str, int] = {c.name: c.id for c in categories}
 
     def _get_request(self, since=None):
         """Return a request object and ensures authentication to the Lutris API"""
@@ -123,8 +108,7 @@ class LibrarySyncer:
         """Make sure a given category exists in the database, create it if not"""
         if category not in self.categories.values():
             add_category(category, "", no_signal=True)
-            self.categories = self._load_categories()
-            self.category_ids = self._load_categories(reverse=True)
+            self._load_categories()
 
     def _update_categories(self, game: Game, remote_game: dict):
         """Update the categories of a local game"""
