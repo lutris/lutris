@@ -2,6 +2,7 @@ from lutris import settings
 from lutris.api import get_api_games
 from lutris.database import sql
 from lutris.database.games import get_games_where
+from lutris.util.http import UnauthorizedAccessError
 from lutris.util.log import logger
 
 
@@ -14,7 +15,13 @@ def migrate():
     slugs_to_update = list({game["slug"] for game in get_games_where(discord_id__isnull=True)})
     if not slugs_to_update:
         return
-    games = get_api_games(slugs_to_update)
+    try:
+        games = get_api_games(slugs_to_update)
+    except (UnauthorizedAccessError, ValueError) as ex:
+        # Discord IDs are optional metadata. Authentication or response decoding
+        # failures must not stop startup or prevent the remaining migrations.
+        logger.warning("Skipping Discord application ID retrieval (%s)", type(ex).__name__)
+        return
     for game in games:
         if not game.get("discord_id"):
             continue
