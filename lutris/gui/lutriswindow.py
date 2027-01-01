@@ -112,8 +112,6 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         load_icon_theme()
         self.application = application
         self.threads_stoppers = []
-        self.window_size = (width, height)
-        self.maximized = settings.read_setting("maximized") == "True"
         self.service = None
         self.search_timer_task = COMPLETED_IDLE_TASK
         self.filters = self.load_filters()
@@ -137,7 +135,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.connect("close-request", self.on_window_delete)
         self.connect("realize", self.on_load)
         self.connect("notify::visible", self.on_visible_changed)
-        if self.maximized:
+        if settings.read_setting("maximized") == "True":
             self.maximize()
         self.init_template()
 
@@ -1193,12 +1191,13 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.update_store()
 
     def save_window_state(self):
-        """Saves the window's size and state as settings.
+        """Saves the window's size and state as settings. GTK 4 keeps the default
+        size at the unmaximized size, so it is the size to restore.
         Window position is not available in GTK 4 (compositor-managed)."""
-        width, height = self.window_size
+        width, height = self.get_default_size()
         settings.write_setting("width", width)
         settings.write_setting("height", height)
-        settings.write_setting("maximized", self.maximized)
+        settings.write_setting("maximized", self.is_maximized())
 
     def restore_window_position(self):
         """Window positioning is managed by the compositor in GTK 4;
@@ -1230,17 +1229,9 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
     def on_local_library_updated(self):
         self.redraw_view()
 
-    def on_resize(self, widget, *_args):
-        """Size-allocate signal.
-        Updates stored window size and maximized state.
-        """
-        self.maximized = widget.is_maximized()
-        width = widget.get_width()
-        height = widget.get_height()
-        if not self.maximized:
-            self.window_size = (width, height)
-
     def on_window_delete(self, *_args):
+        # GTK 4 doesn't emit "hide" when a window closes, so save here too
+        self.save_window_state()
         app = self.application
         if app.has_running_games:
             self.set_visible(False)
