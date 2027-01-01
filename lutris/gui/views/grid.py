@@ -3,7 +3,7 @@
 # pylint: disable=no-member
 from gi.repository import Gtk, Pango
 
-from lutris.gui.views.base import GameView
+from lutris.gui.views.base import CoverCell, GameView
 from lutris.gui.widgets.game_cover import GameCoverWidget
 from lutris.util.log import logger
 
@@ -24,14 +24,12 @@ class GameGridView(Gtk.GridView, GameView):  # type:ignore[misc]
         self.hide_text = hide_text
         self.add_css_class("lutris-game-grid")
 
-        self._bound_covers: set[GameCoverWidget] = set()
-        self._launching_game_ids: set[str] = set()
         self._show_badges = True
         self.sort_model: Gtk.SortListModel | None = None
         self.selection: Gtk.MultiSelection | None = None
 
         GameView.set_game_store(self, store)
-        self.set_factory(self._make_factory())
+        self.set_factory(self.make_cover_factory(self._create_cell))
         self._rebind_model(store)
 
         self.connect_signals()
@@ -92,137 +90,41 @@ class GameGridView(Gtk.GridView, GameView):  # type:ignore[misc]
         self.selection.connect("selection-changed", self._on_selection_changed)
         self.set_model(self.selection)
 
-    def _make_factory(self) -> Gtk.SignalListItemFactory:
-        factory = Gtk.SignalListItemFactory()
+    def _create_cell(self) -> CoverCell:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.START)
 
-        def on_setup(_factory, list_item):
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            box.set_halign(Gtk.Align.CENTER)
-            box.set_valign(Gtk.Align.START)
+        cover = GameCoverWidget()
+        cover.set_halign(Gtk.Align.CENTER)
+        size = self.game_store.service_media.size
+        cover.set_expected_size(size[0], size[1])
+        box.append(cover)
 
-            cover = GameCoverWidget()
-            cover.set_halign(Gtk.Align.CENTER)
-            size = self.game_store.service_media.size
-            cover.set_expected_size(size[0], size[1])
-            box.append(cover)
+        cell_width = self._cell_width(size[0])
+        cell_height = size[1]
+        label = None
+        if not self.hide_text:
+            label = Gtk.Label(xalign=0.5, yalign=0, use_markup=True)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_wrap(True)
+            label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            label.set_lines(2)
+            label.set_justify(Gtk.Justification.CENTER)
+            label.set_max_width_chars(1)
+            label.set_hexpand(True)
+            # Pin the label to a 2-line area: short titles render in
+            # line 1 with line 2 left empty, long titles wrap. Pinning
+            # to the label's own measured 2-line natural keeps min and
+            # natural equal — see _label_two_line_height for why that
+            # matters.
+            two_line_height = self._label_two_line_height(label)
+            label.set_size_request(-1, two_line_height)
+            box.append(label)
+            cell_height += box.get_spacing() + two_line_height
+        box.set_size_request(cell_width, cell_height)
 
-            cell_width = self._cell_width(size[0])
-            cell_height = size[1]
-            if not self.hide_text:
-                label = Gtk.Label(xalign=0.5, yalign=0, use_markup=True)
-                label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.set_wrap(True)
-                label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-                label.set_lines(2)
-                label.set_justify(Gtk.Justification.CENTER)
-                label.set_max_width_chars(1)
-                label.set_hexpand(True)
-                # Pin the label to a 2-line area: short titles render in
-                # line 1 with line 2 left empty, long titles wrap. Pinning
-                # to the label's own measured 2-line natural keeps min and
-                # natural equal — see _label_two_line_height for why that
-                # matters.
-                two_line_height = self._label_two_line_height(label)
-                label.set_size_request(-1, two_line_height)
-                box.append(label)
-                cell_height += box.get_spacing() + two_line_height
-            box.set_size_request(cell_width, cell_height)
-
-            list_item.set_child(box)
-
-        def on_bind(_factory, list_item):
-            box = list_item.get_child()
-            cover = box.get_first_child()
-            item = list_item.get_item()
-            # Stash the bound item on box and cover so right-click can map
-            # pick() to a row from any descendant of the cell.
-            box._bound_item = item  # type: ignore[attr-defined]
-            cover._bound_item = item  # type: ignore[attr-defined]
-            self._bound_covers.add(cover)
-
-            size = self.game_store.service_media.size
-            cover.set_expected_size(size[0], size[1])
-            cover.set_data(
-                game_id=item.id,
-                service=self.service,
-                media_paths=item.media_paths or [],
-                platform=item.platform,
-                is_installed=item.installed,
-                show_platform_badges=self._show_badges,
-                show_missing_badge=self._show_badges,
-            )
-            # Re-apply the launching CSS class if this game is mid-bounce and
-            # scrolled back into view.
-            self._apply_launching_to_cover(cover, self.is_launching(item.id))
-
-            label = cover.get_next_sibling()
-            if label is not None:
-                label.set_label(item.name)
-
-        def on_unbind(_factory, list_item):
-            box = list_item.get_child()
-            cover = box.get_first_child()
-            box._bound_item = None  # type: ignore[attr-defined]
-            cover._bound_item = None  # type: ignore[attr-defined]
-            self._bound_covers.discard(cover)
-            self._apply_launching_to_cover(cover, False)
-
-        factory.connect("setup", on_setup)
-        factory.connect("bind", on_bind)
-        factory.connect("unbind", on_unbind)
-        return factory
-
-    # ---- launch-bounce + badge state ---------------------------------
-    #
-    # GameView.on_game_start calls set_launching(id, True) when a game enters
-    # STATE_LAUNCHING and set_launching(id, False) once it leaves. The
-    # `.launching` CSS class drives the scale animation in CSS
-    # (see `.lutris-game-grid .launching` keyframes).
-
-    @property
-    def show_badges(self) -> bool:
-        return self._show_badges
-
-    @show_badges.setter
-    def show_badges(self, value: bool) -> None:
-        self._show_badges = bool(value)
-        for cover in self._bound_covers:
-            item = getattr(cover, "_bound_item", None)
-            if item is None:
-                continue
-            cover.set_data(
-                game_id=item.id,
-                service=self.service,
-                media_paths=item.media_paths or [],
-                platform=item.platform,
-                is_installed=item.installed,
-                show_platform_badges=self._show_badges,
-                show_missing_badge=self._show_badges,
-            )
-
-    @staticmethod
-    def _apply_launching_to_cover(cover, launching: bool) -> None:
-        if launching:
-            cover.add_css_class("launching")
-        else:
-            cover.remove_css_class("launching")
-
-    def _apply_launching_for_game(self, game_id: str, launching: bool) -> None:
-        for cover in self._bound_covers:
-            if cover.game_id == game_id:
-                self._apply_launching_to_cover(cover, launching)
-
-    def is_launching(self, game_id: str) -> bool:
-        return game_id in self._launching_game_ids
-
-    def set_launching(self, game_id: str, launching: bool) -> None:
-        if launching:
-            if game_id not in self._launching_game_ids:
-                self._launching_game_ids.add(game_id)
-                self._apply_launching_for_game(game_id, True)
-        elif game_id in self._launching_game_ids:
-            self._launching_game_ids.discard(game_id)
-            self._apply_launching_for_game(game_id, False)
+        return box, cover, label
 
     # ---- GameView API ------------------------------------------------
 

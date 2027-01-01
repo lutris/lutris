@@ -1,6 +1,7 @@
 import json
 import time
 from collections import defaultdict
+from typing import Literal, overload
 
 from lutris import settings
 from lutris.api import read_api_key
@@ -40,11 +41,24 @@ class LibrarySyncer:
         self.category_ids = self._load_categories(reverse=True)
         self.games_categories = get_all_games_categories()
 
+    # Overload when True is explicitly passed as the second parameter
+    @overload
+    def _load_categories(self, reverse: Literal[True]) -> dict[str, int]:
+        pass
+
+    # Overload when False is explicitly passed as the second parameter
+    @overload
+    def _load_categories(self, reverse: Literal[False]) -> dict[int, str]:
+        pass
+
+    # Overload when the second parameter is omitted completely
+    @overload
+    def _load_categories(self) -> dict[int, str]:
+        pass
+
     def _load_categories(self, reverse=False):
         """Create a mapping of category ID to name or name to ID if reverse is used"""
-        key = "name" if reverse else "id"
-        value = "id" if reverse else "name"
-        return {r[key]: r[value] for r in get_categories()}
+        return {c.id: c.name for c in get_categories()} if not reverse else {c.name: c.id for c in get_categories()}
 
     def _get_request(self, since=None):
         """Return a request object and ensures authentication to the Lutris API"""
@@ -108,7 +122,7 @@ class LibrarySyncer:
     def _ensure_category(self, category):
         """Make sure a given category exists in the database, create it if not"""
         if category not in self.categories.values():
-            add_category(category, no_signal=True)
+            add_category(category, "", no_signal=True)
             self.categories = self._load_categories()
             self.category_ids = self._load_categories(reverse=True)
 

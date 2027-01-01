@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lutris.services.itchio import ItchIoService
+from lutris.services.itchio import ItchIoGame, ItchIoService
 
 PAID_GAME = {"id": 1234, "title": "Paid Game", "traits": ["can_be_bought", "p_linux"], "min_price": 500}
 DOWNLOAD_KEY_ID = 98765
@@ -41,6 +41,34 @@ class TestGetKey(ItchIoServiceTestCase):
         ):
             # Lutris keeps itch.io IDs as strings; the API gives them as numbers
             self.assertEqual(self.service.get_key(str(PAID_GAME["id"])), DOWNLOAD_KEY_ID)
+
+
+class TestLoad(ItchIoServiceTestCase):
+    def load_slugs(self, *library):
+        """Loads these (id, title) pairs, and returns the slugs of the games by appid."""
+        with (
+            patch.object(self.service, "is_connected", return_value=True),
+            patch.object(self.service, "get_games", return_value=[{"id": i, "title": title} for i, title in library]),
+            patch.object(ItchIoGame, "save", autospec=True) as save,
+        ):
+            games = self.service.load()
+        self.assertEqual([call.args[0] for call in save.call_args_list], games)
+        return [(game.appid, game.slug) for game in games]
+
+    def test_games_with_the_same_title_get_their_own_slugs(self):
+        self.assertEqual(
+            self.load_slugs((100, "Escape"), (200, "Escape"), (300, "Other")),
+            [("100", "escape-100"), ("200", "escape-200"), ("300", "other")],
+        )
+
+    def test_games_with_similar_titles_get_their_own_slugs(self):
+        self.assertEqual(
+            self.load_slugs((100, "Escape!"), (200, "ESCAPE")),
+            [("100", "escape-100"), ("200", "escape-200")],
+        )
+
+    def test_game_that_is_also_in_a_collection_is_loaded_once(self):
+        self.assertEqual(self.load_slugs((100, "Escape"), (100, "Escape")), [("100", "escape")])
 
 
 class TestApiKey(unittest.TestCase):

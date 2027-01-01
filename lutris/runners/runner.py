@@ -40,6 +40,7 @@ from lutris.util.log import logger
 from lutris.util.process import Process
 from lutris.util.steam_runtime import (
     Runtime,
+    can_start_runtime_container,
     get_runtime_command,
     get_runtime_env,
     is_runtime_available,
@@ -698,11 +699,15 @@ class Runner:  # pylint: disable=too-many-public-methods
         configuration, this is the runtime the installed build of the runner is made for."""
         if not self.supports_container_runtime:
             return Runtime.HOST
-        selected_runtime = parse_runtime(self.system_config.get("runtime"))
-        if selected_runtime == Runtime.AUTO:
+        configured_runtime = parse_runtime(self.system_config.get("runtime"))
+        selected_runtime = configured_runtime
+        if configured_runtime == Runtime.AUTO:
             selected_runtime = self.get_build_runtime()
         if selected_runtime.is_container and not is_runtime_available():
             logger.warning("umu is not available to run %s in the %s runtime", self.name, selected_runtime.value)
+            return Runtime.HOST
+        # A runtime the user chose is used regardless, but the automatic choice must work
+        if configured_runtime == Runtime.AUTO and selected_runtime.is_container and not can_start_runtime_container():
             return Runtime.HOST
         return selected_runtime
 

@@ -19,7 +19,6 @@ import json
 import os
 import urllib.parse
 import urllib.request
-import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
@@ -27,12 +26,12 @@ from gettext import gettext as _
 from pathlib import Path
 from typing import Any
 
+from lutris.util.gog import get_build_manifest
 from lutris.util.http import HTTPError, Request, get_opener
 from lutris.util.log import logger
 
 # GOG Cloud Storage API endpoints
 GOG_CLOUDSTORAGE_URL = "https://cloudstorage.gog.com"
-GOG_CONTENT_SYSTEM_URL = "https://content-system.gog.com"
 GOG_REMOTE_CONFIG_URL = "https://remote-config.gog.com"
 GOG_AUTH_URL = "https://auth.gog.com"
 
@@ -458,35 +457,9 @@ def get_game_client_credentials(gog_token: dict, game_id: str, platform: str = "
         HTTPError: If the build or manifest cannot be fetched.
         ValueError: If clientId/clientSecret not found in manifest.
     """
-    # Step 1: Get builds list
-    builds_url = f"{GOG_CONTENT_SYSTEM_URL}/products/{game_id}/os/{platform}/builds?generation=2"
-    request = Request(builds_url)
-    request.get()
-    builds_data = request.json
-
-    if not builds_data or not builds_data.get("items"):
+    manifest = get_build_manifest(game_id, platform)
+    if not manifest:
         raise ValueError(f"No builds found for game {game_id} on {platform}")
-
-    # Step 2: Get the build manifest
-    meta_url = builds_data["items"][0].get("link")
-    if not meta_url:
-        # Try getting from URLs if link is not directly available
-        urls = builds_data["items"][0].get("urls")
-        if urls:
-            meta_url = urls[0].get("url")
-
-    if not meta_url:
-        raise ValueError(f"No manifest URL found for game {game_id}")
-
-    meta_request = Request(meta_url)
-    meta_request.get()
-
-    # Manifest may be zlib-compressed (generation 2)
-    try:
-        decompressed = zlib.decompress(meta_request.content)
-        manifest = json.loads(decompressed)
-    except zlib.error:
-        manifest = json.loads(meta_request.content)
 
     client_id = manifest.get("clientId")
     client_secret = manifest.get("clientSecret")

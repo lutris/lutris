@@ -11,9 +11,10 @@ from lutris import settings
 
 
 class FakeGame:
-    def __init__(self, game_id, path):
+    def __init__(self, game_id, path, is_installed=True):
         self.id = game_id
         self._path = path
+        self.is_installed = is_installed
 
     def get_path_from_config(self):
         return self._path
@@ -89,3 +90,26 @@ class TestPathCache(TestCase):
 
         with open(path_cache.GAME_PATH_CACHE_PATH, encoding="utf-8") as f:
             assert json.load(f) == {"1": "/path/to/game"}
+
+    # A game that was uninstalled is gone, but not missing
+
+    def test_uninstalled_game_leaves_the_cache(self):
+        path_cache._write_path_cache({"1": "/path/to/game", "2": "/path/to/second"})
+        path_cache.add_to_path_cache(FakeGame("2", "/path/to/second", is_installed=False))
+        assert path_cache.get_path_cache() == {"1": "/path/to/game"}
+
+    def test_uninstalled_game_is_not_missing(self):
+        missing_games = path_cache.MissingGames()
+        missing_path = str(self.tmp_path / "removed")
+        missing_games._on_game_event(FakeGame("1", missing_path))
+        assert missing_games.missing_game_ids == {"1"}
+        missing_games._on_game_event(FakeGame("1", missing_path, is_installed=False))
+        assert missing_games.missing_game_ids == set()
+
+    def test_full_check_skips_uninstalled_games(self):
+        path_cache._write_path_cache({"1": str(self.tmp_path / "removed"), "2": str(self.tmp_path / "gone")})
+        missing_games = path_cache.MissingGames()
+        missing_games.missing_game_ids = {"2"}
+        with patch.object(path_cache, "get_games", return_value=[{"id": 1}]):
+            assert missing_games._update_missing_games()
+        assert missing_games.missing_game_ids == {"1"}

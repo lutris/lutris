@@ -1,4 +1,6 @@
 import os
+from configparser import ConfigParser
+from configparser import Error as ConfigParserError
 from gettext import gettext as _
 from typing import Any
 
@@ -7,6 +9,7 @@ from lutris.config import LutrisConfig
 from lutris.exceptions import MissingExecutableError
 from lutris.runners.runner import Runner
 from lutris.util import system
+from lutris.util.log import logger
 from lutris.util.strings import split_arguments
 
 _supported_scale_factors = {
@@ -541,8 +544,9 @@ class scummvm(Runner):
         args = self.game_config.get("args") or ""
         for arg in split_arguments(args):
             command.append(arg)
-        if self.game_config.get("game_id"):
-            command.append(self.game_config.get("game_id"))
+        game_id = self.get_game_id()
+        if game_id:
+            command.append(game_id)
         output = {"command": command}
 
         extra_libs = self.get_extra_libs()
@@ -550,6 +554,45 @@ class scummvm(Runner):
             output["ld_library_path"] = os.pathsep.join(extra_libs)
 
         return output
+
+    def get_game_id(self) -> str | None:
+        """Return the game ID or target to launch. A game ID that more than one engine
+        has, like 'atlantis', needs its engine, as in 'scumm:atlantis'; unless the
+        configuration has a target of that name, the engine is found by detecting the
+        game in its path."""
+        game_id = self.game_config.get("game_id")
+        if not game_id or ":" in game_id or not self.game_path or self.is_usable_target(game_id):
+            return game_id
+        run_data = self.get_run_data()
+        output = system.execute(
+            run_data["command"] + ["--detect", "--path=%s" % self.game_path], env=run_data["env"], timeout=30
+        )
+        for line in output.splitlines():
+            detected_id = line.split(" ", 1)[0]
+            if detected_id.partition(":")[2] == game_id:
+                return detected_id
+        logger.warning("ScummVM didn't detect '%s' in %s", game_id, self.game_path)
+        return game_id
+
+    def is_usable_target(self, target: str) -> bool:
+        """True if the ScummVM configuration the game uses has this target, complete
+        with its engine ID."""
+        from lutris.services.scummvm import SCUMMVM_CONFIG_FILE
+
+        config_path = SCUMMVM_CONFIG_FILE
+        arguments = split_arguments(self.game_config.get("args") or "")
+        for index, argument in enumerate(arguments):
+            if argument == "-c" and index + 1 < len(arguments):
+                config_path = arguments[index + 1]
+            elif argument.startswith("--config="):
+                config_path = argument.partition("=")[2]
+        config = ConfigParser(interpolation=None, strict=False)
+        try:
+            config.read(config_path, encoding="utf-8")
+        except (OSError, ConfigParserError):
+            logger.exception("Unable to read the ScummVM configuration %s", config_path)
+            return False
+        return config.has_option(target, "engineid")
 
     def get_game_list(self) -> list[list[str]]:
         """Return the entire list of games supported by ScummVM."""

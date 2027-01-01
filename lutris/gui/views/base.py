@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from gi.repository import Gdk, GObject, Gtk
 
@@ -6,10 +6,17 @@ from lutris.database.games import get_game_for_service
 from lutris.database.services import ServiceGameCollection
 from lutris.game import GAME_START, GAME_STARTED, GAME_STOPPED, Game
 from lutris.game_actions import GameActions, get_game_actions
+from lutris.gui.views.game_item import GameItem
 from lutris.gui.widgets import EMPTY_NOTIFICATION_REGISTRATION
 from lutris.gui.widgets.contextual_menu import ContextualMenu
+from lutris.gui.widgets.game_cover import GameCoverWidget
 from lutris.gui.widgets.utils import get_application
 from lutris.util.log import logger
+
+# What a view's create_cell() returns: the cell widget, the cover in it, and the label
+# for the game's name, if it has one.
+CoverCell = tuple[Gtk.Widget, GameCoverWidget, Gtk.Label | None]
+CreateCellFunction = Callable[[], CoverCell]
 
 
 class GameView:
@@ -25,14 +32,14 @@ class GameView:
         "game-activated": (GObject.SIGNAL_RUN_FIRST, None, (str,)),
     }
 
-    # Subclasses that paint platform/missing badges override this; the list
-    # view leaves it False because badges only make sense at cover sizes.
-    show_badges = False
+    # Whether covers show platform badges, when badges are shown at all; the list view
+    # has a platform column instead.
+    shows_platform_badges = True
 
-    if TYPE_CHECKING:
-        # Implemented by each concrete view; declared here so on_game_start
-        # can call it via the mixin.
-        def set_launching(self, game_id: str, launching: bool) -> None: ...
+    # The covers in bound cells, so the badges and launch-bounce animation can be
+    # applied to them in place.
+    _bound_covers: set[GameCoverWidget]
+    _launching_game_ids: set[str]
 
     def __init__(self):
         self.game_store = None
@@ -41,6 +48,125 @@ class GameView:
         self.game_start_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.game_started_registration = EMPTY_NOTIFICATION_REGISTRATION
         self.game_stopped_registration = EMPTY_NOTIFICATION_REGISTRATION
+        self._bound_covers = set()
+        self._launching_game_ids = set()
+        self._show_badges = False
+
+    @property
+    def show_badges(self) -> bool:
+        return self._show_badges
+
+    @show_badges.setter
+    def show_badges(self, value: bool) -> None:
+        self._show_badges = bool(value)
+        for cover in self._bound_covers:
+            self._update_cover(cover)
+
+    def make_cover_factory(self, create_cell: CreateCellFunction) -> Gtk.SignalListItemFactory:
+        """Make a factory for cells showing a game's cover; create_cell() builds a cell's
+        widgets, and returns the cell, its GameCoverWidget and its name label, or None
+        if it has no label."""
+        factory = Gtk.SignalListItemFactory()
+
+        def on_setup(_factory: Gtk.SignalListItemFactory, list_item: Gtk.ListItem) -> None:
+            cell, cover, label = create_cell()
+            list_item.set_child(cell)
+            list_item._cover = cover  # type: ignore[attr-defined]
+            list_item._label = label  # type: ignore[attr-defined]
+
+        def on_bind(_factory: Gtk.SignalListItemFactory, list_item: Gtk.ListItem) -> None:
+            item = list_item.get_item()
+            assert isinstance(item, GameItem)
+            # Stash the bound item on the cell as well as the cover, so right-click
+            # can map pick() to a row from any descendant of the cell.
+            list_item.get_child()._bound_item = item  # type: ignore[union-attr]
+            self._bind_cover(list_item._cover, list_item._label, item)  # type: ignore[attr-defined]
+
+        def on_unbind(_factory: Gtk.SignalListItemFactory, list_item: Gtk.ListItem) -> None:
+            self._unbind_cover(list_item._cover)  # type: ignore[attr-defined]
+            list_item.get_child()._bound_item = None  # type: ignore[union-attr]
+
+        factory.connect("setup", on_setup)
+        factory.connect("bind", on_bind)
+        factory.connect("unbind", on_unbind)
+        return factory
+
+    def _bind_cover(self, cover: GameCoverWidget, label: Gtk.Label | None, item: GameItem) -> None:
+        """Show the item in the cover of a cell being bound, and its name in the label
+        if there is one, and keep showing them as it changes, since a GameItem that
+        changes is not bound to its cell again."""
+        self._bound_covers.add(cover)
+
+        # Size tracks the current service_media rather than being baked into the
+        # factory, so zoom changes take effect on the next bind.
+        width, height = self.game_store.service_media.size
+        cover.set_expected_size(width, height)
+
+        def update() -> None:
+            self._update_cover(cover)
+            if label:
+                label.set_label(item.name)
+
+        handler_id = item.connect("notify", lambda *_args: update())
+        cover._bound_item = item  # type: ignore[attr-defined]
+        cover._handler_id = handler_id  # type: ignore[attr-defined]
+        update()
+
+    def _unbind_cover(self, cover: GameCoverWidget) -> None:
+        item = cover._bound_item  # type: ignore[attr-defined]
+        handler_id = cover._handler_id  # type: ignore[attr-defined]
+        cover._bound_item = None  # type: ignore[attr-defined]
+        cover._handler_id = None  # type: ignore[attr-defined]
+
+        self._bound_covers.discard(cover)
+        if item and handler_id:
+            item.disconnect(handler_id)
+        self._apply_launching_to_cover(cover, False)
+
+    def _update_cover(self, cover: GameCoverWidget) -> None:
+        item = getattr(cover, "_bound_item", None)
+        if item is None:
+            return
+        cover.set_data(
+            game_id=item.id,
+            service=self.service,
+            media_paths=item.media_paths or [],
+            platform=item.platform,
+            is_installed=item.installed,
+            show_platform_badges=self._show_badges and self.shows_platform_badges,
+            show_missing_badge=self._show_badges,
+        )
+        # Re-apply the launching CSS class if this game is mid-bounce and scrolled
+        # back into view.
+        self._apply_launching_to_cover(cover, self.is_launching(item.id))
+
+    # on_game_start() calls set_launching(), which toggles the "launching" CSS class on
+    # the game's bound covers; CSS keyframes do the bounce itself.
+
+    @staticmethod
+    def _apply_launching_to_cover(cover: GameCoverWidget, launching: bool) -> None:
+        if launching:
+            cover.add_css_class("launching")
+        else:
+            cover.remove_css_class("launching")
+
+    def _apply_launching_for_game(self, game_id: str, launching: bool) -> None:
+        for cover in self._bound_covers:
+            item = getattr(cover, "_bound_item", None)
+            if item is not None and item.id == game_id:
+                self._apply_launching_to_cover(cover, launching)
+
+    def is_launching(self, game_id: str) -> bool:
+        return game_id in self._launching_game_ids
+
+    def set_launching(self, game_id: str, launching: bool) -> None:
+        if launching:
+            if game_id not in self._launching_game_ids:
+                self._launching_game_ids.add(game_id)
+                self._apply_launching_for_game(game_id, True)
+        elif game_id in self._launching_game_ids:
+            self._launching_game_ids.discard(game_id)
+            self._apply_launching_for_game(game_id, False)
 
     def connect_signals(self):
         """Signal handlers common to all views.
