@@ -9,7 +9,7 @@ from lutris.gui.config.updates_box import UpdateButtonBox
 from lutris.gui.dialogs import ClientLoginDialog, QuestionDialog
 from lutris.gui.widgets import EMPTY_NOTIFICATION_REGISTRATION
 from lutris.services.lutris import sync_media
-from lutris.util.jobs import AsyncCall
+from lutris.util.jobs import AsyncCall, schedule_at_idle
 from lutris.util.library_sync import (
     LOCAL_LIBRARY_SYNCED,
     LOCAL_LIBRARY_SYNCING,
@@ -195,17 +195,28 @@ class AccountsBox(BaseConfigBox):
             settings.write_setting(STEAM_ACCOUNT_SETTING, steamid64)
 
     def on_sync_state_set(self, switch, state):
-        if not settings.read_setting("last_library_sync_at"):
-            sync_warn_dialog = QuestionDialog(
-                {
-                    "title": _("Synchronize library?"),
-                    "question": _("Enable library sync and run a full sync with lutris.net?"),
-                }
-            )
-            if sync_warn_dialog.result == Gtk.ResponseType.YES:
-                AsyncCall(LibrarySyncer().sync_local_library, None)
-            else:
-                return
-
+        if state and not settings.read_setting("last_library_sync_at"):
+            # GtkSwitch emits state-set while animating, and a modal dialog run from
+            # there stalls GTK's frame clock and freezes Lutris; ask once it's done.
+            # Returning True leaves the switch off until then.
+            schedule_at_idle(self._confirm_first_sync, switch)
+            return True
         self.on_setting_change(switch, state, "library_sync_enabled")
         self.sync_frame.set_visible(state)
+        return False
+
+    def _confirm_first_sync(self, switch):
+        sync_warn_dialog = QuestionDialog(
+            {
+                "title": _("Synchronize library?"),
+                "question": _("Enable library sync and run a full sync with lutris.net?"),
+                "parent": self.get_root(),
+            }
+        )
+        if sync_warn_dialog.result == Gtk.ResponseType.YES:
+            self.on_setting_change(switch, True, "library_sync_enabled")
+            self.sync_frame.set_visible(True)
+            switch.set_state(True)
+            AsyncCall(LibrarySyncer().sync_local_library, None)
+        else:
+            switch.set_active(False)
