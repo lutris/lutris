@@ -21,6 +21,7 @@ class azahar(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "label": _("The game data, commonly called a ROM image."),
             "type": "file",
         },

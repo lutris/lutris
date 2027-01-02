@@ -22,6 +22,7 @@ class hatari(Runner):
     game_options = [
         {
             "option": "disk-a",
+            "required": True,
             "type": "file",
             "label": _("Floppy Disk A"),
             "help": _(

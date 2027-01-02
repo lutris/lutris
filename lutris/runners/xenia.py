@@ -25,6 +25,7 @@ class xenia(wine):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("Game file"),
             "help": _("Path to .xex or .iso file"),

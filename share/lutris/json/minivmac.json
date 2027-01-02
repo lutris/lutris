@@ -8,6 +8,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "Mac HDD",
             "help": "Macintosh Hard Disk/Floppy Disk"

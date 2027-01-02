@@ -10,6 +10,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "ROM file",
             "help": "The game data, commonly called a ROM image."

@@ -18,6 +18,7 @@ class shadps4(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "directory",
             "label": _("Game folder"),
             "help": _("Path to the game folder (e.g., CUSA00001)"),

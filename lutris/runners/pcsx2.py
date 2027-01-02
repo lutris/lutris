@@ -18,6 +18,7 @@ class pcsx2(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("ISO file"),
         }

@@ -15,6 +15,7 @@ class xemu(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "file",
             "label": _("ISO file"),
             "help": _("DVD image in iso format"),

@@ -22,6 +22,7 @@ class web(Runner):
     game_options = [
         {
             "option": "main_file",
+            "required": True,
             "type": "string",
             "label": _("Full URL or HTML file path"),
             "help": _("The full address of the game's web page or path to a HTML file."),

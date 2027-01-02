@@ -309,6 +309,7 @@ class wine(Runner):
     game_options = [
         {
             "option": "exe",
+            "required": True,
             "type": "file",
             "label": _("Executable"),
             "help": _("The game's main EXE file"),

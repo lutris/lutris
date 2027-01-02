@@ -8,6 +8,7 @@
     "game_options": [
         {
             "option": "story",
+            "required": true,
             "type": "file",
             "label": "Story file",
             "help": "The Z-Machine game file.\nUsally ends in .z*, with * being a number from 1 to 6 matching the Z-machine version the game was written for."

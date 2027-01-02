@@ -10,6 +10,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "Basilisk II",
             "help": "Basilisk II pref/config file"

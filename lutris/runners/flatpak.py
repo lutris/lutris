@@ -29,6 +29,7 @@ class flatpak(Runner):
     game_options = [
         {
             "option": "appid",
+            "required": True,
             "type": "string",
             "label": _("Application ID"),
             "help": _("The application's unique three-part identifier (tld.domain.app)."),

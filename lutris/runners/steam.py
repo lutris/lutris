@@ -110,6 +110,7 @@ class steam(Runner):
     game_options = [
         {
             "option": "appid",
+            "required": True,
             "label": _("Application ID"),
             "type": "string",
             "help": _(

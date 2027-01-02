@@ -10,6 +10,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "Config file",
             "help": "86Box's Configuration file"

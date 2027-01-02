@@ -8,6 +8,7 @@
     "game_options": [
         {
             "option": "main_file",
+            "required": true,
             "type": "file",
             "label": "Rom file",
             "help": "The ZX Spectrum Rom in .sna/.z80/.tap/.tzx format to load"
