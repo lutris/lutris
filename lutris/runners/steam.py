@@ -8,7 +8,7 @@ from gettext import gettext as _
 from typing import Optional
 
 from lutris.config import LutrisConfig
-from lutris.exceptions import MissingGameExecutableError, UnavailableRunnerError
+from lutris.exceptions import GameConfigError, MissingGameExecutableError, UnavailableRunnerError
 from lutris.monitored_command import MonitoredCommand
 from lutris.runners import NonInstallableRunnerError
 from lutris.runners.runner import Runner, kill_processes
@@ -234,7 +234,12 @@ class steam(Runner):
 
     @property
     def appid(self):
-        return self.game_config.get("appid") or ""
+        """The Steam ID from the game's config; if that has none, the ID of the Steam library entry
+        the game was added from."""
+        appid = self.game_config.get("appid")
+        if not appid and self.game_data.get("service") in ("steam", "steamfamily"):
+            appid = self.game_data.get("service_id")
+        return appid or ""
 
     @property
     def game_path(self):
@@ -362,6 +367,8 @@ class steam(Runner):
             command = [binary_path]
         else:
             # Start through steam
+            if not self.appid:
+                raise GameConfigError(_("This game has no Steam application ID. Set it in the game's configuration."))
             if linux.LINUX_SYSTEM.is_flatpak():
                 if game_args:
                     steam_uri = "steam://run/%s//%s/" % (self.appid, game_args)

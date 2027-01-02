@@ -226,11 +226,17 @@ class SteamService(BaseService):
             if steam_game.config is None:
                 logger.warning("Steam game %s has no config", db_game["id"])
                 continue
-            try:
-                appid = steam_game.config.game_level["game"]["appid"]
-            except KeyError:
-                logger.warning("Steam game %s has no AppID", db_game["id"])
-                continue
+            appid = steam_game.config.game_level["game"].get("appid")
+            if not appid:
+                # The runner falls back to the service ID. Only rely on it if Steam has the game:
+                # without an AppID in the config, the entry may be for a copy outside of Steam.
+                appid = steam_game.runner.appid
+                if appid not in installed_appids:
+                    logger.warning("Steam game %s has no AppID", db_game["id"])
+                    continue
+                logger.info("Restoring the missing AppID %s of Steam game %s", appid, db_game["id"])
+                steam_game.config.raw_game_config["appid"] = appid
+                steam_game.config.save()
             if appid not in installed_appids:
                 try:
                     steam_game.uninstall()
