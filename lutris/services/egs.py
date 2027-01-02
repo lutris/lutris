@@ -11,7 +11,7 @@ from gi.repository import Gio
 
 from lutris import settings
 from lutris.config import LutrisConfig, write_game_config
-from lutris.database.games import add_game, get_game_by_field
+from lutris.database.games import add_game, get_game_by_field, get_games
 from lutris.database.services import ServiceGameCollection
 from lutris.game import Game
 from lutris.gui.widgets.utils import Image, paste_overlay, thumbnail_image
@@ -426,9 +426,8 @@ class EpicGamesStoreService(OnlineService):
             egs_games.append(egs_game)
         return egs_games
 
-    def install_from_egs(self, egs_game: dict[str, Any], manifest: dict[str, Any]) -> Optional[str]:
+    def install_from_egs(self, egs_game: dict[str, Any], app_name: str) -> Optional[str]:
         """Create a new Lutris game based on an existing EGS install"""
-        app_name = manifest["AppName"]
         logger.debug("Installing EGS game %s", app_name)
         service_game = ServiceGameCollection.get_game("egs", app_name)
         if not service_game:
@@ -461,10 +460,26 @@ class EpicGamesStoreService(OnlineService):
         )
         return slug
 
+    @staticmethod
+    def update_config_for_new_launcher(game: Game, new_launcher_exe: str) -> None:
+        """Fix the config of a game that was set up before Epic replaced its launcher in the prefix"""
+        if not game.config:
+            return
+        game_config = game.config.game_level["game"]
+        old_config = dict(game_config)
+        if os.path.basename(game_config.get("exe") or "") == "EpicGamesLauncher.exe":
+            game_config["exe"] = new_launcher_exe
+        if game_config.get("args"):
+            game_config["args"] = game_config["args"].replace("-com.epicgames.launcher://", "com.epicgames.launcher://")
+        if game_config != old_config:
+            logger.info("Updating the config of %s for the new EGS launcher", game.name)
+            # This fires GAME_UPDATED to refresh the path cache; its handlers run on the main thread
+            game.save()
+
     def add_installed_games(self) -> None:
-        """Scan an existing EGS install for games"""
+        """Scan an existing EGS install for games, and update the games set up before Epic replaced its launcher"""
         egs_game = get_game_by_field("epic-games-store", "slug")
-        if not egs_game:
+        if not egs_game or not egs_game.get("installed"):
             logger.error("EGS is not installed in Lutris")
             return
 
@@ -473,24 +488,23 @@ class EpicGamesStoreService(OnlineService):
             logger.error("EGS install has no directory; cannot scan for games.")
             return
 
-        # Find the Wine prefix root: look for "drive_c" in the path
-        assert isinstance(egs_directory, str)
-        drive_c_index = egs_directory.find("drive_c")
-        if drive_c_index == -1:
-            logger.error(
-                "Could not determine Wine prefix from EGS directory '%s' (expected 'drive_c' in path).",
-                egs_directory,
-            )
-            return
-        egs_prefix = egs_directory[:drive_c_index].rstrip("/\\")
+        # The directory is the prefix itself, or a path below its drive_c
+        egs_prefix = egs_directory.split("drive_c")[0]
         logger.info("EGS detected in %s", egs_prefix)
         if not system.path_exists(os.path.join(egs_prefix, "drive_c")):
             logger.error("Invalid install of EGS at %s", egs_prefix)
             return
         egs_launcher = EGSLauncher(egs_prefix)
+        new_launcher_exe = egs_launcher.get_new_launcher_exe()
+        if new_launcher_exe:
+            application = Gio.Application.get_default()
+            for db_game in get_games(filters={"directory": egs_directory}):
+                # The UI replaces its game with the saved one, so save the running game if there is one
+                game = application.get_game_by_id(db_game["id"]) if application else Game(db_game["id"])  # type: ignore[attr-defined]
+                self.update_config_for_new_launcher(game, new_launcher_exe)
         installed_slugs = []
-        for manifest in egs_launcher.iter_manifests():
-            slug = self.install_from_egs(egs_game, manifest)
+        for app_name in egs_launcher.iter_installed_app_names():
+            slug = self.install_from_egs(egs_game, app_name)
             if slug:
                 installed_slugs.append(slug)
         sync_media(installed_slugs)
@@ -576,4 +590,5 @@ class EpicGamesStoreService(OnlineService):
             app_id = f"{namespace}%3A{catalog_item_id}%3A{app_name}"
         else:
             app_id = app_name
-        return f"-opengl -SkipBuildPatchPrereq -com.epicgames.launcher://apps/{app_id}?action={action}"
+        # No dash before the link: the new launcher (com.epicgames.eglv2) would ignore it
+        return f"-opengl -SkipBuildPatchPrereq com.epicgames.launcher://apps/{app_id}?action={action}"

@@ -9,6 +9,7 @@ import requests
 from lutris import settings
 from lutris.config import LutrisConfig, write_game_config
 from lutris.database import games, schema
+from lutris.game import Game
 from lutris.services.egs import EGSGame, EpicGamesStoreService
 from lutris.util.egs.egs_launcher import EGSLauncher
 
@@ -33,8 +34,9 @@ class TestImportInstalledEGSGames(TestCase):
             name="Epic Games Store",
             slug="epic-games-store",
             runner="wine",
-            directory=str(self.prefix / "drive_c" / "Epic Games"),
+            directory=str(self.prefix),
             configpath=configpath,
+            installed=1,
         )
 
     def test_empty_parent_base_game_is_imported_once_and_dlc_is_not_imported(self):
@@ -71,6 +73,60 @@ class TestImportInstalledEGSGames(TestCase):
                     config["game"]["args"],
                 )
 
+    def test_nothing_is_imported_when_the_launcher_is_uninstalled(self):
+        """Uninstalling the EGS entry keeps its directory, but not its runner and config"""
+        egs_game = games.get_game_by_field("epic-games-store", "slug")
+        games.add_or_update(id=egs_game["id"], installed=0, runner="")
+        EGSGame.new_from_api({"appName": "game", "title": "Game", "namespace": "n", "catalogItemId": "i"}).save()
+        manifest = {"AppName": "game", "MainGameAppName": ""}
+        (self.manifests_path / "game.item").write_text(json.dumps(manifest), encoding="utf-8")
+
+        with patch("lutris.services.egs.sync_media"):
+            EpicGamesStoreService().add_installed_games()
+
+        self.assertEqual(games.get_games(filters={"service": "egs"}), [])
+
+    def test_existing_games_are_updated_for_the_new_launcher(self):
+        egs_game = Game(games.get_game_by_field("epic-games-store", "slug")["id"])
+        old_link = "-opengl -com.epicgames.launcher://apps/game?action=launch"
+        new_link = "-opengl com.epicgames.launcher://apps/game?action=launch"
+        configpaths = {"store": egs_game.game_config_id}
+        for name, directory, game_config in (
+            ("game", self.prefix, {"exe": "EpicGamesLauncher.exe", "args": old_link}),
+            ("own-exe", self.prefix, {"exe": "drive_c/game.exe", "args": "-windowed"}),
+            ("other-prefix", self.directory / "other", {"exe": "EpicGamesLauncher.exe", "args": old_link}),
+        ):
+            configpaths[name] = write_game_config(name, {"game": game_config, "wine": {"version": "x"}})
+            # Without a service, like a duplicated game
+            games.add_game(
+                name=name, runner="wine", directory=str(directory), configpath=configpaths[name], installed=1
+            )
+
+        new_exe = self.prefix / "drive_c/users/steamuser" / EGSLauncher.new_launcher_path
+        new_exe.parent.mkdir(parents=True)
+        new_exe.touch()
+        # The old executable can be left behind
+        (self.prefix / "EpicGamesLauncher.exe").touch()
+
+        # The launcher is running
+        application = MagicMock()
+        application.get_game_by_id.side_effect = lambda game_id: egs_game if game_id == egs_game.id else Game(game_id)
+        with (
+            patch("lutris.services.egs.sync_media"),
+            patch("lutris.services.egs.Gio.Application.get_default", return_value=application),
+            patch("lutris.game.GAME_UPDATED") as game_updated,
+        ):
+            EpicGamesStoreService().add_installed_games()
+
+        updated_games = [call.args[0] for call in game_updated.fire.mock_calls]
+        self.assertCountEqual([game.name for game in updated_games], ["Epic Games Store", "game"])
+        self.assertTrue(any(game is egs_game for game in updated_games))
+        configs = {name: LutrisConfig(game_config_id=path).game_level for name, path in configpaths.items()}
+        self.assertEqual(configs["store"]["game"]["exe"], str(new_exe))
+        self.assertEqual(configs["game"]["game"], {"exe": str(new_exe), "args": new_link})
+        self.assertEqual(configs["game"]["wine"], {"version": "x"})
+        self.assertEqual(configs["own-exe"]["game"], {"exe": "drive_c/game.exe", "args": "-windowed"})
+
 
 class TestEGSLibraryDetails(TestCase):
     def test_empty_compatible_apps_is_not_an_editor_resource(self):
@@ -97,3 +153,8 @@ class TestEGSLibraryDetails(TestCase):
         service.session.get.assert_called_once()
         url = requests.Request("GET", "https://example.com", params=service.session.get.call_args.kwargs["params"])
         self.assertIn("id=game&id=dlc", url.prepare().url)
+
+    def test_link_has_no_leading_dash(self):
+        """The new launcher ignores -com.epicgames.launcher://"""
+        args = EpicGamesStoreService.get_launch_arguments("game")
+        self.assertEqual(args.split()[-1], "com.epicgames.launcher://apps/game?action=launch")
