@@ -33,6 +33,17 @@ if typing.TYPE_CHECKING:
 ### GOG Api limits requests to 50 comma-separated ids: https://gogapidocs.readthedocs.io/en/latest/galaxy.html#get--products
 MAX_PRODUCT_IDS_PER_REQUEST = 50
 
+# GOG's own codes for the language of some installers and patches, where they differ from the locale's
+GOG_INSTALLER_LANGUAGES = {
+    "bg": "bl",
+    "cs": "cz",
+    "ja": "jp",
+    "nb": "no",
+    "pt_BR": "br",
+    "zh_CN": "cn",
+    "zh_SG": "cn",
+}
+
 
 class GogSmallBanner(ServiceMedia):
     """Small size game logo"""
@@ -514,11 +525,13 @@ class GOGService(OnlineService):
 
     def determine_language_installer(self, gog_installers: list[dict], default_language: str = "en") -> str:
         """Return locale language string if available in gog_installers"""
-        language = i18n.get_lang()
-        gog_installers = [installer for installer in gog_installers if installer["language"] == language]
-        if not gog_installers:
-            language = default_language
-        return language
+        user_locale = i18n.get_user_locale() or ""
+        language = user_locale[:2]
+        gog_language = GOG_INSTALLER_LANGUAGES.get(user_locale) or GOG_INSTALLER_LANGUAGES.get(language, language)
+        for candidate in (gog_language, language):
+            if any(installer["language"] == candidate for installer in gog_installers):
+                return candidate
+        return default_language
 
     def query_download_links(self, download: dict[str, list[dict]]) -> list[dict]:
         """Convert files from the GOG API to a format compatible with lutris installers"""

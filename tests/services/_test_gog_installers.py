@@ -93,3 +93,39 @@ class TestUsesDosbox(unittest.TestCase):
     def test_failure_means_no(self):
         with self.assertLogs("lutris.util.log", "ERROR"):
             self.assertFalse(self.check(HTTPError("Unable to connect")))
+
+
+class TestInstallerLanguage(unittest.TestCase):
+    """The offline installer is chosen by the user's locale."""
+
+    def get_language(self, user_locale, *languages):
+        downloads = {"installers": [{"os": "windows", "language": language} for language in languages]}
+        with patch("lutris.services.gog.i18n.get_user_locale", return_value=user_locale):
+            installers = GOGService().get_installers(downloads, "wine")
+        return [installer["language"] for installer in installers]
+
+    def test_gog_language_codes(self):
+        codes = {
+            "bg_BG": "bl",
+            "cs_CZ": "cz",
+            "ja_JP": "jp",
+            "nb_NO": "no",
+            "pt_BR": "br",
+            "zh_CN": "cn",
+            "zh_SG": "cn",
+        }
+        for user_locale, code in codes.items():
+            with self.subTest(user_locale=user_locale):
+                self.assertEqual(self.get_language(user_locale, "en", "pt", "zh", code), [code])
+
+    def test_falls_back_to_the_plain_language_code(self):
+        self.assertEqual(self.get_language("pt_BR", "en", "pt"), ["pt"])
+
+    def test_other_regions_keep_the_plain_language_code(self):
+        self.assertEqual(self.get_language("pt_PT", "br", "en", "pt"), ["pt"])
+        self.assertEqual(self.get_language("zh_TW", "cn", "en", "zh"), ["zh"])
+
+    def test_falls_back_to_english(self):
+        for user_locale in ("ja_JP", None):
+            with self.subTest(user_locale=user_locale):
+                self.assertEqual(self.get_language(user_locale, "de", "en"), ["en"])
