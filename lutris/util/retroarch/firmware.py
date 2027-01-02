@@ -21,7 +21,8 @@ def scan_firmware_directory(target_directory: str):
 def get_firmware(target_firmware_name: str, target_firmware_checksum: str, runner_system_path: str):
     """Given a target firmware's name and checksum and the target runner's system directory, searches the
     user's BIOS cache for a firmware matching the checksum and places it under the provided system directory
-    and name"""
+    and name. The name can include subfolders, which are created; a name with '..' parts or leading
+    outside the system directory is ignored."""
 
     if not system.path_exists(FIRMWARE_CACHE_PATH):
         logger.error(f"Firmware {FIRMWARE_CACHE_PATH} not found.")
@@ -33,9 +34,11 @@ def get_firmware(target_firmware_name: str, target_firmware_checksum: str, runne
     for cached_firmware_record in bios_cache:
         # The checksum of the installed firmware we're looking at matches our target
         if cached_firmware_record.get("md5_hash") == target_firmware_checksum:
-            system.create_folder(runner_system_path)
-            shutil.copyfile(
-                cached_firmware_record["name"],
-                os.path.join(runner_system_path, target_firmware_name),
-            )
+            firmware_path = os.path.join(runner_system_path, target_firmware_name)
+            # ".." after a symlinked folder passes path_contains but leads elsewhere
+            if ".." in target_firmware_name.split("/") or not system.path_contains(runner_system_path, firmware_path):
+                logger.error(f"Not copying firmware {target_firmware_name}: invalid path for {runner_system_path}")
+                return
+            system.create_folder(os.path.dirname(firmware_path))
+            shutil.copyfile(cached_firmware_record["name"], firmware_path)
             logger.info(f"Firmware {target_firmware_name} found and copied to {runner_system_path}")
