@@ -141,6 +141,53 @@ class TestStringUtils(TestCase):
         expected = 'foo <a href="https://mega.nz/file/abc#key~1">https://mega.nz/file/abc#key~1</a> bar'
         self.assertEqual(strings.gtk_safe_urls(text), expected)
 
+    @staticmethod
+    def _link(url):
+        escaped = strings.gtk_safe(url)
+        return f'<a href="{escaped}">{escaped}</a>'
+
+    def test_gtk_safe_urls_keeps_every_url_character(self):
+        # RFC 3986 section 2: unreserved and reserved characters, plus "%" for percent-encoding
+        for char in "ABCXYZabcxyz0189-._~:/?#[]@!$&'()*+,;=%":
+            with self.subTest(char=char):
+                url = f"http://a.com/x{char}y"
+                self.assertEqual(strings.gtk_safe_urls(url), self._link(url))
+
+    def test_gtk_safe_urls_ends_link_at_non_url_characters(self):
+        # None of these may appear unencoded in a URL, so the link stops before them
+        for char in ' \t\n<>"^\\`{|}é':
+            with self.subTest(char=char):
+                text = f"http://a.com/x{char}y"
+                self.assertEqual(
+                    strings.gtk_safe_urls(text), self._link("http://a.com/x") + strings.gtk_safe(f"{char}y")
+                )
+
+    def test_gtk_safe_urls_with_html_in_text(self):
+        # Some installer descriptions contain HTML links; the tags must not end up in the URL
+        url = "https://outstar.itch.io/lootkeeper"
+        self.assertEqual(
+            strings.gtk_safe_urls(f'<a href="{url}">{url}</a>'),
+            f"&lt;a href=&quot;{self._link(url)}&quot;&gt;{self._link(url)}&lt;/a&gt;",
+        )
+        url = "http://www.fullyramblomatic.com/6days/"
+        self.assertEqual(
+            strings.gtk_safe_urls(f"<a href={url}>fullyramblomatic.com</a>"),
+            f"&lt;a href={self._link(url)}&gt;fullyramblomatic.com&lt;/a&gt;",
+        )
+        self.assertEqual(strings.gtk_safe_urls("<http://lutris.net>"), f"&lt;{self._link('http://lutris.net')}&gt;")
+
+    def test_gtk_safe_urls_escapes_markup(self):
+        self.assertEqual(
+            strings.gtk_safe_urls("<b>x</b> http://a.com/?a=1&b=2"),
+            '&lt;b&gt;x&lt;/b&gt; <a href="http://a.com/?a=1&amp;b=2">http://a.com/?a=1&amp;b=2</a>',
+        )
+
+    def test_gtk_safe_urls_links_only_http_and_https(self):
+        self.assertEqual(strings.gtk_safe_urls("https://a.com"), self._link("https://a.com"))
+        for text in ("ftp://a.com", "www.a.com", "file:///home/a"):
+            with self.subTest(text=text):
+                self.assertEqual(strings.gtk_safe_urls(text), text)
+
     def test_is_valid_pango_markup(self):
         for text in (
             "",
