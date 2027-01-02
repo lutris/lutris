@@ -544,7 +544,7 @@ class libretro(Runner):
                 else:
                     logger.warning("%s '%s' not found!", optional_prefix, firmware_filename)
                     if firmware_checksum:
-                        get_firmware(firmware_name, firmware_checksum, system_path)
+                        get_firmware(firmware_filename, firmware_checksum, system_path)
 
     def get_runner_parameters(self):
         parameters = []

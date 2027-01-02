@@ -128,6 +128,48 @@ class TestLibretroCoreInfo(unittest.TestCase):
 
         self.assertEqual((system_dir / "firmware.bin").read_bytes(), b"test")
 
+    def prelaunch_with_firmware(self, firmware_path):
+        bios = Path(self.temp_dir.name) / "bios"
+        bios.mkdir()
+        (bios / "source.bin").write_bytes(b"test")
+        info = Path(self.retroarch_dir) / "info" / "test_libretro.info"
+        info.parent.mkdir()
+        info.write_text(
+            'firmware_count = "1"\n'
+            f'firmware0_path = "{firmware_path}"\n'
+            'notes = "(!) firmware.bin (md5): 098f6bcd4621d373cade4e832627b4f6"\n'
+        )
+        with (
+            patch.object(libretro_module, "LutrisConfig") as lutris_config,
+            patch("lutris.util.retroarch.firmware.FIRMWARE_CACHE_PATH", os.path.join(self.temp_dir.name, "bios.json")),
+        ):
+            lutris_config.return_value.raw_system_config = {"bios_path": str(bios)}
+            self.prelaunch()
+
+    def test_prelaunch_installs_firmware_in_its_subfolder(self):
+        self.prelaunch_with_firmware("dc/firmware.bin")
+
+        system_dir = Path(self.config_dir) / "system"
+        self.assertEqual((system_dir / "dc" / "firmware.bin").read_bytes(), b"test")
+        self.assertFalse((system_dir / "firmware.bin").exists())
+
+    def test_prelaunch_keeps_firmware_inside_the_system_directory(self):
+        outside = Path(self.temp_dir.name) / "firmware.bin"
+        self.prelaunch_with_firmware(outside)
+
+        self.assertFalse(outside.exists())
+
+    def test_prelaunch_keeps_firmware_inside_with_a_symlinked_subfolder(self):
+        shared = Path(self.temp_dir.name) / "shared" / "dc"
+        shared.mkdir(parents=True)
+        system_dir = Path(self.config_dir) / "system"
+        system_dir.mkdir(parents=True)
+        (system_dir / "dc").symlink_to(shared)
+
+        self.prelaunch_with_firmware("dc/../firmware.bin")
+
+        self.assertFalse((shared.parent / "firmware.bin").exists())
+
     def prelaunch(self, runner_config=None):
         runner = libretro()
         runner.config = MagicMock(game_config={"core": "test"}, runner_config=runner_config or {})
