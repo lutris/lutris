@@ -2,6 +2,7 @@ import json
 import os
 import platform
 from datetime import datetime
+from urllib.parse import quote
 
 try:
     from webdav4.client import Client
@@ -18,8 +19,10 @@ from lutris.util.strings import human_size
 from lutris.util.wine.prefix import find_prefix
 
 DIR_CREATE_CACHE = []
-SAVE_TYPES = ["saves", "logs", "config", "screenshots"]
-SYNC_TYPES = ["saves", "config"]
+SAVE_TYPES = ["saves", "logs", "configs", "screenshots"]
+SYNC_TYPES = ["saves", "configs"]
+# Where a backup keeps the sections that are not in the game's base folder
+OUTSIDE_FOLDER = "outside_basedir"
 
 
 class SaveInfo:
@@ -168,10 +171,23 @@ def get_existing_saves(client, game_base_dir):
     for save_folder in base_dir_content:
         if save_folder["type"] != "directory":
             continue
+        remote_save_info = os.path.join(save_folder["name"], "saveinfo.json")
+        if not client.exists(remote_save_info):
+            logger.warning("Ignoring %s, its upload was not completed", save_folder["name"])
+            continue
         local_save_info = os.path.join(settings.CACHE_DIR, "%s.json" % os.path.basename(save_folder["name"]))
-        client.download_file(os.path.join(save_folder["name"], "saveinfo.json"), local_save_info)
+        client.download_file(remote_save_info, local_save_info)
         saves.append(local_save_info)
     return saves
+
+
+def get_backup_path(basedir, section, path):
+    """Return the folder of a section's files, relative to the root of the backup"""
+    relpath = os.path.relpath(path, basedir)
+    if relpath == os.pardir or relpath.startswith(os.pardir + os.sep):
+        # Each section gets its own folder, so files with the same name don't overwrite each other
+        return os.path.join(OUTSIDE_FOLDER, section)
+    return "" if relpath == os.curdir else relpath
 
 
 def upload_save(game, sections=None):
@@ -198,9 +214,10 @@ def upload_save(game, sections=None):
     #     print(save)
     #     os.remove(save)
     save_files = save_info.get_save_files()
+    sections = [section for section in sections if section in save_files]
     max_time = 0
     for section in sections:
-        for save_file in save_files[section].get("files", []):
+        for save_file in save_files[section]["files"]:
             if int(save_file["modified"]) > max_time:
                 max_time = int(save_file["modified"])
 
@@ -212,17 +229,24 @@ def upload_save(game, sections=None):
     save_info_path = os.path.join(settings.CACHE_DIR, save_info_name)
     with open(save_info_path, "w", encoding="utf-8") as save_info_file:
         json.dump(save_files, save_info_file, indent=2)
-    client.upload_file(save_info_path, os.path.join(save_dest_dir, save_info_name))
-    basepath = save_files["saves"]["path"]
-    if os.path.isfile(basepath):
-        basepath = os.path.dirname(basepath)
-    relpath = basepath[len(save_files["basedir"]) + 1 :]
-    create_dirs(client, os.path.join(save_dest_dir, relpath))
-    for save_file in save_files["saves"]["files"]:
-        upload_file_source = os.path.join(basepath, save_file["file"])
-        upload_file_dest = os.path.join(save_dest_dir, relpath, save_file["file"])
-        print(upload_file_source, ">", upload_file_dest)
-        client.upload_file(upload_file_source, upload_file_dest)
+    remote_save_info = os.path.join(save_dest_dir, save_info_name)
+    # The check trusts this list, so it must only exist while all the files are there
+    if client.exists(remote_save_info):
+        client.remove(remote_save_info)
+    for section in sections:
+        basepath = save_files[section]["path"]
+        if os.path.isfile(basepath):
+            basepath = os.path.dirname(basepath)
+        relpath = get_backup_path(save_files["basedir"], section, basepath)
+        for save_file in save_files[section]["files"]:
+            upload_file_source = os.path.join(basepath, save_file["file"])
+            # The client expects a URL path, where characters like # and % have to be escaped
+            upload_file_dest = os.path.join(save_dest_dir, quote(os.path.join(relpath, save_file["file"])))
+            print(upload_file_source, ">", upload_file_dest)
+            create_dirs(client, os.path.dirname(upload_file_dest))
+            # The file can be there already, from an interrupted upload or another section
+            client.upload_file(upload_file_source, upload_file_dest, overwrite=True)
+    client.upload_file(save_info_path, remote_save_info)
 
 
 def load_save_info(save_info_path):
