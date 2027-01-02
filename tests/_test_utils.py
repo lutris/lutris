@@ -188,6 +188,29 @@ class TestStringUtils(TestCase):
             with self.subTest(text=text):
                 self.assertEqual(strings.gtk_safe_urls(text), text)
 
+    def test_is_valid_pango_markup(self):
+        for text in (
+            "",
+            "foo bar",
+            "<b>foo</b> &amp; <i>bar</i>",
+            'foo <a href="https://lutris.net/?a=1&amp;b=2" title="Lutris">bar</a>',
+            "【foo】 <b>bar</b>",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(strings.is_valid_pango_markup(text))
+
+        for text in (
+            "foo & bar",
+            "【foo】【bar】【baz】【qux】 foo & bar",  # many more bytes than characters
+            "<b>foo",
+            'foo <a href="https://lutris.net>bar</a>',
+            '<a href="https://lutris.net/?a=1&b=2">foo</a>',
+            '<a target="_blank" href="https://lutris.net">foo</a>',
+            '<pref name="foo">bar</pref>',
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(strings.is_valid_pango_markup(text))
+
     def test_get_formatted_playtime(self):
         self.assertEqual(strings.get_formatted_playtime(None), strings.NO_PLAYTIME)
         self.assertEqual(strings.get_formatted_playtime(1.0), "1 hour")

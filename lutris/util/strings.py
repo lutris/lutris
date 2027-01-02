@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from gettext import gettext as _
 
-from gi.repository import GLib
+from gi.repository import GLib, Pango
 
 from lutris.util.log import logger
 
@@ -167,6 +167,10 @@ def gtk_safe_urls(text: str) -> str:
     return "".join(parts)
 
 
+# The link tags that Gtk.Label understands, with the only attributes it allows.
+GTK_LINK_TAG = re.compile(r"""<a(?:\s+(?:href|title|class)\s*=\s*(?:"[^"]*"|'[^']*'))+\s*/?>|</a\s*>""")
+
+
 def is_valid_pango_markup(text: str) -> bool:
     def destroy_func(_user_data: None) -> None:
         pass  # required by GLib, but we don't need this callback
@@ -184,7 +188,12 @@ def is_valid_pango_markup(text: str) -> bool:
         )
 
         markup = f"<markup>{text}</markup>"
-        context.parse(markup, len(markup))
+        context.parse(markup, len(markup.encode("utf-8")))
+        context.end_parse()
+
+        # GLib accepts any tag. Pango does not, but it can't be asked about links;
+        # Gtk.Label takes those out itself before Pango sees the text.
+        Pango.parse_markup(GTK_LINK_TAG.sub("", text), -1, "\0")
         return True
     except GLib.GError:  # type: ignore
         return False
