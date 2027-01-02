@@ -154,7 +154,7 @@ def gtk_safe_urls(text: str) -> str:
     if not text:
         return ""
 
-    parts = re.split(r"(http[s]?://(" r"?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\(\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+)", text)
+    parts = re.split(r"(http[s]?://(" r"?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\(\),#~]|(?:%[0-9a-fA-F][0-9a-fA-F]))+)", text)
 
     for index, part in enumerate(parts):
         if len(part) > 0:
