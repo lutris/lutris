@@ -9,6 +9,7 @@ from lutris.util.test_config import setup_test_environment
 
 setup_test_environment()
 
+from lutris.exceptions import GameConfigError  # noqa: E402  (must follow setup_test_environment)
 from lutris.runners import steam  # noqa: E402  (must follow setup_test_environment)
 
 
@@ -309,3 +310,48 @@ class CachedAppmanifestTest(TestCase):
                     AM.assert_called_once_with("/steamapps/appmanifest_440.acf")
                 get_am.assert_called_once()
                 self.assertIs(second, manifest)
+
+
+class PlayTest(TestCase):
+    """play() needs a Steam ID, from the game's config or else from the service the game came from."""
+
+    def play(self, appid=None, service="steam", service_id="2379780", is_flatpak=False, **options):
+        with make_runner(appid=appid) as runner:
+            runner.game_config.update(options)
+            runner.game_data = {"service": service, "service_id": service_id}
+            with (
+                patch.object(steam.steam, "get_command", return_value=["steam"]),
+                patch.object(steam.steam, "get_env", return_value={}),
+                patch.object(steam.linux.LINUX_SYSTEM, "is_flatpak", return_value=is_flatpak),
+            ):
+                return runner.play()["command"]
+
+    def test_missing_appid_falls_back_to_service_id(self):
+        for appid in (None, ""):
+            for service in ("steam", "steamfamily"):
+                with self.subTest(appid=appid, service=service):
+                    self.assertEqual(self.play(appid, service), ["steam", "steam://rungameid/2379780"])
+
+    def test_fallback_is_used_for_every_way_to_launch(self):
+        self.assertEqual(self.play(args="-windowed"), ["steam", "-applaunch", "2379780", "-windowed"])
+        self.assertEqual(self.play(is_flatpak=True), ["steam", "steam://rungameid/2379780"])
+        self.assertEqual(self.play(is_flatpak=True, args="-windowed"), ["steam", "steam://run/2379780//-windowed/"])
+
+    def test_explicit_appid_is_preferred(self):
+        self.assertEqual(self.play("440"), ["steam", "steam://rungameid/440"])
+
+    def test_no_steam_id_is_an_error(self):
+        for is_flatpak in (False, True):
+            for args in ("", "-windowed"):
+                with self.subTest(is_flatpak=is_flatpak, args=args):
+                    with self.assertRaises(GameConfigError):
+                        self.play(service=None, service_id=None, is_flatpak=is_flatpak, args=args)
+
+    def test_id_from_another_service_is_not_a_steam_id(self):
+        with self.assertRaises(GameConfigError):
+            self.play(service="gog", service_id="1207658924")
+
+    def test_drm_free_mode_needs_no_steam_id(self):
+        with patch.object(steam.system, "path_exists", return_value=True):
+            command = self.play(service=None, service_id=None, run_without_steam=True, steamless_binary="/games/game")
+        self.assertEqual(command, ["/games/game"])

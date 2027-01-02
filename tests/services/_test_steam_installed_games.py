@@ -356,3 +356,81 @@ class TestImportInstalledSteamGames(TestCase):
                 self.remove_steam_shortcut.assert_not_called()
                 games.delete_game(native_id)
                 games.delete_game(wine_id)
+
+    def add_steam_game_with_config(self, game_config, **fields):
+        """Add an installed Steam entry with this "game" section in its config"""
+        fields = {"service": "steam", "service_id": APPID, **fields}
+        return games.add_game(
+            name="Test Game",
+            slug="test-game",
+            installer_slug="test-game-steam",
+            runner="steam",
+            installed=1,
+            configpath=write_game_config("test-game-steam", {"game": game_config}),
+            playtime=PLAYTIME,
+            **fields,
+        )
+
+    def test_missing_appid_is_restored_from_the_service_id(self):
+        for game_config in ({}, {"appid": None}, {"appid": ""}):
+            with self.subTest(game_config=game_config):
+                game_id = self.add_steam_game_with_config({**game_config, "args": "-windowed"})
+
+                self.assertEqual(self.sync(), [game_id])
+                self.assert_playable(game_id)
+                self.assertEqual(Game(game_id).config.game_level["game"]["args"], "-windowed")
+                games.delete_game(game_id)
+
+    def test_game_with_missing_appid_is_launched_by_its_service_id(self):
+        for game_config in ({}, {"appid": ""}):
+            with self.subTest(game_config=game_config):
+                game_id = self.add_steam_game_with_config(game_config, service_id="2379780")
+                with patch("lutris.runners.steam.steam.get_command", return_value=["steam"]):
+                    command = Game(game_id).runner.play()["command"]
+                self.assertEqual(command[-1], "steam://rungameid/2379780")
+                games.delete_game(game_id)
+
+    def test_missing_appid_is_restored_when_the_game_is_not_in_the_steam_library(self):
+        """Steam leaves some games out of the library it reports, like unplayed free ones"""
+        sql.db_delete(settings.DB_PATH, "service_games", "appid", APPID)
+        game_id = self.add_steam_game_with_config({"appid": ""})
+
+        self.assertEqual(self.sync(), [game_id])
+        self.assert_playable(game_id)
+
+    def test_missing_appid_is_restored_when_the_config_file_is_gone(self):
+        game_id = self.add_steam_game_with_config({})
+        Path(Game(game_id).config.game_config_path).unlink()
+
+        self.assertEqual(self.sync(), [game_id])
+        self.assert_playable(game_id)
+
+    def test_explicit_appid_is_not_replaced_by_the_service_id(self):
+        game_id = self.add_steam_game_with_config({"appid": APPID}, service_id="99999")
+        self.set_installed_in_steam(True)
+
+        SteamService().add_installed_games()
+
+        self.assert_playable(game_id)
+
+    def test_entry_without_any_steam_id_is_left_alone(self):
+        for game_config in ({"args": "-windowed"}, {"appid": "", "args": "-windowed"}):
+            with self.subTest(game_config=game_config):
+                game_id = self.add_steam_game_with_config(game_config, service=None, service_id=None)
+                self.set_installed_in_steam(True)
+
+                SteamService().add_installed_games()
+
+                game = Game(game_id)
+                self.assertTrue(game.is_installed)
+                self.assertEqual(game.config.game_level["game"], game_config)
+
+    def test_entry_without_appid_is_left_alone_when_steam_does_not_have_the_game(self):
+        """It may start without Steam, so it can't be assumed to be uninstalled"""
+        game_id = self.add_steam_game_with_config({"run_without_steam": True})
+
+        SteamService().add_installed_games()
+
+        game = Game(game_id)
+        self.assertTrue(game.is_installed)
+        self.assertEqual(game.config.game_level["game"], {"run_without_steam": True})
