@@ -137,6 +137,9 @@ class TestStringUtils(TestCase):
             'bar <a href="http://strycore.com">http://strycore.com</a>'
         )
         self.assertEqual(strings.gtk_safe_urls(text), expected)
+        text = "foo https://mega.nz/file/abc#key~1 bar"
+        expected = 'foo <a href="https://mega.nz/file/abc#key~1">https://mega.nz/file/abc#key~1</a> bar'
+        self.assertEqual(strings.gtk_safe_urls(text), expected)
 
     def test_get_formatted_playtime(self):
         self.assertEqual(strings.get_formatted_playtime(None), strings.NO_PLAYTIME)
