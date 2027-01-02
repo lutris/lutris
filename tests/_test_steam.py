@@ -1,6 +1,9 @@
 """Tests for Steam shortcut generation."""
 
+import tempfile
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 
 from lutris import settings
@@ -36,6 +39,68 @@ class TestSteamShortcut(unittest.TestCase):
 
         self.assertEqual(generated["LaunchOptions"], "lutris:rungameid/game-1/default")
         self.assertEqual(generated["Exe"], '"lutris"')
+
+
+class TestSteamShortcutArtwork(unittest.TestCase):
+    SUFFIXES = ("", "p", "_hero", "_icon")
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.grid = root / "grid"
+        self.grid.mkdir()
+        source = root / "default.jpg"
+        source.write_bytes(b"default artwork")
+        self.game = Game()
+        self.appid = shortcut.generate_appid(self.game)
+        stack.enter_context(patch.object(shortcut, "get_config_path", return_value=str(root)))
+        stack.enter_context(patch.object(shortcut, "is_flatpak_lutris", return_value=False))
+        for getter in ("get_cover_path", "get_banner_path", "get_icon_path"):
+            stack.enter_context(patch.object(resources, getter, return_value=str(source)))
+
+    def contents(self):
+        return {path.name: path.read_bytes() for path in self.grid.iterdir()}
+
+    def test_creating_shortcut_preserves_existing_artwork_in_supported_formats(self):
+        for extension in (".jpg", ".png", ".webp"):
+            for suffix in self.SUFFIXES:
+                with self.subTest(extension=extension, suffix=suffix):
+                    for path in self.grid.iterdir():
+                        path.unlink()
+                    custom = f"{self.appid}{suffix}{extension}"
+                    (self.grid / custom).write_bytes(b"custom artwork")
+                    # Another game's artwork and unrelated assets must not affect this one.
+                    (self.grid / f"{self.appid}_logo.png").write_bytes(b"logo")
+                    (self.grid / "1.png").write_bytes(b"other game")
+
+                    shortcut.create_shortcut(self.game, "default")
+
+                    expected = {
+                        f"{self.appid}{other}.jpg": b"default artwork" for other in self.SUFFIXES if other != suffix
+                    }
+                    expected.update(
+                        {
+                            custom: b"custom artwork",
+                            f"{self.appid}_logo.png": b"logo",
+                            "1.png": b"other game",
+                        }
+                    )
+                    self.assertEqual(self.contents(), expected)
+                    shortcut.remove_shortcut(self.game)
+
+    def test_missing_and_empty_artwork_gets_default_images(self):
+        shortcut.set_artwork(self.game)
+        expected = {f"{self.appid}{suffix}.jpg": b"default artwork" for suffix in self.SUFFIXES}
+        self.assertEqual(self.contents(), expected)
+
+        for path in self.grid.iterdir():
+            path.unlink()
+        (self.grid / f"{self.appid}.jpg").touch()
+        (self.grid / f"{self.appid}p.png").touch()
+        shortcut.set_artwork(self.game)
+        expected[f"{self.appid}p.png"] = b""
+        self.assertEqual(self.contents(), expected)
 
 
 class TestSteamUsers(unittest.TestCase):
