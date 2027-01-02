@@ -60,7 +60,7 @@ class TestPatchUpdateInstallers(unittest.TestCase):
     def setUp(self):
         self.service = GOGService()
         details_patch = patch.object(self.service, "get_game_details", return_value={"downloads": {"patches": PATCHES}})
-        language_patch = patch("lutris.services.gog.i18n.get_lang", return_value="en")
+        language_patch = patch("lutris.services.gog.i18n.get_user_locale", return_value="en_US")
         depot_patch = patch("lutris.util.gogdl.is_depot_installed", return_value=False)
         for mock_patch in (details_patch, language_patch, depot_patch):
             mock_patch.start()
